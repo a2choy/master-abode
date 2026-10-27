@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
 
-const SOCKET_SERVER_URL = 'http://localhost:3001'; 
+const SOCKET_SERVER_URL = 'https://master-abode.onrender.com/'; 
 
 // ==========================================
 // UI COLOR CONSTANTS (Kept frontend-side to avoid Vite import crashes)
