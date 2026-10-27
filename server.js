@@ -11,10 +11,18 @@ const { handleGMOverride } = require('./gm');
 
 const app = express();
 app.use(cors());
+
+app.get('/', (req, res) => {
+  res.send('Monster Abode Backend is alive!');
+});
+
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*", methods: ["GET", "POST"] } });
 
 const rooms = {};
+
+
+
 function initializeGame() {
   const state = {
     phase: "MONSTER_SELECTION",
@@ -129,5 +137,5 @@ io.on('connection', (socket) => {
   });
 });
 
-const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => console.log(`Backend running on port ${PORT}`));
+const PORT = process.env.PORT; // || 3001;
+server.listen(PORT, () => console.log(`MASTER ABODE Backend running on port ${PORT}`));
