@@ -1,4 +1,5 @@
 const GAME_RULES = {
+  ...require('./shared/ui-colors.json'),
   // ==========================================
   // INVENTORY & SLOTS
   // ==========================================
@@ -32,9 +33,18 @@ const GAME_RULES = {
   // ==========================================
   BATTLE_STARTING_DRAW_COUNT: 2,
   BATTLE_FIRST_TURN_DAMAGE_IMMUNITY: true,
+  // Interrupt-speed plays require ENABLE_OPPONENT_INTERRUPT_PLAYS and a card's canInterrupt flag.
+  ENABLE_OPPONENT_INTERRUPT_PLAYS: false,
   DECKOUT_RESHUFFLE_VITALITY_PENALTY: 1,
   HAND_DISCARD_AT_TURN_END: true,
   MATCH_ROUNDS_TO_WIN: 2,
+  // ==========================================
+  // CARD SPECIFIC LIMITS
+  // ==========================================
+  AUTOMOBILE_MAX_DRAW_LIMIT: 7,
+  MOAI_MAX_ACTIVATIONS_PER_BATTLE: 5,
+  DJINN_MAX_WISHES_PER_BATTLE: 3,
+  ACCUMULATION_DRAW_HAND_TARGET: 4,
 
   // ==========================================
   // DICE PROFILES
@@ -44,30 +54,6 @@ const GAME_RULES = {
   DICE_WORK_FATIGUE: 4,
   DICE_REST_HEAL: 8,
 
-  // ==========================================
-  // COLORS
-  // ==========================================
-  COLORS: {
-    // Combat Log Backgrounds
-    LOG_BG_P1: '#e0f7fa',
-    LOG_BG_P2: '#fce4ec',
-    LOG_BG_SYS: '#fdfdfd',
-    
-    // UI Status
-    HP_HIGH: '#16a34a', // Green for healing / buffed stats
-    HP_LOW: '#dc2626',  // Red for damage / debuffed stats
-    TEXT_DEFAULT: 'black',
-
-    // Alignments
-    FIRE: '#ef4444',
-    WATER: '#3b82f6',
-    FOREST: '#22c55e',
-    MOUNTAIN: '#78716c',
-    STAR: '#f59e0b',
-    MOON: '#8b5cf6',
-    SUN: '#eab308',
-    METAL: '#64748b'
-  }
 };
 
 module.exports = GAME_RULES;

@@ -1,3 +1,5 @@
+const GAME_RULES = require('./constants');
+
 /**
  * Resolves a string path (e.g., "players.p1.hand") to the actual array in the state object.
  */
@@ -6,47 +8,70 @@ const resolveStatePath = (state, path) => {
 };
 
 const handleGMOverride = (state, payload) => {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
   const { overrideType } = payload;
 
-  // 1. STAT OVERRIDE (Force value of HP, Gold, POW, etc.)
   if (overrideType === 'SET_STAT') {
     const { targetPlayerId, stat, value } = payload;
     const target = state.players[targetPlayerId];
-    
-    if (!target) return;
+    if (!target || !Number.isInteger(value)) return false;
+    if (['mana', 'faith'].includes(stat) && value < 0) return false;
 
-    if (['vitality', 'maxVitality', 'power', 'resolve', 'speed'].includes(stat)) {
-      target.stats[stat] = parseInt(value);
+    if (['vitality', 'maxVitality', 'power', 'resolve', 'speed', 'mana', 'faith'].includes(stat)) {
+      if (!target.stats) return false;
+      target.stats[stat] = value;
+    } else if (['gold', 'xp'].includes(stat)) {
+      target[stat] = value;
     } else {
-      // Economy or resources (mana, faith, gold, xp)
-      target[stat] = parseInt(value);
+      return false;
     }
     state.combatLog.push(`[GM] Player ${targetPlayerId}'s ${stat} forcefully set to ${value}.`);
+    return true;
   }
 
-  // 2. UNIVERSAL CARD MOVER (Move any card from any array to any other array)
   if (overrideType === 'MOVE_CARD') {
     const { sourcePath, sourceIndex, targetPath, targetIndex } = payload;
-    
+    const playerPaths = ['p1', 'p2'].flatMap(playerId => [
+      `players.${playerId}.hand`,
+      `players.${playerId}.reliquary`,
+      `players.${playerId}.fieldZones`,
+      `players.${playerId}.draftPool`,
+      `players.${playerId}.sideboard`
+    ]);
+    const allowedSources = ['river', 'itemMarket', 'riverDiscard', ...playerPaths];
+    const allowedTargets = [
+      'river',
+      'itemMarket',
+      ...['p1', 'p2'].flatMap(playerId => [
+        `players.${playerId}.hand`,
+        `players.${playerId}.reliquary`
+      ])
+    ];
+    if (!allowedSources.includes(sourcePath)
+        || !allowedTargets.includes(targetPath)
+        || !Number.isInteger(sourceIndex)
+        || (targetIndex !== undefined && targetIndex !== null && !Number.isInteger(targetIndex))) return false;
+
     const sourceArray = resolveStatePath(state, sourcePath);
     const targetArray = resolveStatePath(state, targetPath);
+    if (!Array.isArray(sourceArray)
+        || !Array.isArray(targetArray)
+        || sourceIndex < 0
+        || sourceIndex >= sourceArray.length
+        || sourceArray[sourceIndex] === undefined
+        || sourceArray[sourceIndex] === null
+        || (targetIndex !== undefined && targetIndex !== null && (targetIndex < 0 || targetIndex > targetArray.length))) return false;
 
-    if (sourceArray && targetArray && sourceArray[sourceIndex] !== undefined) {
-      // Splice from source
-      const card = sourceArray.splice(sourceIndex, 1)[0];
-      
-      // Push to target (or insert at specific index if provided)
-      if (targetIndex !== undefined && targetIndex !== null) {
-        targetArray.splice(targetIndex, 0, card);
-      } else {
-        targetArray.push(card);
-      }
+    const sourceIsField = sourcePath.endsWith('.fieldZones');
+    const card = sourceIsField ? sourceArray[sourceIndex] : sourceArray.splice(sourceIndex, 1)[0];
+    if (sourceIsField) sourceArray[sourceIndex] = null;
+    if (targetIndex !== undefined && targetIndex !== null) targetArray.splice(targetIndex, 0, card);
+    else targetArray.push(card);
 
-      state.combatLog.push(`[GM] Moved card ${card.name} from ${sourcePath} to ${targetPath}.`);
-    } else {
-      console.log("[GM] Move failed: Invalid source or target path/index.");
-    }
+    state.combatLog.push({ text: `[GM] Moved card ${card.name} from ${sourcePath} to ${targetPath}.` });
+    return true;
   }
+  return false;
 };
 
 module.exports = { handleGMOverride };

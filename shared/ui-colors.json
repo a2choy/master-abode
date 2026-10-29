@@ -1,0 +1,25 @@
+{
+  "COLORS": {
+    "LOG_BG_P1": "#e0f7fa",
+    "LOG_BG_P2": "#fce4ec",
+    "LOG_BG_SYS": "#fdfdfd",
+    "HP_HIGH": "#16a34a",
+    "HP_LOW": "#dc2626",
+    "TEXT_DEFAULT": "black",
+    "FIRE": "#ef4444",
+    "WATER": "#3b82f6",
+    "FOREST": "#22c55e",
+    "MOUNTAIN": "#78716c",
+    "STAR": "#f59e0b",
+    "MOON": "#8b5cf6",
+    "SUN": "#eab308",
+    "METAL": "#64748b"
+  },
+  "BATTLE_HIGHLIGHTS": {
+    "SELECTED_CARD": "#dbeafe",
+    "LEGAL_DESTINATION": "#dcfce7",
+    "DAMAGE_TARGET": "#fee2e2",
+    "DISCARD_DESTINATION": "#fef3c7",
+    "DISABLED_DESTINATION": "#e5e7eb"
+  }
+}
