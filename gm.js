@@ -7,7 +7,7 @@ const resolveStatePath = (state, path) => {
   return path.split('.').reduce((obj, key) => obj && obj[key], state);
 };
 
-const handleGMOverride = (state, payload) => {
+const handleGMOverride = (state, payload, sourceLabel = 'GM') => {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
   const { overrideType } = payload;
 
@@ -25,7 +25,7 @@ const handleGMOverride = (state, payload) => {
     } else {
       return false;
     }
-    state.combatLog.push(`[GM] Player ${targetPlayerId}'s ${stat} forcefully set to ${value}.`);
+    state.combatLog.push(`[${sourceLabel}] Player ${targetPlayerId}'s ${stat} forcefully set to ${value}.`);
     return true;
   }
 
@@ -68,7 +68,7 @@ const handleGMOverride = (state, payload) => {
     if (targetIndex !== undefined && targetIndex !== null) targetArray.splice(targetIndex, 0, card);
     else targetArray.push(card);
 
-    state.combatLog.push({ text: `[GM] Moved card ${card.name} from ${sourcePath} to ${targetPath}.` });
+    state.combatLog.push({ text: `[${sourceLabel}] Moved card ${card.name} from ${sourcePath} to ${targetPath}.` });
     return true;
   }
   return false;

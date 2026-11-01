@@ -21,7 +21,8 @@ const makePlayer = (id, name, alignment, stats = {}) => ({
   reliquary: [],
   inventory: [],
   flags: {},
-  abilityCounters: {}
+  abilityCounters: {},
+  dynamicMonsterStatBonuses: { power: 0, resolve: 0, speed: 0 }
 });
 
 const makeState = () => ({
@@ -43,8 +44,14 @@ test('dynamic Monster stats and shared Element presence use exposed field cards'
   mara.stats.faith = 2;
   mara.stats.speed = 1;
   state.players.p2.stats.faith = 7;
-  assert.equal(engine.get_stat(mara, 'speed', state), 6);
+  engine.update_dynamic_monster_stats(state);
+  assert.equal(engine.get_stat(mara, 'speed'), 6);
   assert.equal(engine.get_absolute_stat_gap(mara, state.players.p2, 'faith'), 5);
+  engine.increase_speed(mara, 2);
+  assert.equal(engine.spend_faith(state.players.p2, 2, state), true);
+  assert.equal(engine.get_stat(mara, 'speed'), 6);
+  engine.update_dynamic_monster_stats(state);
+  assert.equal(mara.stats.speed, 6);
 
   mara.monster = { id: 'M009', name: 'Garuda', alignment: 'FIRE' };
   state.players.p2.monster = { id: 'M021', name: 'Celestial Maiden', alignment: 'ALL' };
@@ -53,7 +60,8 @@ test('dynamic Monster stats and shared Element presence use exposed field cards'
     { baseElement: 'FIRE', geomancyOnTop: { element: 'MOON' } },
     { baseElement: 'SUN', geomancyOnTop: { element: 'WATER' } }
   ];
-  assert.equal(engine.get_stat(mara, 'speed', state), 6);
+  engine.update_dynamic_monster_stats(state);
+  assert.equal(engine.get_stat(mara, 'speed'), 8);
 
   mara.monster = { id: 'M012', name: 'Sylph', alignment: 'WATER' };
   state.centerAbodes = [
@@ -61,11 +69,16 @@ test('dynamic Monster stats and shared Element presence use exposed field cards'
     { baseElement: 'WATER', geomancyOnTop: { element: 'FIRE' } },
     { baseElement: 'FIRE', geomancyOnTop: { element: 'WATER' } }
   ];
-  assert.equal(engine.get_stat(mara, 'power', state), 7);
-  assert.equal(engine.get_stat(mara, 'resolve', state), 5);
+  engine.update_dynamic_monster_stats(state);
+  assert.equal(engine.get_stat(mara, 'power'), 7);
+  assert.equal(engine.get_stat(mara, 'resolve'), 5);
+  mara.hand = [{ name: 'Fire Geomancy', params: { element: 'FIRE' } }];
+  engine.play_geomancy(mara, 0, 0, state);
+  assert.equal(engine.get_stat(mara, 'power'), 6);
+  assert.equal(engine.get_stat(mara, 'resolve'), 4);
 
   state.players.p2.monster = { id: 'M011', name: 'World Turtle', alignment: 'WATER' };
-  assert.equal(engine.calculate_effective_element_presence(state, mara, 'WATER'), 6);
+  assert.equal(engine.calculate_effective_element_presence(state, mara, 'WATER'), 5);
 });
 
 test('Banyan, Armor, Celestial Maiden, and Wisp apply their Vitality and damage rules', () => {
@@ -97,6 +110,51 @@ test('Banyan, Armor, Celestial Maiden, and Wisp apply their Vitality and damage 
   engine.spend_mana(banyan, 3, state);
   assert.equal(banyan.stats.vitality, 16);
   assert.equal(banyan.stats.mana, 16);
+});
+
+test('resource modifiers and Monster hooks run through shared mutation paths', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.gold = 0;
+  player.xp = 0;
+  player.inventory = [
+    { effectType: 'PASSIVE_MODIFIER', params: { target: 'gold_gain', value: 2 } },
+    { effectType: 'PASSIVE_MODIFIER', params: { target: 'xp_gain', value: 2 } },
+    { effectType: 'PASSIVE_MODIFIER', params: { target: 'attack_damage', value: 1 } }
+  ];
+  assert.equal(engine.gain_gold(player, 3), 5);
+  assert.equal(engine.gain_xp(player, 4), 6);
+  assert.equal(engine.deal_damage(state, 'p2', 2, 'ATTACK', { sourceId: 'p1' }), 3);
+
+  player.monster = { id: 'M018', name: 'Wisp', alignment: 'FIRE' };
+  player.stats.vitality = 17;
+  player.stats.mana = 17;
+  engine.spend_mana(player, 3, state);
+  assert.equal(player.stats.vitality, 14);
+  assert.equal(player.stats.mana, 14);
+  engine.gain_mana(player, 2, state);
+  assert.equal(player.stats.vitality, 16);
+  assert.equal(player.stats.mana, 16);
+
+  state.players.p2.monster = { id: 'M013', name: 'Salamander', alignment: 'FIRE' };
+  engine.deal_damage(state, 'p2', 1, 'SPELL', { sourceId: 'p1' });
+  assert.equal(state.pendingInteraction.type, 'MONSTER_STAT_CHOICE');
+});
+
+test('turn-start effects and shared Element presence compose independently', () => {
+  const state = makeState();
+  const celestial = state.players.p1;
+  celestial.monster = { id: 'M021', name: 'Celestial Maiden', alignment: 'ALL' };
+  celestial.stats.vitality = 12;
+  state.players.p2.stats.vitality = 10;
+  assert.equal(engine.start_battle_turn(state, state.players.p2), true);
+  assert.equal(celestial.stats.vitality, 13);
+  assert.equal(state.players.p2.stats.vitality, 11);
+
+  celestial.monster = { id: 'M011', name: 'World Turtle', alignment: 'ALL' };
+  state.players.p2.monster.alignment = 'FIRE';
+  assert.equal(engine.calculate_effective_element_presence(state, celestial, 'MOON'), 3);
+  assert.equal(engine.calculate_effective_element_presence(state, celestial, 'FOREST'), 3);
 });
 
 test('Djinn can replace the normal turn draw with a search and two stat choices', () => {

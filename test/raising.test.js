@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const cardDB = require('../cards');
+const GAME_RULES = require('../constants');
+const helpers = require('../helper');
 const raising = require('../raising');
 
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -15,6 +17,26 @@ const makePlayer = id => ({
   gold: 20,
   draftPool: [],
   pendingWork: null
+});
+
+const withFixedWorkRolls = callback => {
+  const originalRollDice = helpers.roll_dice_for_player;
+  helpers.roll_dice_for_player = (player, sides, count = 1) => {
+    if (count === 2) return [3, 4];
+    if (sides === GAME_RULES.DICE_WORK_FATIGUE) return [4];
+    return [1];
+  };
+  try {
+    callback();
+  } finally {
+    helpers.roll_dice_for_player = originalRollDice;
+  }
+};
+
+const makeWorkState = () => ({
+  phase: 'RAISING',
+  combatLog: [],
+  players: { p1: makePlayer('p1'), p2: makePlayer('p2') }
 });
 
 test('season changes refresh the Market and recycle its discard when needed', () => {
@@ -44,6 +66,96 @@ test('season changes refresh the Market and recycle its discard when needed', ()
   assert.ok(state.itemMarket.some(item => item.id === 'fresh-2'));
   assert.ok(state.itemMarket.some(item => item.id === 'old-1'));
   assert.ok(state.itemMarket.some(item => item.id === 'old-2'));
+});
+
+test('Lucky Cat and Votive Figure apply their bonus once for each Work die', () => {
+  const luckyCatState = makeWorkState();
+  const luckyCatPlayer = luckyCatState.players.p1;
+  luckyCatPlayer.stats.vitality -= 2;
+  luckyCatPlayer.inventory.push(clone(cardDB.items.find(item => item.id === 'I011')));
+
+  withFixedWorkRolls(() => {
+    assert.equal(raising.performWork(luckyCatState, 'p1'), true);
+    const reward = luckyCatPlayer.pendingWork.totalReward;
+    assert.equal(raising.distributeWork(luckyCatState, 'p1', 1, reward - 1), true);
+  });
+  assert.equal(luckyCatPlayer.gold, 20 + 1 + 4);
+
+  const votiveFigureState = makeWorkState();
+  const votiveFigurePlayer = votiveFigureState.players.p1;
+  votiveFigurePlayer.stats.vitality -= 2;
+  votiveFigurePlayer.inventory.push(clone(cardDB.items.find(item => item.id === 'I010')));
+
+  withFixedWorkRolls(() => {
+    assert.equal(raising.performWork(votiveFigureState, 'p1'), true);
+    const reward = votiveFigurePlayer.pendingWork.totalReward;
+    assert.equal(raising.distributeWork(votiveFigureState, 'p1', reward - 1, 1), true);
+  });
+  assert.equal(votiveFigurePlayer.xp, 30 + 1 + 4);
+});
+
+test('full Vitality applies the near-max Work bonus once for each of the two dice', () => {
+  const fullHealthState = makeWorkState();
+  const fullHealthPlayer = fullHealthState.players.p1;
+
+  withFixedWorkRolls(() => {
+    assert.equal(raising.performWork(fullHealthState, 'p1'), true);
+    assert.equal(fullHealthPlayer.pendingWork.hpBonus, 2);
+    assert.equal(fullHealthPlayer.pendingWork.totalReward, 3 + 4 + 2 * 2);
+  });
+
+  const belowThresholdState = makeWorkState();
+  const belowThresholdPlayer = belowThresholdState.players.p1;
+  belowThresholdPlayer.stats.vitality -= 2;
+  withFixedWorkRolls(() => {
+    assert.equal(raising.performWork(belowThresholdState, 'p1'), true);
+    assert.equal(belowThresholdPlayer.pendingWork.hpBonus, 0);
+    assert.equal(belowThresholdPlayer.pendingWork.totalReward, 3 + 4);
+  });
+});
+
+test('Diamond Pickaxe sets Work fatigue to 1 instead of the rolled value', () => {
+  const withPickaxe = makeWorkState();
+  withPickaxe.players.p1.inventory.push(clone(cardDB.items.find(item => item.id === 'I008')));
+  const withoutPickaxe = makeWorkState();
+
+  withFixedWorkRolls(() => {
+    assert.equal(raising.performWork(withPickaxe, 'p1'), true);
+    assert.equal(raising.performWork(withoutPickaxe, 'p1'), true);
+  });
+  assert.equal(withPickaxe.players.p1.pendingWork.fatigue, 1);
+  assert.equal(withoutPickaxe.players.p1.pendingWork.fatigue, 4);
+});
+
+test('Fragrance heals and grants XP per copy at a season transition', () => {
+  const player = makePlayer('p1');
+  player.stats.maxVitality = 20;
+  player.stats.vitality = 2;
+  player.inventory.push(
+    clone(cardDB.items.find(item => item.id === 'I015')),
+    clone(cardDB.items.find(item => item.id === 'I015')),
+    clone(cardDB.items.find(item => item.id === 'I010'))
+  );
+  const state = {
+    phase: 'RAISING',
+    activePlayer: 'p2',
+    currentSeason: 1,
+    currentRound: 4,
+    river: [],
+    riverDeck: [],
+    riverDiscard: [],
+    itemMarket: [],
+    itemDeck: [],
+    itemDiscard: [],
+    combatLog: [],
+    players: { p1: player, p2: makePlayer('p2') }
+  };
+
+  raising.advanceRaisingTurn(state);
+
+  assert.equal(state.currentSeason, 2);
+  assert.equal(player.stats.vitality, 18);
+  assert.equal(player.xp, 30 + 16 + 2);
 });
 
 test('monster transmutation rejects a monster already selected by either player', () => {

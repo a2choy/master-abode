@@ -5,9 +5,18 @@ const cors = require('cors');
 
 const GAME_RULES = require('./constants');
 const cardDB = require('./cards');
+const helpers = require('./helper');
 const engine = require('./engine');
 const raising = require('./raising');
 const { handleGMOverride } = require('./gm');
+const {
+  initializeBattleBoard,
+  beginBattleOrderRollOff,
+  finishBattle,
+  advanceBattleTurn,
+  handleBattleAction
+} = require('./battle');
+const { handleTestModeAction, canResetGame } = require('./testMode');
 
 const raisingMainActions = new Set(['WORK', 'REST', 'DRAFT_RIVER', 'DRAFT_DISCARD']);
 
@@ -57,12 +66,13 @@ function detachSocketFromRoom(socket) {
 }
 
 
-function initializeGame() {
+function initializeGame(testMode = false) {
   const state = {
     phase: "MONSTER_SELECTION",
+    testMode,
     activePlayer: null,
     combatLog: [{ text: "Game Started. Select your Monster.", pId: null, important: true }],
-    monsterDeck: engine.create_card_deck(cardDB.monsters, GAME_RULES.DECK_CARD_COPY_LIMIT),
+    monsterDeck: helpers.create_card_deck(cardDB.monsters, GAME_RULES.DECK_CARD_COPY_LIMIT),
     allMonsters: cardDB.monsters,
     minMonsterHeartSize: GAME_RULES.MIN_MONSTER_HEART_SIZE,
     maxInventoryItems: GAME_RULES.MAX_INVENTORY_ITEMS,
@@ -80,42 +90,49 @@ function initializeGame() {
 
 function playerStateView(state, playerId) {
   const view = JSON.parse(JSON.stringify(state));
+  const testMode = Boolean(state.testMode);
   const opponentId = playerId === 'p1' ? 'p2' : 'p1';
   const opponent = view.players[opponentId];
   const hideCards = cards => cards.map(() => ({ hidden: true }));
 
-  opponent.hand = hideCards(opponent.hand);
-  opponent.monsterHeart = hideCards(opponent.monsterHeart);
-  opponent.reliquary = hideCards(opponent.reliquary);
-  opponent.sideboard = hideCards(opponent.sideboard);
-  opponent.monsterOptions = hideCards(opponent.monsterOptions);
-  opponent.selectedHeartIds = [];
-  opponent.bonusHeartCardId = null;
-  opponent.draftPool = opponent.draftPool.map(card => card.isPublic ? card : { isPublic: false });
-  opponent.inventory = hideCards(opponent.inventory);
-  opponent.fieldZones = opponent.fieldZones.map(card => card?.isFaceDown ? { isFaceDown: true } : card);
-  const canDraftFromRiverDeck = state.phase === 'FREEPLAY_DRAFT'
-    || (state.phase === 'DECK_BUILDING'
-      && state.deckBuildingMode === 'INTER_BATTLE'
-      && state.battleOrderChooser === playerId);
-  ['monsterDeck', 'itemDeck', 'abodeDeck'].forEach(key => {
-    if (Array.isArray(view[key])) view[key] = [];
-  });
-  if (!canDraftFromRiverDeck && Array.isArray(view.riverDeck)) view.riverDeck = [];
-  if (view.pendingInteraction && view.pendingInteraction.playerId !== playerId) {
-    view.pendingInteraction = {
-      type: view.pendingInteraction.type,
-      playerId: view.pendingInteraction.playerId,
-      event: view.pendingInteraction.event
-    };
+  if (!testMode) {
+    opponent.hand = hideCards(opponent.hand);
+    opponent.monsterHeart = hideCards(opponent.monsterHeart);
+    opponent.reliquary = hideCards(opponent.reliquary);
+    opponent.sideboard = hideCards(opponent.sideboard);
+    opponent.monsterOptions = hideCards(opponent.monsterOptions);
+    opponent.selectedHeartIds = [];
+    opponent.bonusHeartCardId = null;
+    opponent.draftPool = opponent.draftPool.map(card => card.isPublic ? card : { isPublic: false });
+    opponent.inventory = hideCards(opponent.inventory);
+    opponent.fieldZones = opponent.fieldZones.map(card => card?.isFaceDown ? { isFaceDown: true } : card);
+    const canDraftFromRiverDeck = state.phase === 'FREEPLAY_DRAFT'
+      || (state.phase === 'DECK_BUILDING'
+        && state.deckBuildingMode === 'INTER_BATTLE'
+        && state.battleOrderChooser === playerId);
+    ['monsterDeck', 'itemDeck', 'abodeDeck'].forEach(key => {
+      if (Array.isArray(view[key])) view[key] = [];
+    });
+    if (!canDraftFromRiverDeck && Array.isArray(view.riverDeck)) view.riverDeck = [];
+    if (view.pendingInteraction && view.pendingInteraction.playerId !== playerId) {
+      view.pendingInteraction = {
+        type: view.pendingInteraction.type,
+        playerId: view.pendingInteraction.playerId,
+        event: view.pendingInteraction.event
+      };
+    }
   }
+  view.testCardCatalog = testMode ? cardDB.techs : [];
   view.pendingInteractionStack = [];
+  const actionPlayerId = testMode
+    ? (state.pendingInteraction?.playerId || state.activePlayer || playerId)
+    : playerId;
   view.battleCardOptions = state.phase === 'BATTLE'
-    ? state.players[playerId].hand.map((_, index) => engine.get_battle_card_options(state, playerId, index))
+    ? state.players[actionPlayerId].hand.map((_, index) => engine.get_battle_card_options(state, actionPlayerId, index))
     : [];
   view.activatableFieldSlots = state.phase === 'BATTLE'
-    ? state.players[playerId].fieldZones.flatMap((_, index) => (
-      engine.can_activate_field_card(state, playerId, index) ? [index] : []
+    ? state.players[actionPlayerId].fieldZones.flatMap((_, index) => (
+      engine.can_activate_field_card(state, actionPlayerId, index) ? [index] : []
     ))
     : [];
   if (state.phase === 'BATTLE') {
@@ -155,81 +172,44 @@ function getValidatedDeckSubmission(player, payload, minimumSize) {
 
 function createBasePlayer(id) {
   return {
-    id, ready: false, monster: null, stats: null, gold: GAME_RULES.RAISING_STARTING_GOLD, xp: 0,
+    id,
+    ready: false,
+    monster: null,
+    stats: null,
+    battleBaseStats: null,
+    dynamicMonsterStatBonuses: { power: 0, resolve: 0, speed: 0 },
+    gold: GAME_RULES.RAISING_STARTING_GOLD,
+    xp: 0,
     mainActionTaken: false,
-    draftPool: [], sideboard: [], inventory: [], hand: [], fieldZones: Array(GAME_RULES.FIELD_ZONE_COUNT).fill(null), monsterHeart: [], reliquary: [],
-    monsterOptions: [], flags: {}, pendingWork: null
+    draftedThisTurn: false,
+    selectedHeartIds: [],
+    bonusHeartCardId: null,
+    draftPool: [],
+    sideboard: [],
+    inventory: [],
+    hand: [],
+    fieldZones: Array(GAME_RULES.FIELD_ZONE_COUNT).fill(null),
+    monsterHeart: [],
+    reliquary: [],
+    monsterOptions: [],
+    // Temporary stat offsets keyed by stat name; currently used for Power and Speed during card calculations.
+    tempStats: {},
+    abilityCounters: {
+      djinnWishesUsed: 0,
+      moaiActivations: 0,
+      moaiLastUsedTurn: null,
+      mahoragaSpellTurn: null
+    },
+    effectiveStats: null,
+    flags: {
+      nextRollBonus: 0, // Bonus applied to the player's next die roll.
+      drawPenaltyNextTurn: 0, // Number of cards to subtract from the next turn-start draw.
+      extraRaisingTurns: 0, // Number of additional Raising turns granted.
+      accumulationActive: false, // Draw up to the Accumulation target hand size.
+      latteStonesActive: false // Draw up to the Latte Stones target hand size.
+    },
+    pendingWork: null
   };
-}
-
-function initializeBattleBoard(state) {
-  state.phase = "BATTLE";
-  state.turnNumber = 1;
-  state.activePlayer = state.nextBattleFirstPlayer || 'p1';
-  state.battleNumber += 1;
-  state.pendingInteraction = null;
-  state.pendingInteractionStack = [];
-  state.abodeDeck = engine.shuffle_array(cardDB.abodes);
-  state.centerAbodes = state.abodeDeck.splice(0, GAME_RULES.CENTER_ABODE_COUNT).map(el => ({
-    baseElement: el,
-    geomancyOnTop: null,
-    coveredGeomancies: []
-  }));
-  
-  ['p1', 'p2'].forEach(pId => {
-    const p = state.players[pId];
-    if (p.battleBaseStats) p.stats = JSON.parse(JSON.stringify(p.battleBaseStats));
-    p.hand = [];
-    p.reliquary = [];
-    p.fieldZones = Array(GAME_RULES.FIELD_ZONE_COUNT).fill(null);
-    p.flags = {};
-    p.tempStats = {};
-    p.bonusHeartCardId = null;
-    p.monsterHeart = engine.shuffle_array(p.monsterHeart);
-    p.ready = false;
-  });
-  engine.initialize_battle_abilities(state);
-  const firstPlayer = state.activePlayer;
-  engine.start_battle_turn(state, state.players[firstPlayer]);
-  state.nextBattleFirstPlayer = null;
-  state.battleOrderChooser = null;
-  state.bonusDraftComplete = false;
-  state.battleOrderChoiceComplete = false;
-  state.deckBuildingMode = null;
-  state.combatLog.push({ text: `Battle ${state.battleNumber} initialized. Player ${firstPlayer} goes first.`, pId: null, important: true });
-  if (GAME_RULES.BATTLE_FIRST_TURN_DAMAGE_IMMUNITY) {
-    state.combatLog.push({ text: "Monsters are immune to damage on Turn 1.", pId: null, important: true });
-  }
-}
-
-function beginBattleOrderRollOff(state) {
-  state.phase = 'BATTLE_ORDER_SELECTION';
-  state.turnNumber = 0;
-  state.battleOrderChooser = null;
-  state.battleOrderReason = 'INITIAL_ROLL_OFF';
-  state.battleOrderRolls = [];
-  let round = 1;
-  while (true) {
-    const p1Roll = engine.roll_dice_for_player(state.players.p1, 12)[0];
-    const p2Roll = engine.roll_dice_for_player(state.players.p2, 12)[0];
-    state.battleOrderRolls.push({ round, p1: p1Roll, p2: p2Roll });
-    state.combatLog.push({
-      text: `Battle order roll ${round}: Player p1 rolled ${p1Roll}; Player p2 rolled ${p2Roll}.`,
-      pId: null,
-      important: true
-    });
-    if (p1Roll !== p2Roll) {
-      state.battleOrderChooser = p1Roll > p2Roll ? 'p1' : 'p2';
-      state.combatLog.push({
-        text: `Player ${state.battleOrderChooser} won the roll-off and chooses who goes first.`,
-        pId: null,
-        important: true
-      });
-      return;
-    }
-    state.combatLog.push({ text: 'Battle order roll tied; rolling again.', pId: null, important: true });
-    round += 1;
-  }
 }
 
 function takeDraftableCard(state, source, index) {
@@ -243,78 +223,6 @@ function takeDraftableCard(state, source, index) {
   card.isPublic = true;
   if (source === 'river') raising.fillRiver(state);
   return card;
-}
-
-function finishBattle(state) {
-  if (state.phase !== 'BATTLE' || state.pendingInteraction) return false;
-  const playerIsDefeated = playerId => state.players[playerId].stats?.vitality <= 0;
-  while (state.forceEndTurn
-      && !state.pendingInteraction
-      && state.phase === 'BATTLE'
-      && !playerIsDefeated('p1')
-      && !playerIsDefeated('p2')) {
-    state.forceEndTurn = false;
-    advanceBattleTurn(state);
-  }
-  if (state.pendingInteraction) return false;
-  const defeatedPlayers = ['p1', 'p2'].filter(playerIsDefeated);
-  if (defeatedPlayers.length !== 1) return false;
-
-  const loser = defeatedPlayers[0];
-  const winner = loser === 'p1' ? 'p2' : 'p1';
-  state.lastBattleWinner = winner;
-  state.combatLog.push({ text: `Player ${winner} won Battle ${state.battleNumber}.`, pId: winner, important: true });
-  state.players.p1.ready = false;
-  state.players.p2.ready = false;
-
-  if (!state.freeplay) {
-    state.matchWins[winner] += 1;
-    if (state.matchWins[winner] >= GAME_RULES.MATCH_ROUNDS_TO_WIN) {
-      state.matchWinner = winner;
-      state.activePlayer = winner;
-      state.phase = 'MATCH_COMPLETE';
-      state.combatLog.push({ text: `Player ${winner} won the match ${state.matchWins.p1}-${state.matchWins.p2}.`, pId: winner, important: true });
-      return true;
-    }
-
-    state.deckBuildingMode = 'INTER_BATTLE';
-    state.phase = 'DECK_BUILDING';
-    state.activePlayer = null;
-    state.battleOrderChooser = loser;
-    state.battleOrderReason = 'BATTLE_LOSER';
-    state.bonusDraftPlayer = loser;
-    state.bonusDraftComplete = false;
-    state.battleOrderChoiceComplete = false;
-    state.nextBattleFirstPlayer = null;
-    state.combatLog.push({
-      text: `Player ${loser} may draft one bonus card and choose who goes first in the next Battle.`,
-      pId: loser,
-      important: true
-    });
-    return true;
-  }
-
-  state.phase = 'FREEPLAY_DRAFT';
-  state.activePlayer = state.matchWinner;
-  state.players.p1.draftedThisTurn = false;
-  state.players.p2.draftedThisTurn = false;
-  state.combatLog.push({
-    text: `Freeplay drafting begins. Player ${state.matchWinner} has the first turn and may finish drafting on their turn.`,
-    pId: null,
-    important: true
-  });
-  return true;
-}
-
-function advanceBattleTurn(state) {
-  const outgoingPlayer = state.players[state.activePlayer];
-  if (GAME_RULES.HAND_DISCARD_AT_TURN_END) {
-    while (outgoingPlayer.hand.length > 0) engine.discard_from_hand(outgoingPlayer, 0);
-  }
-  state.activePlayer = state.activePlayer === 'p1' ? 'p2' : 'p1';
-  state.turnNumber += 1;
-  engine.start_battle_turn(state, state.players[state.activePlayer]);
-  state.combatLog.push({ text: `--- Turn ${state.turnNumber} ---`, pId: null, important: true });
 }
 
 io.on('connection', (socket) => {
@@ -336,7 +244,7 @@ io.on('connection', (socket) => {
       presence = { p1: new Set(), p2: new Set() };
       roomPlayers.set(roomCode, presence);
     }
-    if (presence[role].size > 0 && !presence[role].has(socket.id)) {
+    if (roomCode !== 'test' && presence[role].size > 0 && !presence[role].has(socket.id)) {
       socket.emit('join_error', { message: `Player ${role.slice(1)} is already connected to this room.` });
       return;
     }
@@ -344,7 +252,7 @@ io.on('connection', (socket) => {
     socket.data.roomCode = roomCode;
     socket.data.role = role;
     socket.join(roomCode);
-    if (!rooms[roomCode]) rooms[roomCode] = initializeGame();
+    if (!rooms[roomCode]) rooms[roomCode] = initializeGame(roomCode === 'test');
     socket.emit('game_state_update', playerStateView(rooms[roomCode], role));
   });
 
@@ -361,9 +269,10 @@ io.on('connection', (socket) => {
       return;
     }
     const { roomCode, role, action, payload = {} } = request;
+    const isTestRoom = socket.data.roomCode === 'test' && rooms.test?.testMode === true;
     if (typeof roomCode !== 'string'
         || roomCode !== socket.data.roomCode
-        || role !== socket.data.role
+        || (!isTestRoom && role !== socket.data.role)
         || !['p1', 'p2'].includes(role)) {
       reject('This socket is not authorized to act as that player in this room.');
       return;
@@ -377,7 +286,21 @@ io.on('connection', (socket) => {
       reject('Game room was not found.');
       return;
     }
+    if (state.testMode && action === 'SKIP_RAISING') {
+      reject('The Raising phase cannot be skipped in test mode.');
+      return;
+    }
     const player = state.players[role];
+
+    if (handleTestModeAction({
+      state,
+      roomCode,
+      role,
+      action,
+      payload,
+      acknowledge,
+      emitRoomState
+    })) return;
 
     if (action === 'GM_ACTION') {
       if (process.env.ENABLE_GM_ACTIONS !== 'true') {
@@ -398,13 +321,11 @@ io.on('connection', (socket) => {
     }
 
     if (action === 'RESET_GAME') {
-      const authorizedWinnerReset = state.phase === 'MATCH_COMPLETE' && state.matchWinner === role;
-      if ((state.phase === 'MATCH_COMPLETE' && !authorizedWinnerReset)
-          || (state.phase !== 'MATCH_COMPLETE' && role !== 'p1')) {
+      if (!canResetGame(state, role)) {
         reject('Only the match winner can start the next game.');
         return;
       }
-      rooms[roomCode] = initializeGame();
+      rooms[roomCode] = initializeGame(state.testMode);
       turnStartSnapshots.delete(roomCode);
       diceReplaySnapshots.delete(roomCode);
       emitRoomState(roomCode);
@@ -457,17 +378,20 @@ io.on('connection', (socket) => {
     }
 
     const preActionSnapshot = JSON.parse(JSON.stringify(state));
-    engine.begin_roll_capture(role, rollReplay);
+    helpers.begin_roll_capture(role, rollReplay);
     const emitActionState = () => {
-      const rolls = engine.finish_roll_capture();
+      const rolls = helpers.finish_roll_capture();
       if (rolls.length > 0) {
         const skippedPlayers = new Set(rollReplay?.skipPromptPlayerIds || []);
         const responderId = ['p1', 'p2'].find(playerId => (
           !skippedPlayers.has(playerId)
+          && rolls.some(roll => roll.playerId === playerId)
           && state.players[playerId].inventory.some(item => item.id === 'I014')
         ));
         if (responderId) {
-          const eligibleRolls = rolls.map(({ index, sides, value, bonus = 0 }) => ({ index, sides, value, bonus }));
+          const eligibleRolls = rolls
+            .filter(roll => roll.playerId === responderId)
+            .map(({ index, sides, value, bonus = 0, playerId }) => ({ index, sides, value, bonus, playerId }));
           const replaySnapshot = JSON.parse(JSON.stringify(preActionSnapshot));
           rooms[roomCode] = JSON.parse(JSON.stringify(preActionSnapshot));
           rooms[roomCode].pendingInteraction = {
@@ -502,7 +426,7 @@ io.on('connection', (socket) => {
         return;
       }
       if (!engine.use_item(state, player, payload.index)) {
-        engine.finish_roll_capture();
+        helpers.finish_roll_capture();
         reject('That item cannot be used in the current game state.');
         emitRoomState(roomCode);
         return;
@@ -514,7 +438,7 @@ io.on('connection', (socket) => {
     }
 
     if (action === 'UNDO_TURN') {
-      engine.finish_roll_capture();
+      helpers.finish_roll_capture();
       if (!['p1', 'p2'].includes(role)) {
         reject('A player role is required to undo the turn.');
         return;
@@ -812,60 +736,11 @@ io.on('connection', (socket) => {
     }
 
     if (state.phase === "BATTLE") {
-      if (action === 'ACTIVATE_MONSTER_ABILITY') {
-        accepted = engine.activate_monster_ability(state, role, payload);
-      }
-      if (action === 'DRAW_CARD') engine.draw_cards(state, player, 1);
-      if (action === 'PLACE_CARD') {
-        accepted = engine.place_card_on_field(state, player, payload.cardIndex, payload.zoneIndex, payload.faceUp);
-      }
-      if (action === 'DISCARD_FIELD_CARD') {
-        accepted = engine.discard_from_field(player, payload.zoneIndex);
-        if (accepted) state.combatLog.push({ text: `${role} discarded a field card to the Reliquary.`, pId: role });
-      }
-      if (action === 'DISCARD_HAND_CARD') {
-        accepted = engine.discard_from_hand(player, payload.cardIndex);
-        if (accepted) state.combatLog.push({ text: `${role} discarded a card from hand to the Reliquary.`, pId: role });
-      }
-      if (action === 'DISCARD_GEOMANCY') {
-        accepted = engine.discard_geomancy(state, role, payload.abodeSlot);
-      }
-      if (action === 'ACTIVATE_FIELD_CARD') {
-        accepted = engine.activate_field_card(state, role, payload.zoneIndex);
-      }
-      if (action === 'PLAY_GEOMANCY') {
-        const geomancy = player.hand[payload.cardIndex];
-        const options = engine.get_battle_card_options(state, role, payload.cardIndex);
-        if (options.canPlayGeomancy && options.abodeSlots.includes(payload.abodeSlot) && geomancy?.subType === 'GEOMANCY') {
-          engine.play_geomancy(player, payload.cardIndex, payload.abodeSlot, state);
-          state.combatLog.push({ text: `${role} played ${geomancy.name} on Abode ${payload.abodeSlot + 1}.`, pId: role });
-        } else {
-          accepted = false;
-        }
-      }
-      if (action === 'PLAY_CARD') {
-        const card = player.hand[payload.cardIndex];
-        const options = engine.get_battle_card_options(state, role, payload.cardIndex);
-        if (options.canPlay
-            && ['ATTACK', 'SPELL', 'INSTANT'].includes(card?.subType)) {
-          engine.discard_from_hand(player, payload.cardIndex);
-          accepted = engine.begin_card_resolution(state, player, card);
-          if (!accepted) {
-            const reliquaryIndex = player.reliquary.lastIndexOf(card);
-            if (reliquaryIndex !== -1) {
-              player.reliquary.splice(reliquaryIndex, 1);
-              player.hand.splice(payload.cardIndex, 0, card);
-            }
-          }
-          if (accepted) state.combatLog.push({ text: `Player ${role} played ${card.name}.`, pId: role });
-        } else {
-          accepted = false;
-        }
-      }
+      accepted = handleBattleAction(state, player, role, action, payload);
     }
 
     if (!accepted) {
-      engine.finish_roll_capture();
+      helpers.finish_roll_capture();
       reject('That action is not legal with the current game state.');
       emitRoomState(roomCode);
       return;

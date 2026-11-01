@@ -1,6 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const cardDB = require('../cards');
 const engine = require('../engine');
+const helpers = require('../helper');
+const raising = require('../raising');
 
 const makePlayer = (id, hand = []) => ({
   id,
@@ -24,6 +27,8 @@ const makeState = () => ({
     p2: makePlayer('p2')
   }
 });
+
+const getItem = id => JSON.parse(JSON.stringify(cardDB.items.find(item => item.id === id)));
 
 test('only empty field zones are legal, and a card can be set face up or down', () => {
   const card = { id: 'T019', subType: 'INSTANT', effectType: 'GAIN_RESOURCE', params: { type: 'mana', amount: 1 } };
@@ -175,6 +180,86 @@ test('Attack effects automatically apply damage to the opponent', () => {
   assert.equal(state.players.p1.stats.vitality, 20);
 });
 
+test('attack logs include the accuracy roll, hit result, damage taken, and Vitality change', () => {
+  const state = makeState();
+  state.players.p2.stats.vitality = 12;
+  const attack = {
+    name: 'Slash',
+    subType: 'ATTACK',
+    effectType: 'ATTACK',
+    hitThreshold: 8,
+    critThreshold: 14,
+    params: { critMultiplier: 2 }
+  };
+  helpers.begin_roll_capture('p1', { rolls: [{ raw: 18 }] });
+  engine.resolve_card_effect(state, state.players.p1, attack);
+  helpers.finish_roll_capture();
+
+  assert.deepEqual(state.combatLog.map(entry => entry.text), [
+    'Player p1 used Slash: d20 rolled 18 + Speed 3 − Speed 3 = 18 (CRIT). Player p2 took 4 attack damage; Vitality 12 → 8.'
+  ]);
+  assert.equal(state.players.p2.stats.vitality, 8);
+});
+
+test('missed attacks log zero damage and unchanged Vitality', () => {
+  const state = makeState();
+  const attack = {
+    name: 'Miss',
+    subType: 'ATTACK',
+    effectType: 'ATTACK',
+    hitThreshold: 8,
+    critThreshold: 14,
+    params: {}
+  };
+  helpers.begin_roll_capture('p1', { rolls: [{ raw: 2 }] });
+  engine.resolve_card_effect(state, state.players.p1, attack);
+  helpers.finish_roll_capture();
+
+  assert.deepEqual(state.combatLog.map(entry => entry.text), [
+    'Player p1 used Miss: d20 rolled 2 + Speed 3 − Speed 3 = 2 (MISS). Player p2 took 0 attack damage; Vitality 20 → 20.'
+  ]);
+  assert.equal(state.players.p2.stats.vitality, 20);
+});
+
+test('dice-damage spells log the dice result and Vitality outcome in one entry', () => {
+  const state = makeState();
+  state.players.p2.stats.vitality = 12;
+  const spell = {
+    name: 'Mana Needles',
+    subType: 'SPELL',
+    effectType: 'DEAL_SPELL_DAMAGE',
+    params: { dice: '1d4' }
+  };
+  helpers.begin_roll_capture('p1', { rolls: [{ raw: 3 }] });
+  engine.resolve_card_effect(state, state.players.p1, spell);
+  helpers.finish_roll_capture();
+
+  assert.deepEqual(state.combatLog.map(entry => entry.text), [
+    'Player p1 cast Mana Needles: 1d4 rolled 3. Player p2 took 3 spell damage; Vitality 12 → 9.'
+  ]);
+  assert.equal(state.players.p2.stats.vitality, 9);
+});
+
+test('flat spell damage logs the damage actually taken after reduction', () => {
+  const state = makeState();
+  const target = state.players.p2;
+  target.stats.vitality = 2;
+  target.monster = { name: 'Armor' };
+  const spell = {
+    name: 'Flat Damage Spell',
+    subType: 'SPELL',
+    effectType: 'DEAL_SPELL_DAMAGE',
+    params: { flat: 3 }
+  };
+
+  engine.resolve_card_effect(state, state.players.p1, spell);
+
+  assert.deepEqual(state.combatLog.map(entry => entry.text), [
+    'Player p1 cast Flat Damage Spell. Player p2 took 2 spell damage; Vitality 2 → 0 (knocked out).'
+  ]);
+  assert.equal(target.stats.vitality, 0);
+});
+
 test('card costs check available mana, faith, and vitality before resolving', () => {
   const state = makeState();
   const player = state.players.p1;
@@ -199,12 +284,157 @@ test('card costs check available mana, faith, and vitality before resolving', ()
   assert.equal(player.stats.faith, 0);
   assert.equal(player.stats.vitality, 2);
 
-  player.inventory.push({ id: 'I009', name: 'Crystal Orb' });
+  player.inventory.push(getItem('I009'));
   card.cost = { mana: 3 };
   player.stats.mana = 2;
   assert.equal(engine.get_battle_card_options(state, 'p1', 0).canPayCost, true);
   assert.equal(engine.begin_card_resolution(state, player, card), true);
   assert.equal(player.stats.mana, 1);
+});
+
+test('Crystal Orb discounts Spell Mana but not Spell Faith costs', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.inventory.push(getItem('I009'));
+  player.stats.mana = 1;
+  player.stats.faith = 2;
+  const spell = {
+    id: 'orb-resource-test',
+    subType: 'SPELL',
+    cost: { mana: 2, faith: 3 },
+    effectType: 'GAIN_RESOURCE',
+    params: { type: 'mana', amount: 0 }
+  };
+
+  assert.equal(engine.can_pay_card_cost(player, spell), false);
+  spell.cost.faith = 2;
+  assert.equal(engine.can_pay_card_cost(player, spell), true);
+  assert.equal(engine.begin_card_resolution(state, player, spell), true);
+  assert.equal(player.stats.mana, 0);
+  assert.equal(player.stats.faith, 0);
+});
+
+test('Green Tea heals up to maximum Vitality and consumes itself', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.stats.vitality = 15;
+  player.inventory.push(getItem('I001'));
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(player.stats.vitality, 20);
+  assert.equal(player.inventory.length, 0);
+
+  player.inventory.push(getItem('I001'));
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(player.stats.vitality, 20);
+  assert.equal(player.inventory.length, 0);
+});
+
+test('Monster Fan discards only selected River cards, refills, and consumes itself', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  state.river = [{ name: 'Keep A' }, { name: 'Discard' }, { name: 'Keep B' }];
+  state.riverDeck = Array.from({ length: 8 }, (_, index) => ({ name: `Replacement ${index}` }));
+  state.riverDiscard = [];
+  player.inventory.push(getItem('I002'));
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(state.pendingInteraction.type, 'ITEM_MONSTER_FAN');
+  assert.equal(player.inventory.length, 0);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { indices: [1] }), true);
+  assert.deepEqual(state.river.slice(0, 2).map(card => card.name), ['Keep A', 'Keep B']);
+  assert.equal(state.river.length, 10);
+  assert.equal(state.riverDiscard[0].name, 'Discard');
+});
+
+test('Gourmet Meal grants an extra Raising turn and has no effect outside Raising', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  state.phase = 'RAISING';
+  player.inventory.push(getItem('I004'));
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(player.flags.extraRaisingTurns, 1);
+  assert.equal(player.inventory.length, 0);
+
+  state.phase = 'BATTLE';
+  player.inventory.push(getItem('I004'));
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(player.flags.extraRaisingTurns, 1);
+  assert.equal(player.inventory.length, 0);
+});
+
+test('Magic Mango permanently increases the chosen stat and consumes itself', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.inventory.push(getItem('I005'));
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(state.pendingInteraction.type, 'ITEM_LEVEL_UP');
+  assert.equal(player.inventory.length, 0);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { stat: 'power' }), true);
+  assert.equal(player.stats.power, 6);
+});
+
+test('Offering Fruit drafts a selected discard card without using the Raising action', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  state.phase = 'RAISING';
+  state.river = [];
+  state.riverDeck = [];
+  state.riverDiscard = [{ name: 'Discard A' }, { name: 'Chosen' }];
+  player.inventory.push(getItem('I006'));
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { index: 0 }), true);
+  assert.equal(player.draftPool[0].name, 'Discard A');
+  assert.equal(player.draftPool[0].isPublic, true);
+  assert.deepEqual(state.riverDiscard.map(card => card.name), ['Chosen']);
+  state.river.push({ name: 'River card' });
+  assert.equal(raising.draftRiver(state, 'p1', 0), true);
+  assert.equal(player.mainActionTaken, true);
+});
+
+test('Looking Glass drafts one of the top ten River cards without using the Raising action', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  state.phase = 'RAISING';
+  state.river = [];
+  state.riverDeck = Array.from({ length: 12 }, (_, index) => ({ name: `Deck ${index}` }));
+  player.inventory.push(getItem('I007'));
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(state.pendingInteraction.targets.length, 10);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { index: 9 }), true);
+  assert.equal(player.draftPool[0].name, 'Deck 9');
+  assert.equal(player.draftPool[0].isPublic, true);
+  assert.equal(state.riverDeck.length, 11);
+  state.river.push({ name: 'River card' });
+  assert.equal(raising.draftRiver(state, 'p1', 0), true);
+  assert.equal(player.mainActionTaken, true);
+});
+
+test('Slingstone adds damage to Attacks but not Spells', () => {
+  const state = makeState();
+  state.players.p1.inventory.push(getItem('I012'));
+
+  assert.equal(engine.deal_damage(state, 'p2', 3, 'ATTACK', { sourceId: 'p1' }), 4);
+  assert.equal(engine.deal_damage(state, 'p2', 3, 'SPELL', { sourceId: 'p1' }), 3);
+  assert.equal(state.players.p2.stats.vitality, 13);
+});
+
+test('Funny Flower heals fully, then lowers the chosen stat and consumes itself', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.stats.vitality = 5;
+  player.inventory.push(getItem('I016'));
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(player.stats.vitality, 20);
+  assert.equal(state.pendingInteraction.type, 'ITEM_LEVEL_DOWN');
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { stat: 'power' }), true);
+  assert.equal(player.stats.power, 4);
+  assert.equal(player.inventory.length, 0);
 });
 
 test('multi-resource card costs pay each listed resource without allowing negative resources', () => {
@@ -252,6 +482,87 @@ test('all damage is prevented during Battle turn one', () => {
   state.turnNumber = 2;
   assert.equal(engine.deal_damage(state, 'p2', 4, 'SPELL', { sourceId: 'p1' }), 4);
   assert.equal(state.players.p2.stats.vitality, 16);
+});
+
+test('Ichor waits for the player to choose whether to revive at zero Vitality', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.stats.vitality = 2;
+  player.inventory.push({ id: 'I013', name: 'Ichor' });
+
+  assert.equal(engine.lose_vitality(player, 3, state), 2);
+  assert.equal(player.stats.vitality, 0);
+  assert.equal(state.pendingInteraction.type, 'ICHOR_CHOICE');
+  assert.equal(player.inventory.length, 1);
+
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { useIchor: true }), true);
+  assert.equal(player.stats.vitality, 10);
+  assert.equal(player.inventory.length, 0);
+});
+
+test('declining Ichor leaves the player at zero Vitality and keeps Ichor', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.stats.vitality = 1;
+  player.inventory.push({ id: 'I013', name: 'Ichor' });
+
+  engine.lose_vitality(player, 1, state);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { useIchor: false }), true);
+  assert.equal(player.stats.vitality, 0);
+  assert.equal(player.inventory.length, 1);
+});
+
+test('Seafood Meal grants its next-roll bonus when already at maximum Vitality', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.inventory.push({ id: 'I003', name: 'Seafood Meal', type: 'Consumable' });
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(player.stats.vitality, player.stats.maxVitality);
+  assert.equal(player.flags.nextRollBonus, 3);
+  assert.equal(player.inventory.length, 0);
+});
+
+test('Seafood Meal grants its next-roll bonus when it heals the player to maximum Vitality', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.stats.vitality = player.stats.maxVitality - 1;
+  player.inventory.push({ id: 'I003', name: 'Seafood Meal', type: 'Consumable' });
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(player.stats.vitality, player.stats.maxVitality);
+  assert.equal(player.flags.nextRollBonus, 3);
+});
+
+test('Seafood Meal adds +3 to each Work die for +6 total', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.stats.vitality = player.stats.maxVitality - 1;
+  player.inventory.push({ id: 'I003', name: 'Seafood Meal', type: 'Consumable' });
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  state.phase = 'RAISING';
+  helpers.begin_roll_capture(player.id);
+  assert.equal(raising.performWork(state, player.id), true);
+  const rolls = helpers.finish_roll_capture();
+
+  assert.deepEqual(rolls.slice(0, 2).map(roll => roll.bonus), [3, 3]);
+  assert.equal(rolls[2].value, rolls[2].raw);
+  assert.equal(
+    player.pendingWork.totalReward,
+    rolls[0].raw + rolls[1].raw + 6 + player.pendingWork.hpBonus * 2
+  );
+});
+
+test('Seafood Meal does not grant its next-roll bonus if Vitality remains below maximum', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.stats.vitality = 1;
+  player.inventory.push({ id: 'I003', name: 'Seafood Meal', type: 'Consumable' });
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.ok(player.stats.vitality < player.stats.maxVitality);
+  assert.equal(player.flags.nextRollBonus, undefined);
 });
 
 test('only Treasures can be placed face up, and both allowed field states can activate for their owner', () => {

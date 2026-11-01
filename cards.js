@@ -177,50 +177,94 @@ const cards = {
     },
     {
       id: "T002", name: "Slash", subType: "ATTACK",
-      hitThreshold: 8, critThreshold: 14,
-      effectType: "ATTACK", params: { hitModifier: "basic", critMultiplier: 2 },
+      effectType: "ATTACK", params: { attack: {
+        accuracy: { hitThreshold: 8, critThreshold: 14, attackerSpeedMultiplier: 1 },
+        defenseStat: "resolve",
+        onCrit: { damageMultiplier: 2 }
+      } },
       logTemplate: "{playerName} used Slash on {targetName}!"
     },
     {
       id: "T003", name: "Impact", subType: "ATTACK",
-      hitThreshold: 5, critThreshold: 17,
-      effectType: "ATTACK", params: { hitModifier: "basic", critTempStat: { stat: "power", flat: 2, dice: "1d12" } },
+      effectType: "ATTACK", params: { attack: {
+        accuracy: { hitThreshold: 5, critThreshold: 17, attackerSpeedMultiplier: 1 },
+        defenseStat: "resolve",
+        onCrit: { powerModifier: { flat: 2, dice: "1d12" } }
+      } },
       logTemplate: "{playerName} swung with Impact against {targetName}!"
     },
     {
       id: "T004", name: "Jab", subType: "ATTACK",
-      hitThreshold: 3, critThreshold: 6,
-      effectType: "ATTACK", params: { hitTempStat: { stat: "power", flat: -3 }, critPermStat: { stat: "power", flat: 2 } },
+      effectType: "ATTACK", params: { attack: {
+        accuracy: { hitThreshold: 3, critThreshold: 6, attackerSpeedMultiplier: 1 },
+        defenseStat: "resolve",
+        onHit: { powerModifier: { flat: -3 } },
+        onCrit: {
+          permanentStatChanges: [
+            { target: "attacker", stat: "power", amount: 2, timing: "afterDamage" }
+          ]
+        }
+      } },
       logTemplate: "{playerName} threw a quick Jab at {targetName}."
     },
     {
       id: "T005", name: "Besiege", subType: "ATTACK",
-      hitThreshold: 5, critThreshold: 7,
-      effectType: "ATTACK", params: { hitModifier: "basic", critOpponentPermStat: { stat: "resolve", flat: -1 } },
+      effectType: "ATTACK", params: { attack: {
+        accuracy: { hitThreshold: 5, critThreshold: 7, attackerSpeedMultiplier: 1 },
+        defenseStat: "resolve",
+        onCrit: {
+          permanentStatChanges: [
+            { target: "defender", stat: "resolve", amount: -1, timing: "beforeDamage" }
+          ]
+        }
+      } },
       logTemplate: "{playerName} attempts to Besiege {targetName}'s defenses!"
     },
     {
       id: "T006", name: "Overwhelm", subType: "ATTACK",
-      hitThreshold: 10, critThreshold: 17,
-      effectType: "ATTACK", params: { hitDefendWith: "power", critOpponentPermStat: { stat: "power", flat: -2 } },
+      effectType: "ATTACK", params: { attack: {
+        accuracy: { hitThreshold: 10, critThreshold: 17, attackerSpeedMultiplier: 1 },
+        defenseStat: "power",
+        onCrit: {
+          permanentStatChanges: [
+            { target: "defender", stat: "power", amount: -2, timing: "beforeDamage" }
+          ]
+        }
+      } },
       logTemplate: "{playerName} tries to Overwhelm {targetName}!"
     },
     {
       id: "T007", name: "Stinger", subType: "ATTACK",
-      hitThreshold: 3, critThreshold: 20,
-      effectType: "ATTACK", params: { skipCalc: true, hitDirectDamage: "1d4", critDirectDamage: "2d4" },
+      effectType: "ATTACK", params: { attack: {
+        accuracy: { hitThreshold: 3, critThreshold: 20, attackerSpeedMultiplier: 1 },
+        defenseStat: "resolve",
+        onHit: { damageDice: "1d4" },
+        onCrit: { damageDice: "2d4" }
+      } },
       logTemplate: "{playerName} strikes with Stinger, piercing {targetName}'s defenses!"
     },
     {
       id: "T008", name: "Blade", subType: "ATTACK",
-      hitThreshold: 15, critThreshold: 16,
-      effectType: "ATTACK", params: { hitTempStat: { stat: "power", flat: -2 }, doubleSpeedAccuracy: true, critBonusScaling: { stat: "power", element: "METAL", flatPer: 1 } },
+      effectType: "ATTACK", params: { attack: {
+        accuracy: { hitThreshold: 15, critThreshold: 16, attackerSpeedMultiplier: 2 },
+        defenseStat: "resolve",
+        onHit: { powerModifier: { flat: -2 } },
+        onCrit: {
+          powerModifier: { perPresence: { element: "METAL", amount: 1 } }
+        }
+      } },
       logTemplate: "{playerName} lunges with Blade at {targetName}!"
     },
     {
       id: "T009", name: "Drain Root", subType: "ATTACK",
-      hitThreshold: 7, critThreshold: 11,
-      effectType: "ATTACK", params: { hitTempStat: { stat: "power", flat: -2, scalingElement: "FOREST", flatPer: 1 }, critHealHalfDamage: true },
+      effectType: "ATTACK", params: { attack: {
+        accuracy: { hitThreshold: 7, critThreshold: 11, attackerSpeedMultiplier: 1 },
+        defenseStat: "resolve",
+        onHit: {
+          powerModifier: { flat: -2, perPresence: { element: "FOREST", amount: 1 } }
+        },
+        onCrit: { healFractionOfDamage: 0.5 }
+      } },
       logTemplate: "{playerName} used Drain Root on {targetName}!"
     },
     {
@@ -255,7 +299,7 @@ const cards = {
     },
     {
       id: "T016", name: "Rite of Forest", subType: "INSTANT", cost: null,
-      effectType: "GAIN_RESOURCE", params: { type: "faith", scalingElement: "FOREST", amountPer: 1 },
+      effectType: "MODIFY_STAT", params: { stat: "speed", scalingElement: "FOREST", amountPer: 1, duration: "permanent" },
       logTemplate: "{playerName} performed the Rite of Forest."
     },
     {
@@ -265,17 +309,17 @@ const cards = {
     },
     {
       id: "T018", name: "Fresh Air", subType: "INSTANT", cost: null,
-      effectType: "MODIFY_STAT", params: { stats: ["power", "speed"], scalingElement: "MOUNTAIN", amountPer: 1, duration: "permanent" },
+      effectType: "MODIFY_STAT", params: { stat: "resolve", scalingElement: "MOUNTAIN", amountPer: 1, duration: "permanent" },
       logTemplate: "{playerName} took a breath of Fresh Air, raising stats!"
     },
     {
       id: "T019", name: "Wind Chimes", subType: "INSTANT", cost: null,
-      effectType: "CUSTOM_HANDLER", handlerName: "handle_wind_chimes",
+      effectType: "GAIN_RESOURCE", params: { type: "faith", scalingElement: "METAL", amountPer: 1 },
       logTemplate: "{playerName}'s Wind Chimes harmonized with the field!"
     },
     {
       id: "T021", name: "Alchemical Transmutation", subType: "SPELL", cost: { mana: 1 },
-      effectType: "TERRAFORM_AND_ALIGN", params: { },
+      effectType: "TERRAFORM_AND_ALIGN", params: { excludeExposedGeomancy: true },
       logTemplate: "{playerName} performed Alchemical Transmutation!"
     },
     {
@@ -310,12 +354,12 @@ const cards = {
     },
     {
       id: "T028", name: "Psychic Damage", subType: "SPELL", cost: { mana: 2 },
-      effectType: "DEBUFF_OPPONENT", params: { stat: "power", amount: -2, drawReduction: 1 },
+      effectType: "DEBUFF_OPPONENT", params: { drawReduction: 1, delayedSpellDamage: 2 },
       logTemplate: "{playerName} inflicted Psychic Damage on {targetName}!"
     },
     {
       id: "T029", name: "Ocular Beam", subType: "SPELL", cost: { mana: 3 },
-      effectType: "DEAL_SPELL_DAMAGE", params: { scaling: "stat_gap", stat: "power" },
+      effectType: "DEAL_SPELL_DAMAGE", params: { scaling: "stat_gap", stat: "mana" },
       logTemplate: "{playerName} fired an Ocular Beam for {value} Spell Damage!"
     },
     {
@@ -335,12 +379,12 @@ const cards = {
     },
     {
       id: "T036", name: "Spiral Storm", subType: "GEOMANCY", cost: null,
-      effectType: "GEOMANCY", params: { element: "WATER", endTurnDamageScaling: "treasures" },
+      effectType: "GEOMANCY", params: { endTurnDamageScaling: "face_up_treasures" },
       logTemplate: "{playerName} conjured a Spiral Storm!"
     },
     {
       id: "T037", name: "Sanctuary", subType: "GEOMANCY", cost: null,
-      effectType: "GEOMANCY", params: { element: "SUN", globalStatBuff: { stat: "resolve", amount: 3 } },
+      effectType: "GEOMANCY", params: { exposedGlobalStatBuff: { stat: "resolve", amount: 3 } },
       logTemplate: "{playerName} established a Sanctuary!"
     },
     {
@@ -364,9 +408,9 @@ const cards = {
       logTemplate: "{playerName} cast Necromancy x10, dealing {value} Spell Damage!"
     },
     {
-      id: "T045", name: "Extinguish Life", subType: "SPELL", cost: { mana: "variable" },
+      id: "T045", name: "Extinguish Life", subType: "SPELL", cost: { mana: 4 },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_extinguish_life",
-      logTemplate: "{playerName} paid mana to Extinguish Life for {value} Spell Damage!"
+      logTemplate: "{playerName} sacrificed Vitality to Extinguish Life for {value} Spell Damage!"
     },
     {
       id: "T046", name: "Fire Ball", subType: "SPELL", cost: { mana: 1 },
@@ -375,7 +419,7 @@ const cards = {
     },
     {
       id: "T047", name: "Thunder Storm", subType: "SPELL", cost: { mana: 4 },
-      effectType: "CUSTOM_HANDLER", handlerName: "handle_thunder_storm",
+      effectType: "CUSTOM_HANDLER", handlerName: "handle_thunder_storm", params: { elements: ["WATER", "MOUNTAIN", "METAL"] },
       logTemplate: "{playerName} summoned a Thunder Storm, striking for {value} damage!"
     },
     {
@@ -385,17 +429,23 @@ const cards = {
     },
     {
       id: "T049", name: "Raptor Dive", subType: "ATTACK",
-      hitThreshold: 7, critThreshold: 18,
-      effectType: "ATTACK", params: { hitModifier: "basic", critAddStatToPower: "speed", critSelfDamage: 1 },
+      effectType: "ATTACK", params: { attack: {
+        accuracy: { hitThreshold: 7, critThreshold: 18, attackerSpeedMultiplier: 1 },
+        defenseStat: "resolve",
+        onCrit: {
+          powerModifier: { addStat: "speed" },
+          selfDamage: 1
+        }
+      } },
       logTemplate: "{playerName} executed a Raptor Dive on {targetName}!"
     },
     {
-      id: "T051", name: "Typhoon", subType: "SPELL", cost: { mana: 1 },
+      id: "T051", name: "Typhoon", subType: "SPELL", cost: { faith: 1 },
       effectType: "SHUFFLE_AND_DISCARD", params: { shuffleTarget: "abodes", shuffleMax: 2, discardMax: 1 },
       logTemplate: "{playerName} summoned a Typhoon!"
     },
     {
-      id: "T052", name: "Venus's Light", subType: "SPELL", cost: { mana: 3 },
+      id: "T052", name: "Venus's Light", subType: "SPELL", cost: { faith: 3 },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_venus_light",
       logTemplate: "{playerName} channeled Venus's Light for 5 damage and milled both decks!"
     },
@@ -415,7 +465,7 @@ const cards = {
       logTemplate: "{playerName} cast Accumulation to prepare for next turn."
     },
     {
-      id: "T056", name: "Offerings", subType: "SPELL", cost: { multi: ["mana", "faith", "vitality"] },
+      id: "T056", name: "Offerings", subType: "SPELL", cost: null,
       effectType: "CUSTOM_HANDLER", handlerName: "handle_offerings",
       logTemplate: "{playerName} made Offerings and drew {value} cards!"
     },

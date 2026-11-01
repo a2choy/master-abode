@@ -12,6 +12,33 @@ const UI_COLORS = GAME_UI_COLORS.COLORS;
 const BATTLE_HIGHLIGHTS = GAME_UI_COLORS.BATTLE_HIGHLIGHTS;
 const GM_MODE_AVAILABLE = import.meta.env.DEV;
 
+const getTestModeRole = (state, currentRole) => {
+  const playerIds = ['p1', 'p2'];
+  const firstUnreadyPlayer = () => playerIds.find(playerId => !state.players[playerId].ready);
+  let nextRole;
+
+  if (state.pendingInteraction?.playerId) {
+    nextRole = state.pendingInteraction.playerId;
+  } else if (state.phase === 'MONSTER_SELECTION') {
+    nextRole = firstUnreadyPlayer();
+  } else if (state.phase === 'DECK_BUILDING') {
+    if (state.deckBuildingMode === 'INTER_BATTLE'
+        && (!state.bonusDraftComplete || !state.battleOrderChoiceComplete)) {
+      nextRole = state.battleOrderChooser;
+    } else {
+      nextRole = firstUnreadyPlayer();
+    }
+  } else if (state.phase === 'BATTLE_ORDER_SELECTION') {
+    nextRole = state.battleOrderChooser;
+  } else if (state.phase === 'MATCH_COMPLETE') {
+    nextRole = state.matchWinner;
+  } else {
+    nextRole = state.activePlayer;
+  }
+
+  return playerIds.includes(nextRole) ? nextRole : currentRole;
+};
+
 // ==========================================
 // 1. REUSABLE ATOMIC COMPONENTS
 // ==========================================
@@ -37,7 +64,7 @@ const formatCardCost = (cost) => {
   return parts.length ? parts.join(', ') : 'Special cost';
 };
 
-const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightColor, gmMode, costColor }) => {
+const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightColor, gmMode, testMode, costColor }) => {
   const [preview, setPreview] = useState(null);
   const hoverTimer = useRef(null);
   const cardIsFaceDown = Boolean(isFaceDown || card?.isFaceDown);
@@ -80,7 +107,7 @@ const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightCo
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
   }, []);
 
-  if (cardIsFaceDown && !gmMode) {
+  if (cardIsFaceDown && !gmMode && !testMode) {
     return <div onClick={onClick} style={{...baseStyle, backgroundColor: '#222', color: 'white'}}>FACE DOWN</div>;
   }
 
@@ -93,9 +120,13 @@ const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightCo
         onFocus={handleMouseEnter}
         onBlur={handleMouseLeave}
         tabIndex={card && !cardIsFaceDown ? 0 : undefined}
-        style={baseStyle}
+        style={{
+          ...baseStyle,
+          ...(cardIsFaceDown && testMode ? { backgroundColor: '#e5e7eb', border: '2px solid #9ca3af', color: '#4b5563' } : {})
+        }}
       >
-      {cardIsFaceDown && gmMode && <div style={{position:'absolute', top:0, fontSize:'8px', color:'red'}}>*HIDDEN*</div>}
+      {cardIsFaceDown && testMode && <div style={{position:'absolute', top:0, fontSize:'8px', color:'#6b7280'}}>FACE DOWN</div>}
+      {cardIsFaceDown && gmMode && !testMode && <div style={{position:'absolute', top:0, fontSize:'8px', color:'red'}}>*HIDDEN*</div>}
       {card?.image ? (
         <>
           <img
@@ -173,24 +204,26 @@ const MonsterCard = ({ monster, onSelect }) => (
   </div>
 );
 
-const GMStatAdjust = ({ playerId, stat, current, sendAction, gmMode }) => {
+const GMStatAdjust = ({ playerId, stat, current, sendAction, gmMode, testMode }) => {
   if (!gmMode) return null;
+  const action = testMode ? 'TEST_SET_STAT' : 'GM_ACTION';
+  const payload = { overrideType: 'SET_STAT', targetPlayerId: playerId, stat };
   return (
     <span style={{ display: 'inline-flex', gap: '2px', marginLeft: '5px' }}>
-      <button style={{padding: '0 4px', fontSize:'10px', cursor:'pointer', backgroundColor:'#fee'}} onClick={(e) => { e.stopPropagation(); sendAction('GM_ACTION', { overrideType: 'SET_STAT', targetPlayerId: playerId, stat, value: current - 1 }); }}>-</button>
-      <button style={{padding: '0 4px', fontSize:'10px', cursor:'pointer', backgroundColor:'#efe'}} onClick={(e) => { e.stopPropagation(); sendAction('GM_ACTION', { overrideType: 'SET_STAT', targetPlayerId: playerId, stat, value: current + 1 }); }}>+</button>
+      <button style={{padding: '0 4px', fontSize:'10px', cursor:'pointer', backgroundColor:'#fee'}} onClick={(e) => { e.stopPropagation(); sendAction(action, { ...payload, value: current - 1 }); }}>-</button>
+      <button style={{padding: '0 4px', fontSize:'10px', cursor:'pointer', backgroundColor:'#efe'}} onClick={(e) => { e.stopPropagation(); sendAction(action, { ...payload, value: current + 1 }); }}>+</button>
     </span>
   );
 };
 
-const StatDisplay = ({ label, current, base, playerId, statId, sendAction, gmMode }) => {
+const StatDisplay = ({ label, current, base, playerId, statId, sendAction, gmMode, testMode }) => {
   let color = UI_COLORS.TEXT_DEFAULT;
   if (current > base) color = UI_COLORS.HP_HIGH; 
   if (current < base) color = UI_COLORS.HP_LOW; 
   return (
     <div style={{ color, fontWeight: color !== UI_COLORS.TEXT_DEFAULT ? 'bold' : 'normal', display: 'flex', justifyContent: 'space-between' }}>
       <span>{label}: {current}</span>
-      <GMStatAdjust playerId={playerId} stat={statId} current={current} sendAction={sendAction} gmMode={gmMode} />
+      <GMStatAdjust playerId={playerId} stat={statId} current={current} sendAction={sendAction} gmMode={gmMode} testMode={testMode} />
     </div>
   );
 };
@@ -214,7 +247,7 @@ const hasOpponentDamageTarget = card => card?.subType === 'ATTACK'
   || Boolean(card?.params?.choices?.includes('damage'))
   || /damage/i.test(card?.logTemplate || '');
 
-const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode }) => {
+const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode, testMode }) => {
   if (!player.monster || !player.stats) return null;
   const displayedStats = player.effectiveStats || player.stats;
   const stats = [
@@ -238,6 +271,7 @@ const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode }) => {
           statId={stat}
           sendAction={sendAction}
           gmMode={gmMode}
+          testMode={testMode}
         />
       ))}
       {player.monster.name === 'Djinn' && (
@@ -379,6 +413,7 @@ const WorkDistributionOverlay = ({ pendingWork, onSubmit }) => {
 
 const DeckBuildingOverlay = ({
   draftPool,
+  testMode = false,
   minimumSize,
   isReady,
   initialHeartIds = [],
@@ -450,6 +485,7 @@ const DeckBuildingOverlay = ({
                   <GameCard
                     key={card.instanceId || `${source}-${index}`}
                     card={card}
+                    testMode={testMode}
                     onClick={() => canDraftFreeplayCard && onDraftFreeplayCard(source, index)}
                   />
                 ))}
@@ -476,6 +512,7 @@ const DeckBuildingOverlay = ({
                   <GameCard
                     key={card.instanceId || `${source}-${index}`}
                     card={card}
+                    testMode={testMode}
                     onClick={() => onDraftBonus(source, index)}
                   />
                 ))}
@@ -498,6 +535,7 @@ const DeckBuildingOverlay = ({
           <GameCard
             key={card.instanceId || idx}
             card={card}
+            testMode={testMode}
             isSelected={selectedCardIds.has(card.instanceId) || card.instanceId === mandatoryHeartCardId}
             isTarget={card.instanceId === mandatoryHeartCardId}
             onClick={() => toggleCard(card.instanceId)}
@@ -541,6 +579,28 @@ const PendingInteractionOverlay = ({ interaction, role, hand, onReaction, onReso
           />
         ) : interaction.type === 'VARIABLE_MANA_COST' ? (
           <VariableManaCostPrompt interaction={interaction} onResolve={onResolve} />
+        ) : interaction.type === 'MANA_BURN_STAT_CHOICE' ? (
+          <ManaBurnStatPrompt interaction={interaction} onResolve={onResolve} />
+        ) : interaction.type === 'EXTINGUISH_VITALITY_CHOICE' ? (
+          <ExtinguishVitalityPrompt interaction={interaction} onResolve={onResolve} />
+        ) : interaction.type === 'OFFERINGS_CHOICE' ? (
+          <OfferingsPrompt interaction={interaction} onResolve={onResolve} />
+        ) : interaction.type === 'CHOICE_EFFECT' ? (
+          <ChoiceEffectPrompt interaction={interaction} onResolve={onResolve} />
+        ) : interaction.type === 'TYPHOON_ABODE_CHOICE' ? (
+          <TyphoonAbodePrompt interaction={interaction} onResolve={onResolve} />
+        ) : interaction.type === 'TYPHOON_DISCARD_CHOICE' ? (
+          <TyphoonDiscardPrompt interaction={interaction} onResolve={onResolve} />
+        ) : interaction.type === 'RESOURCE_CHOICE' ? (
+          <ResourceChoicePrompt interaction={interaction} onResolve={onResolve} />
+        ) : interaction.type === 'STAT_CHOICE' ? (
+          <StatChoicePrompt interaction={interaction} onResolve={onResolve} />
+        ) : interaction.type === 'TERRAFORM_AND_ALIGN_CHOICE' ? (
+          <TerraformAndAlignPrompt interaction={interaction} onResolve={onResolve} />
+        ) : interaction.type === 'SHUFFLE_AND_SEARCH_TARGET' ? (
+          <ShuffleAndSearchTargetPrompt interaction={interaction} onResolve={onResolve} />
+        ) : interaction.type === 'HEART_SEARCH_CHOICE' ? (
+          <HeartSearchPrompt interaction={interaction} onResolve={onResolve} />
         ) : interaction.type === 'ADRENALINE_CHOICE' ? (
           <AdrenalineChoicePrompt interaction={interaction} onResolve={onResolve} />
         ) : interaction.type === 'COUNTER_ATTACK_SEARCH' ? (
@@ -554,6 +614,7 @@ const PendingInteractionOverlay = ({ interaction, role, hand, onReaction, onReso
         ) : interaction.type === 'ITEM_OFFERING_FRUIT' || interaction.type === 'ITEM_LOOKING_GLASS' ? (
           <ItemCardChoicePrompt interaction={interaction} onResolve={onResolve} />
         ) : interaction.type === 'MIMIC_BATTLE_START'
+          || interaction.type === 'ICHOR_CHOICE'
           || interaction.type.startsWith('DJINN_')
           || interaction.type === 'WATER_STAT_CHOICE'
           || interaction.type === 'MONSTER_STAT_CHOICE'
@@ -605,11 +666,92 @@ const ReactionPrompt = ({ interaction, hand, onReaction, onInterrupt }) => (
   </>
 );
 
+const ResourceChoicePrompt = ({ interaction, onResolve }) => (
+  <>
+    <h2 style={{ margin: 0 }}>CHOOSE A RESOURCE</h2>
+    <div>Choose the resource to gain from {interaction.card.name}.</div>
+    {interaction.choices.map(resource => (
+      <button key={resource} onClick={() => onResolve({ resource })}>
+        Gain {interaction.card.params.amount ?? 1} {resource === 'faith' ? 'Faith' : 'Mana'}
+      </button>
+    ))}
+  </>
+);
+
+const StatChoicePrompt = ({ interaction, onResolve }) => (
+  <>
+    <h2 style={{ margin: 0 }}>CHOOSE A STAT</h2>
+    <div>Choose a stat to increase by {interaction.amount} with {interaction.card.name}.</div>
+    {interaction.choices.map(stat => (
+      <button key={stat} onClick={() => onResolve({ stat })}>
+        +{interaction.amount} {stat}
+      </button>
+    ))}
+  </>
+);
+
+const TerraformAndAlignPrompt = ({ interaction, onResolve }) => {
+  const [element, setElement] = useState(interaction.elements[0] || '');
+
+  return (
+    <>
+      <h2 style={{ margin: 0 }}>ALCHEMICAL TRANSMUTATION</h2>
+      <div>Choose an Abode and an Element. Your Monster will align with that Element.</div>
+      <select value={element} onChange={event => setElement(event.target.value)}>
+        {interaction.elements.map(option => <option key={option} value={option}>{option}</option>)}
+      </select>
+      {interaction.targets.map(target => (
+        <button key={target.index} onClick={() => onResolve({ abodeSlot: target.index, element })}>
+          Change Abode {target.index + 1} ({target.name}) to {element}
+        </button>
+      ))}
+    </>
+  );
+};
+
+const ShuffleAndSearchTargetPrompt = ({ interaction, onResolve }) => (
+  <>
+    <h2 style={{ margin: 0 }}>WISH ON STAR</h2>
+    <div>Choose a Star Abode or Star Geomancy to shuffle away.</div>
+    {interaction.targets.map(target => (
+      <button
+        key={`${target.kind}:${target.index}`}
+        onClick={() => onResolve({ kind: target.kind, targetIndex: target.index })}
+      >
+        {target.kind === 'geomancy' ? 'Return' : 'Shuffle'} {target.name} at Abode {target.index + 1}
+      </button>
+    ))}
+  </>
+);
+
+const HeartSearchPrompt = ({ interaction, onResolve }) => (
+  <>
+    <h2 style={{ margin: 0 }}>SEARCH YOUR HEART</h2>
+    <div>Choose any card to add to your hand with {interaction.sourceCard.name}.</div>
+    {interaction.cards.map(card => (
+      <button key={card.index} onClick={() => onResolve({ cardIndex: card.index })}>
+        {card.name}
+      </button>
+    ))}
+  </>
+);
+
 const MonsterAbilityPrompt = ({ interaction, onResolve }) => {
   const [firstCardIndex, setFirstCardIndex] = useState('');
   const [secondCardIndex, setSecondCardIndex] = useState('');
   const [terraformElement, setTerraformElement] = useState('WATER');
   const stats = interaction.stats || [];
+
+  if (interaction.type === 'ICHOR_CHOICE') {
+    return (
+      <>
+        <h2 style={{ margin: 0 }}>ICHOR REVIVAL</h2>
+        <div>You have reached 0 Vitality. Use Ichor to revive at {interaction.reviveVitality} Vitality?</div>
+        <button onClick={() => onResolve({ useIchor: true })}>Use Ichor</button>
+        <button onClick={() => onResolve({ useIchor: false })}>Do not use Ichor</button>
+      </>
+    );
+  }
 
   if (interaction.type === 'MIMIC_BATTLE_START') {
     return (
@@ -707,7 +849,11 @@ const MonsterAbilityPrompt = ({ interaction, onResolve }) => {
               ? 'SECRETS OF MO’AI'
               : interaction.card?.name || 'DISCARD FROM FIELD'}
         </h2>
-        <div>Choose one card from either Field or an exposed Geomancy to discard.</div>
+        <div>
+          {interaction.continuation?.type === 'MANA_BOLT_DAMAGE'
+            ? 'Discard one card from either Field or an exposed Geomancy, then deal 1d6 Spell damage to the opponent.'
+            : 'Choose one card from either Field or an exposed Geomancy to discard.'}
+        </div>
         {interaction.targets.map((target, targetIndex) => (
           <button key={`${target.kind}:${target.playerId}:${target.index}`} onClick={() => onResolve({ targetIndex })}>
             Discard {target.name} ({target.kind === 'geomancy' ? 'Exposed Geomancy' : `Player ${target.playerId.slice(1)}`})
@@ -858,11 +1004,144 @@ const VariableManaCostPrompt = ({ interaction, onResolve }) => {
   );
 };
 
+const ManaBurnStatPrompt = ({ interaction, onResolve }) => (
+  <>
+    <h2 style={{ margin: 0 }}>MANA BURN</h2>
+    <div>Drain up to {interaction.amount} from one opponent stat.</div>
+    {interaction.stats.map(stat => (
+      <button key={stat} onClick={() => onResolve({ stat })}>
+        Drain {stat.toUpperCase()}
+      </button>
+    ))}
+  </>
+);
+
+const ExtinguishVitalityPrompt = ({ interaction, onResolve }) => {
+  const [amount, setAmount] = useState(1);
+  return (
+    <>
+      <h2 style={{ margin: 0 }}>EXTINGUISH LIFE</h2>
+      <div>Sacrifice Vitality to deal half that amount as Spell damage.</div>
+      <label>
+        Vitality to sacrifice: {amount}
+        <input
+          type="range"
+          min="1"
+          max={interaction.maxVitality}
+          value={amount}
+          onChange={event => setAmount(Number(event.target.value))}
+        />
+      </label>
+      <button onClick={() => onResolve({ amount })}>Cast</button>
+    </>
+  );
+};
+
+const OfferingsPrompt = ({ interaction, onResolve }) => {
+  const [resources, setResources] = useState([]);
+  const toggle = resource => setResources(previous => (
+    previous.includes(resource)
+      ? previous.filter(item => item !== resource)
+      : [...previous, resource]
+  ));
+  return (
+    <>
+      <h2 style={{ margin: 0 }}>OFFERINGS</h2>
+      <div>Choose one or more resources to pay 1 each and draw that many cards.</div>
+      {interaction.resources.map(resource => (
+        <label key={resource}>
+          <input
+            type="checkbox"
+            checked={resources.includes(resource)}
+            onChange={() => toggle(resource)}
+          />
+          {resource.toUpperCase()}
+        </label>
+      ))}
+      <button disabled={resources.length === 0} onClick={() => onResolve({ resources })}>
+        Pay and draw {resources.length}
+      </button>
+    </>
+  );
+};
+
+const ChoiceEffectPrompt = ({ interaction, onResolve }) => {
+  const [choices, setChoices] = useState([]);
+  const toggle = choice => setChoices(previous => (
+    previous.includes(choice)
+      ? previous.filter(item => item !== choice)
+      : previous.length < interaction.count ? [...previous, choice] : previous
+  ));
+  return (
+    <>
+      <h2 style={{ margin: 0 }}>{interaction.card.name}</h2>
+      <div>Choose {interaction.count} different effects.</div>
+      {interaction.choices.map(choice => (
+        <label key={choice}>
+          <input
+            type="checkbox"
+            checked={choices.includes(choice)}
+            onChange={() => toggle(choice)}
+          />
+          {choice === 'damage' ? 'Deal 2 Spell damage' : choice.toUpperCase()}
+        </label>
+      ))}
+      <button
+        disabled={choices.length !== interaction.count}
+        onClick={() => onResolve({ choices })}
+      >
+        Resolve effects
+      </button>
+    </>
+  );
+};
+
+const TyphoonAbodePrompt = ({ interaction, onResolve }) => {
+  const [slots, setSlots] = useState([]);
+  const toggle = index => setSlots(previous => (
+    previous.includes(index)
+      ? previous.filter(item => item !== index)
+      : previous.length < 2 ? [...previous, index] : previous
+  ));
+  return (
+    <>
+      <h2 style={{ margin: 0 }}>TYPHOON</h2>
+      <div>Choose one or two Abode slots to shuffle.</div>
+      {interaction.targets.map(target => (
+        <label key={target.index}>
+          <input
+            type="checkbox"
+            checked={slots.includes(target.index)}
+            onChange={() => toggle(target.index)}
+          />
+          Abode {target.index + 1}: {target.name}
+        </label>
+      ))}
+      <button disabled={slots.length < 1} onClick={() => onResolve({ shuffleSlots: slots })}>
+        Shuffle selected Abodes
+      </button>
+    </>
+  );
+};
+
+const TyphoonDiscardPrompt = ({ interaction, onResolve }) => (
+  <>
+    <h2 style={{ margin: 0 }}>TYPHOON DISCARD</h2>
+    <div>You may discard one card from the Field or an exposed Geomancy.</div>
+    {interaction.targets.map((target, targetIndex) => (
+      <button key={`${target.kind}:${target.playerId}:${target.index}`} onClick={() => onResolve({ targetIndex })}>
+        Discard {target.name}
+      </button>
+    ))}
+    <button onClick={() => onResolve({ skip: true })}>Skip discard</button>
+  </>
+);
+
 const AdrenalineChoicePrompt = ({ interaction, onResolve }) => (
   <>
     <h2 style={{ margin: 0 }}>ADRENALINE</h2>
     <div>Choose one stat to increase by {interaction.damageTaken}.</div>
-    {['power', 'resolve', 'speed'].map(stat => (
+    {['mana', 'resolve', 'speed'].map(stat => (
       <button key={stat} onClick={() => onResolve({ stat })}>+{interaction.damageTaken} {stat.toUpperCase()}</button>
     ))}
   </>
@@ -890,7 +1169,9 @@ const TargetSelectionPrompt = ({ interaction, onResolve }) => {
   return (
     <>
       <h2 style={{ margin: 0 }}>{isSpaceShooter ? 'SPACE SHOOTER' : 'WIND STORM'}</h2>
-      <div>Select any number of targets. Damage equals the number affected.</div>
+      <div>{isSpaceShooter
+        ? 'Select any number of exposed Star, Moon, or Sun Abodes/Geomancies. Deal 1 Spell damage for each selected slot.'
+        : 'Select Field cards and exposed Geomancies to destroy.'}</div>
       {interaction.targets.map(target => (
         <label key={`${target.playerId || 'center'}:${target.index}`}>
           <input type="checkbox" checked={selectedTargets.some(item => JSON.stringify(item) === JSON.stringify(target))} onChange={() => toggleTarget(target)} />
@@ -952,8 +1233,9 @@ const CombatLog = ({ combatLog, phase, isMyTurn, sendAction }) => {
 export default function App() {
   const [socket, setSocket] = useState(null);
   const [roomCode, setRoomCode] = useState('');
-  const [role, setRole] = useState(null);
+  const [selectedRole, setSelectedRole] = useState(null);
   const [gameState, setGameState] = useState(null);
+  const role = gameState?.testMode ? getTestModeRole(gameState, selectedRole) : selectedRole;
   
   const [selectedHandIdx, setSelectedHandIdx] = useState(null);
   const [placementFieldIndex, setPlacementFieldIndex] = useState(null);
@@ -968,6 +1250,10 @@ export default function App() {
   const [showTransmute, setShowTransmute] = useState(false);
   const [resetStatus, setResetStatus] = useState('');
   const [actionError, setActionError] = useState('');
+  const [testLibraryOpen, setTestLibraryOpen] = useState(false);
+  const [testLibrarySearch, setTestLibrarySearch] = useState('');
+  const [testPileKey, setTestPileKey] = useState(null);
+  const [testAbodeIndex, setTestAbodeIndex] = useState(null);
 
   useEffect(() => {
     const newSocket = io(SOCKET_SERVER_URL);
@@ -988,7 +1274,7 @@ export default function App() {
       return;
     }
     setActionError('');
-    setRole(selectedRole);
+    setSelectedRole(selectedRole);
     const normalizedRoomCode = roomCode.trim();
     setRoomCode(normalizedRoomCode);
     socket.emit('join_room', { roomCode: normalizedRoomCode, role: selectedRole });
@@ -1076,6 +1362,7 @@ export default function App() {
   }
 
   const isMyTurn = gameState.activePlayer === role;
+  const testMode = Boolean(gameState.testMode);
   const myState = gameState.players[role];
   const oppRole = role === 'p1' ? 'p2' : 'p1';
   const oppState = gameState.players[oppRole];
@@ -1085,6 +1372,10 @@ export default function App() {
     !['p1', 'p2'].some(playerId => gameState.players[playerId].monster?.id === monster.id)
   ));
   const canUseItems = ['RAISING', 'BATTLE'].includes(gameState.phase);
+  const canEditTestItems = testMode
+    && isMyTurn
+    && canUseItems
+    && !gameState.pendingInteraction;
   const selectedBattleOptions = selectedHandIdx === null
     ? null
     : gameState.battleCardOptions?.[selectedHandIdx];
@@ -1093,10 +1384,162 @@ export default function App() {
     && selectedBattleOptions?.canPlay
     && ['ATTACK', 'SPELL', 'INSTANT'].includes(selectedCard.subType)
     && hasOpponentDamageTarget(selectedCard));
+  const testPiles = testMode ? [
+    { key: 'monsterDeck', label: 'Monster Deck', drawFromEnd: false },
+    { key: 'riverDeck', label: 'River Deck', drawFromEnd: false },
+    { key: 'river', label: 'River', drawFromEnd: false },
+    { key: 'riverDiscard', label: 'River Discard', drawFromEnd: false },
+    { key: 'itemDeck', label: 'Item Deck', drawFromEnd: true },
+    { key: 'itemMarket', label: 'Item Market', drawFromEnd: false },
+    { key: 'itemDiscard', label: 'Item Discard', drawFromEnd: false },
+    { key: 'abodeDeck', label: 'Abode Deck', drawFromEnd: false },
+    ...['p1', 'p2'].flatMap(playerId => [
+      { key: `players.${playerId}.monsterHeart`, label: `P${playerId.slice(1)} Heart`, drawFromEnd: true },
+      { key: `players.${playerId}.reliquary`, label: `P${playerId.slice(1)} Reliquary`, drawFromEnd: false },
+      { key: `players.${playerId}.hand`, label: `P${playerId.slice(1)} Hand`, drawFromEnd: false },
+      { key: `players.${playerId}.inventory`, label: `P${playerId.slice(1)} Inventory`, drawFromEnd: false },
+      { key: `players.${playerId}.draftPool`, label: `P${playerId.slice(1)} Draft Pool`, drawFromEnd: false },
+      { key: `players.${playerId}.sideboard`, label: `P${playerId.slice(1)} Sideboard`, drawFromEnd: false },
+      { key: `players.${playerId}.monsterOptions`, label: `P${playerId.slice(1)} Monster Options`, drawFromEnd: false }
+    ])
+  ] : [];
+  const readTestPile = path => path.split('.').reduce((value, key) => value?.[key], gameState);
+  const inspectedPile = testPiles.find(pile => pile.key === testPileKey);
+  const inspectedPileCards = inspectedPile
+    ? (readTestPile(inspectedPile.key) || [])
+      .slice()
+      .map(card => typeof card === 'string' ? { name: card, type: 'Abode' } : card)
+      .filter(Boolean)
+    : [];
+  if (inspectedPile?.drawFromEnd) inspectedPileCards.reverse();
+  const inspectedInventoryPlayerId = inspectedPile?.key.match(/^players\.(p[12])\.inventory$/)?.[1];
+  const inspectedItemPile = ['itemDeck', 'itemMarket', 'itemDiscard'].includes(inspectedPile?.key);
+  const testCards = (gameState.testCardCatalog || []).filter(card => (
+    `${card.name} ${card.subType} ${card.effectType}`.toLowerCase().includes(testLibrarySearch.toLowerCase())
+  ));
 
   return (
     <div style={{ display: 'flex', height: '100vh', width: '100vw', fontFamily: 'monospace', backgroundColor: 'white', color: 'black', margin: 0, padding: 0 }}>
       
+      {testMode && testLibraryOpen && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 7000, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '16px' }}>
+          <section style={{ width: 'min(1000px, 96vw)', maxHeight: '90vh', overflowY: 'auto', background: 'white', border: '3px solid #7c2d12', padding: '16px', boxSizing: 'border-box' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+              <div>
+                <h2 style={{ margin: 0 }}>TEST CARD LIBRARY</h2>
+                <div>Add a card to P{role.slice(1)}’s hand, then play it normally on their turn.</div>
+              </div>
+              <button onClick={() => setTestLibraryOpen(false)}>Close</button>
+            </div>
+            <input
+              aria-label="Search test cards"
+              placeholder="Search cards"
+              value={testLibrarySearch}
+              onChange={event => setTestLibrarySearch(event.target.value)}
+              style={{ margin: '12px 0', padding: '8px', width: 'min(400px, 90%)' }}
+            />
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center' }}>
+              {testCards.map(card => (
+                <GameCard
+                  key={card.id}
+                  card={card}
+                  testMode
+                  onClick={() => {
+                    sendAction('TEST_ADD_CARD', { cardId: card.id });
+                    setTestLibraryOpen(false);
+                  }}
+                />
+              ))}
+              {testCards.length === 0 && <span>No cards match that search.</span>}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {testMode && testPileKey && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 7100, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '16px' }}>
+          <section style={{ width: 'min(1000px, 96vw)', maxHeight: '90vh', overflowY: 'auto', background: 'white', border: '3px solid #7c2d12', padding: '16px', boxSizing: 'border-box' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+              <div>
+                <h2 style={{ margin: 0 }}>{inspectedPile?.label || 'Pile'} ({inspectedPileCards.length})</h2>
+                <div>Shown left to right, then top to bottom. For draw piles, the first card is drawn next; Reliquaries are shuffled before redrawing.</div>
+              </div>
+              <button onClick={() => setTestPileKey(null)}>Close</button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: '8px', marginTop: '12px' }}>
+              {inspectedPileCards.map((card, index) => (
+                <div key={card.instanceId || `${card.id || card.name}-${index}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                  <span>{index + 1}</span>
+                  <GameCard card={card} testMode />
+                  {inspectedItemPile && (
+                    <button
+                      disabled={!canEditTestItems}
+                      onClick={() => sendAction('TEST_MOVE_ITEM', {
+                        sourcePath: inspectedPile.key,
+                        sourceIndex: inspectedPile.drawFromEnd
+                          ? inspectedPileCards.length - index - 1
+                          : index,
+                        targetPath: `players.${role}.inventory`
+                      })}
+                    >
+                      Add to P{role.slice(1)} inventory
+                    </button>
+                  )}
+                  {inspectedInventoryPlayerId === role && (
+                    <button
+                      disabled={!canEditTestItems}
+                      onClick={() => sendAction('TEST_MOVE_ITEM', {
+                        sourcePath: inspectedPile.key,
+                        sourceIndex: inspectedPile.drawFromEnd
+                          ? inspectedPileCards.length - index - 1
+                          : index,
+                        targetPath: 'itemDiscard'
+                      })}
+                    >
+                      Remove from inventory
+                    </button>
+                  )}
+                </div>
+              ))}
+              {inspectedPileCards.length === 0 && <span>This pile is empty.</span>}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {testMode && testAbodeIndex !== null && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 7200, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+          <section style={{ background: 'white', border: '3px solid #7c2d12', padding: '18px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <strong>Set Abode {testAbodeIndex + 1} Element</strong>
+            {selectedBattleOptions?.abodeSlots.includes(testAbodeIndex) && selectedCard?.subType === 'GEOMANCY' && (
+              <button
+                onClick={() => {
+                  sendAction('PLAY_GEOMANCY', { cardIndex: selectedHandIdx, abodeSlot: testAbodeIndex });
+                  setSelectedHandIdx(null);
+                  setTestAbodeIndex(null);
+                }}
+              >
+                Play selected Geomancy here normally
+              </button>
+            )}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
+              {['WATER', 'FOREST', 'FIRE', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'].map(element => (
+                <button
+                  key={element}
+                  onClick={() => {
+                    sendAction('TEST_SET_ABODE', { abodeSlot: testAbodeIndex, element });
+                    setTestAbodeIndex(null);
+                  }}
+                >
+                  {element}
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setTestAbodeIndex(null)}>Cancel</button>
+          </section>
+        </div>
+      )}
+
       {GM_MODE_AVAILABLE && (
         <div
           style={{ position: 'fixed', bottom: '10px', left: '10px', zIndex: 1000, opacity: gmMode ? 1 : 0.2, cursor: 'pointer', transition: 'opacity 0.2s' }}
@@ -1145,6 +1588,7 @@ export default function App() {
               ? `FREEPLAY:${gameState.battleNumber || 0}`
               : `${gameState.deckBuildingMode || 'INITIAL'}:${gameState.battleNumber || 0}:${(myState.selectedHeartIds || []).join(',')}`}
             draftPool={myState.draftPool}
+            testMode={testMode}
             minimumSize={gameState.minMonsterHeartSize}
             isReady={myState.ready}
             initialHeartIds={myState.selectedHeartIds || []}
@@ -1284,7 +1728,7 @@ export default function App() {
         )}
 
         {/* TOP BAR */}
-        <div style={{ position: 'relative', zIndex: 5000, padding: '10px', borderBottom: '1px solid black', display: 'flex', justifyContent: 'space-between', backgroundColor: gmMode ? '#fff0f0' : 'white' }}>
+        <div style={{ position: 'relative', zIndex: 5000, padding: '10px', borderBottom: '1px solid black', display: 'flex', justifyContent: 'space-between', backgroundColor: testMode ? '#fff7ed' : gmMode ? '#fff0f0' : 'white' }}>
           <div>
             <span>
               Phase: {gameState.phase} | Season: {gameState.currentSeason || '-'} | Round: {gameState.currentRound || '-'} | Turn: {gameState.turnNumber || '-'}
@@ -1293,6 +1737,29 @@ export default function App() {
             {actionError && <div role="alert" style={{ color: UI_COLORS.HP_LOW, fontWeight: 'bold' }}>{actionError}</div>}
           </div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+            {testMode && (
+              <>
+                <strong style={{ color: '#9a3412' }}>TEST MODE</strong>
+                <span>Controlling: Player {role.slice(1)}</span>
+                <button
+                  disabled={gameState.phase !== 'BATTLE' || !isMyTurn || Boolean(gameState.pendingInteraction)}
+                  onClick={() => { setTestLibrarySearch(''); setTestLibraryOpen(true); }}
+                  title="Add a card to the active player's hand to test it using normal game rules."
+                >
+                  PLAY CARD
+                </button>
+                {gameState.phase === 'RAISING' && (
+                  <button
+                    disabled={!gameState.players.p1.monster
+                      || !gameState.players.p2.monster
+                      || Boolean(gameState.pendingInteraction)}
+                    onClick={() => sendAction('TEST_START_BATTLE')}
+                  >
+                    START TEST BATTLE
+                  </button>
+                )}
+              </>
+            )}
             <span style={{ fontWeight: 'bold' }}>
               {gameState.phase === 'BATTLE_ORDER_SELECTION'
                 ? (gameState.battleOrderChooser === role ? 'YOUR CHOICE' : 'WAITING FOR ORDER CHOICE')
@@ -1308,7 +1775,7 @@ export default function App() {
                 UNDO TURN
               </button>
             )}
-            {role === 'p1' && gameState.phase !== 'MATCH_COMPLETE' && (
+            {(testMode || role === 'p1') && gameState.phase !== 'MATCH_COMPLETE' && (
               <button
                 style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b' }}
                 onClick={resetGame}
@@ -1319,6 +1786,21 @@ export default function App() {
             {resetStatus && <span role="status">{resetStatus}</span>}
           </div>
         </div>
+
+        {testMode && (
+          <section aria-label="Test pile inspector" style={{ padding: '7px 10px', borderBottom: '1px solid #fdba74', background: '#fff7ed', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <strong>TEST PILES:</strong>
+            {testPiles.map(pile => {
+              const cards = readTestPile(pile.key);
+              return (
+                <button key={pile.key} onClick={() => setTestPileKey(pile.key)}>
+                  {pile.label} ({Array.isArray(cards) ? cards.length : 0})
+                </button>
+              );
+            })}
+            <span style={{ fontSize: '11px' }}>Click a pile to inspect its order; face-down cards are shown in gray.</span>
+          </section>
+        )}
 
         {/* OPPONENT AREA */}
         <div style={{
@@ -1333,14 +1815,14 @@ export default function App() {
         }}>
           <div style={{ textAlign: 'center', fontSize: '12px', marginBottom: '5px' }}>
             <strong>{selectedDamageTarget ? 'OPPONENT - DAMAGE TARGET' : 'OPPONENT'}</strong>
-            | G: {oppState.gold} <GMStatAdjust playerId={oppRole} stat="gold" current={oppState.gold} sendAction={sendAction} gmMode={gmMode} />
-            | XP: {oppState.xp} <GMStatAdjust playerId={oppRole} stat="xp" current={oppState.xp} sendAction={sendAction} gmMode={gmMode} />
-            | HP: {renderHP(oppState.stats)} <GMStatAdjust playerId={oppRole} stat="vitality" current={oppState.stats?.vitality} sendAction={sendAction} gmMode={gmMode} />
+            | G: {oppState.gold} <GMStatAdjust playerId={oppRole} stat="gold" current={oppState.gold} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
+            | XP: {oppState.xp} <GMStatAdjust playerId={oppRole} stat="xp" current={oppState.xp} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
+            | HP: {renderHP(oppState.stats)} <GMStatAdjust playerId={oppRole} stat="vitality" current={oppState.stats?.vitality} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
           </div>
           
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}>
             {oppState.monster ? (
-              <MonsterStatsPanel player={oppState} playerId={oppRole} sendAction={sendAction} gmMode={gmMode} />
+              <MonsterStatsPanel player={oppState} playerId={oppRole} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
             ) : (
               <div style={{ width: '130px', border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#999' }}>Selecting...</div>
             )}
@@ -1348,10 +1830,10 @@ export default function App() {
             <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', flex: 1, paddingBottom: '5px' }}>
               {gameState.phase === 'RAISING' 
                 ? oppState.draftPool.map((card, idx) => (
-                    <GameCard key={idx} card={card} isFaceDown={!card.isPublic} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.draftPool`, idx, card, null)} />
+                    <GameCard key={idx} card={card} isFaceDown={!card.isPublic} gmMode={gmMode} testMode={testMode} onClick={() => handleCardClick(`players.${oppRole}.draftPool`, idx, card, null)} />
                   ))
                 : oppState.fieldZones.map((card, idx) => (
-                    <GameCard key={idx} card={card} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.fieldZones`, idx, card, null)} /> 
+                    <GameCard key={idx} card={card} gmMode={gmMode} testMode={testMode} onClick={() => handleCardClick(`players.${oppRole}.fieldZones`, idx, card, null)} />
                   )) 
               } 
             </div> 
@@ -1370,7 +1852,7 @@ export default function App() {
                 <strong>TECH CARDS</strong>
                 <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}>
                   {(gameState.river || []).map((card, idx) => (
-                    <GameCard key={card.instanceId || idx} card={card} gmMode={gmMode} onClick={() => handleCardClick('river', idx, card, () => canDraftThisTurn && sendAction('DRAFT_RIVER', { index: idx }))} />
+                    <GameCard key={card.instanceId || idx} card={card} gmMode={gmMode} testMode={testMode} onClick={() => handleCardClick('river', idx, card, () => canDraftThisTurn && sendAction('DRAFT_RIVER', { index: idx }))} />
                   ))}
                 </div>
               </section>
@@ -1384,6 +1866,7 @@ export default function App() {
                       <GameCard
                         key={item.id}
                         card={item}
+                        testMode={testMode}
                         costColor={canAfford ? UI_COLORS.TEXT_DEFAULT : UI_COLORS.HP_LOW}
                         onClick={() => isMyTurn && canAfford && sendAction('BUY_ITEM', { index: idx })}
                       />
@@ -1399,12 +1882,12 @@ export default function App() {
                   key={idx}
                   card={abode.geomancyOnTop || { name: abode.baseElement }}
                   gmMode={gmMode}
+                  testMode={testMode}
                   isTarget={Boolean(selectedBattleOptions?.abodeSlots.includes(idx))}
                   highlightColor={selectedBattleOptions?.abodeSlots.includes(idx) ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
                   onClick={() => {
-                    if (selectedBattleOptions?.abodeSlots.includes(idx)) {
-                      sendAction('PLAY_GEOMANCY', { cardIndex: selectedHandIdx, abodeSlot: idx });
-                      setSelectedHandIdx(null);
+                    if (testMode) {
+                      setTestAbodeIndex(idx);
                     } else {
                       handleCardClick('centerAbodes', idx, abode.geomancyOnTop, () => {
                         if (isMyTurn && abode.geomancyOnTop?.controllerId === role) {
@@ -1425,21 +1908,37 @@ export default function App() {
             <strong>INVENTORY</strong>
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '5px' }}>
               {myState.inventory.map((item, index) => (
-                <button
-                  key={`${item.id || item.name}-${index}`}
-                  disabled={!canUseItems || item.type !== 'Consumable' || item.id === 'I014'}
-                  onClick={() => sendAction('USE_ITEM', { index })}
-                  style={{ border: '1px solid black', padding: '5px', backgroundColor: 'white', cursor: canUseItems && item.type === 'Consumable' && item.id !== 'I014' ? 'pointer' : 'default' }}
-                >
-                  {item.id === 'I014' ? `${item.name} (REACTION)` : item.type === 'Consumable' ? `USE ${item.name}` : item.name}
-                </button>
+                <div key={`${item.id || item.name}-${index}`} style={{ display: 'flex' }}>
+                  <button
+                    disabled={!canUseItems || item.type !== 'Consumable' || item.id === 'I014'}
+                    onClick={() => sendAction('USE_ITEM', { index })}
+                    style={{ border: '1px solid black', padding: '5px', backgroundColor: 'white', cursor: canUseItems && item.type === 'Consumable' && item.id !== 'I014' ? 'pointer' : 'default' }}
+                  >
+                    {item.id === 'I014' ? `${item.name} (REACTION)` : item.type === 'Consumable' ? `USE ${item.name}` : item.name}
+                  </button>
+                  {testMode && (
+                    <button
+                      disabled={!canEditTestItems}
+                      onClick={() => sendAction('TEST_MOVE_ITEM', {
+                        sourcePath: `players.${role}.inventory`,
+                        sourceIndex: index,
+                        targetPath: 'itemDiscard'
+                      })}
+                      aria-label={`Remove ${item.name} from inventory`}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
               ))}
               {myState.inventory.length === 0 && <span>Empty</span>}
             </div>
           </section>
           {gameState.phase === 'RAISING' && ( 
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', marginBottom: '10px', flexWrap: 'wrap', alignItems: 'center' }}> 
-              <button style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b' }} onClick={() => sendAction('SKIP_RAISING')}>SKIP RAISING PHASE</button>
+              {!testMode && (
+                <button style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b' }} onClick={() => sendAction('SKIP_RAISING')}>SKIP RAISING PHASE</button>
+              )}
               <button style={{ border: '1px solid black', padding: '5px', cursor: canTakeMainAction ? 'pointer' : 'not-allowed' }} disabled={!canTakeMainAction} onClick={() => sendAction('WORK')}>WORK</button>
               <button style={{ border: '1px solid black', padding: '5px', cursor: canTakeMainAction ? 'pointer' : 'not-allowed' }} disabled={!canTakeMainAction} onClick={() => sendAction('REST')}>REST</button>
               {myState.mainActionTaken && <strong>Main action used this turn.</strong>}
@@ -1481,7 +1980,7 @@ export default function App() {
 
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}> 
             {myState.monster ? ( 
-              <MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode} />
+              <MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
             ) : (
               <div style={{ width: '130px', border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#999' }}>Selecting...</div>
             )}  
@@ -1489,7 +1988,7 @@ export default function App() {
             <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', flex: 1, paddingBottom: '5px' }}> 
               {gameState.phase === 'RAISING' 
                 ? myState.draftPool.map((card, idx) => ( 
-                    <GameCard key={idx} card={card} gmMode={gmMode} onClick={() => handleCardClick(`players.${role}.draftPool`, idx, card, null)} />
+                    <GameCard key={idx} card={card} gmMode={gmMode} testMode={testMode} onClick={() => handleCardClick(`players.${role}.draftPool`, idx, card, null)} />
                   ))
                 : myState.fieldZones.map((card, idx) => {
                     const isTarget = Boolean(selectedBattleOptions?.fieldSlots.includes(idx));
@@ -1498,6 +1997,7 @@ export default function App() {
                       card={card}
                       isFaceDown={card?.isFaceDown}
                       isTarget={isTarget}
+                      testMode={testMode}
                       highlightColor={isTarget ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
                       gmMode={gmMode}
                       onClick={() => handleCardClick(`players.${role}.fieldZones`, idx, card, () => {
@@ -1534,7 +2034,10 @@ export default function App() {
           </div>  
 
           <div style={{ textAlign: 'center', fontSize: '12px', marginTop: '5px' }}> 
-            <strong>YOU</strong> | G: {myState.gold} <GMStatAdjust playerId={role} stat="gold" current={myState.gold} sendAction={sendAction} gmMode={gmMode} /> | XP: {myState.xp} <GMStatAdjust playerId={role} stat="xp" current={myState.xp} sendAction={sendAction} gmMode={gmMode} /> | HP: {renderHP(myState.stats)} <GMStatAdjust playerId={role} stat="vitality" current={myState.stats?.vitality} sendAction={sendAction} gmMode={gmMode} /> 
+            <strong>YOU</strong> | G: {myState.gold}{' '}
+            <GMStatAdjust playerId={role} stat="gold" current={myState.gold} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} /> | XP: {myState.xp}{' '}
+            <GMStatAdjust playerId={role} stat="xp" current={myState.xp} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} /> | HP: {renderHP(myState.stats)}{' '}
+            <GMStatAdjust playerId={role} stat="vitality" current={myState.stats?.vitality} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
           </div> 
         </div>  
 
@@ -1551,6 +2054,7 @@ export default function App() {
                   card={card}
                   isSelected={selectedHandIdx === idx}
                   gmMode={gmMode}
+                  testMode={testMode}
                   costColor={cardCostColor}
                   onClick={() => handleCardClick(`players.${role}.hand`, idx, card, () => {
                     if (isMyTurn) setSelectedHandIdx(selectedHandIdx === idx ? null : idx);

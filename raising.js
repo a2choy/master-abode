@@ -1,9 +1,10 @@
 const GAME_RULES = require('./constants');
 const cardDB = require('./cards');
+const helpers = require('./helper');
 const engine = require('./engine');
 
 const buildRiverDeck = (state) => {
-  state.riverDeck = engine.create_card_deck(cardDB.techs);
+  state.riverDeck = helpers.create_card_deck(cardDB.techs);
   state.riverDiscard = [];
   state.river = [];
 };
@@ -21,7 +22,7 @@ const fillRiver = (state) => engine.fill_river(state);
 const fillItemMarket = (state) => {
   while (state.itemMarket.length < GAME_RULES.RAISING_MARKET_SIZE) {
     if (state.itemDeck.length === 0 && state.itemDiscard.length > 0) {
-      state.itemDeck.push(...engine.shuffle_array(state.itemDiscard.splice(0)));
+      state.itemDeck.push(...helpers.shuffle_array(state.itemDiscard.splice(0)));
     }
     if (state.itemDeck.length === 0) break;
     state.itemMarket.push(state.itemDeck.pop());
@@ -39,7 +40,7 @@ const wipeRiverToDiscard = (state) => {
 
 const reshuffleRiverDiscardIfNeeded = (state) => {
   if (state.riverDeck.length < GAME_RULES.RAISING_RIVER_SIZE) {
-    state.riverDeck.push(...engine.shuffle_array(state.riverDiscard.splice(0, state.riverDiscard.length)));
+    state.riverDeck.push(...helpers.shuffle_array(state.riverDiscard.splice(0, state.riverDiscard.length)));
   }
 };
 
@@ -56,7 +57,7 @@ const startRaisingPhase = (state) => {
   buildRiverDeck(state);
   fillRiver(state);
   dealInitialDraftPools(state);
-  state.itemDeck = engine.shuffle_array(cardDB.items.map(item => JSON.parse(JSON.stringify(item))));
+  state.itemDeck = helpers.shuffle_array(cardDB.items.map(item => JSON.parse(JSON.stringify(item))));
   state.itemDiscard = [];
   state.itemMarket = state.itemDeck.splice(0, GAME_RULES.RAISING_MARKET_SIZE);
   
@@ -121,8 +122,8 @@ const skipRaisingPhase = (state) => {
 const performWork = (state, playerId) => {
   const player = state.players[playerId];
   if (player.mainActionTaken) return false;
-  const [d1, d2] = engine.roll_dice_for_player(player, GAME_RULES.DICE_WORK_REWARDS, 2);
-  const rolledFatigue = engine.roll_dice_for_player(player, GAME_RULES.DICE_WORK_FATIGUE, 1, false)[0];
+  const [d1, d2] = helpers.roll_dice_for_player(player, GAME_RULES.DICE_WORK_REWARDS, 2);
+  const rolledFatigue = helpers.roll_dice_for_player(player, GAME_RULES.DICE_WORK_FATIGUE, 1, false)[0];
   const fatigue = player.inventory.some(item => item.id === 'I008') ? 1 : rolledFatigue;
   
   const isHealthy = (player.stats.maxVitality - player.stats.vitality) <= GAME_RULES.WORK_D12_NEAR_MAX_HP_THRESHOLD;
@@ -149,7 +150,9 @@ const distributeWork = (state, playerId, goldAllocated, xpAllocated) => {
   if (g + x !== player.pendingWork.totalReward || g < 0 || x < 0) return false;
 
   engine.gain_gold(player, g);
+  engine.gain_gold(player, 0);
   engine.gain_xp(player, x);
+  engine.gain_xp(player, 0);
   engine.lose_vitality(player, player.pendingWork.fatigue, state);
   player.mainActionTaken = true;
   
@@ -158,7 +161,7 @@ const distributeWork = (state, playerId, goldAllocated, xpAllocated) => {
 
   // Zero HP Forced Rest Penalty
   if (player.stats.vitality === 0) {
-    const healAmount = engine.roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0];
+    const healAmount = helpers.roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0];
     engine.heal_vitality(player, healAmount);
     state.combatLog.push({ text: `Player ${playerId} collapsed from exhaustion! Forced to rest for +${healAmount} HP and lost a turn!`, pId: playerId, important: true });
   }
@@ -169,7 +172,7 @@ const distributeWork = (state, playerId, goldAllocated, xpAllocated) => {
 const performRest = (state, playerId) => {
   const player = state.players[playerId];
   if (player.mainActionTaken) return false;
-  const healAmount = engine.roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0];
+  const healAmount = helpers.roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0];
   
   engine.heal_vitality(player, healAmount);
   player.mainActionTaken = true;

@@ -28,6 +28,109 @@ const sendAction = (client, request) => new Promise(resolve => {
   client.emit('player_action', request, resolve);
 });
 
+const setOfferedMonsterForTest = (game, playerId, monsterId) => {
+  const monster = game.allMonsters.find(candidate => candidate.id === monsterId);
+  assert.ok(monster, `Expected Monster ${monsterId} in the game data`);
+  game.players[playerId].monsterOptions[0] = JSON.parse(JSON.stringify(monster));
+};
+
+test('test room exposes private state and supports turn-aware card injection and Abode editing', async t => {
+  const { client } = await connectPlayer('test', 'p1');
+  t.after(() => client.disconnect());
+
+  const game = rooms.test;
+  assert.equal(game.testMode, true);
+  game.players.p2.hand = [{ id: 'hidden-hand-card', name: 'Test card' }];
+  game.players.p2.monsterHeart = [{ id: 'heart-card', name: 'Heart card' }];
+  game.players.p2.reliquary = [{ id: 'discard-card', name: 'Discard card' }];
+  game.players.p2.stats = { vitality: 20, mana: 99, faith: 99 };
+  game.centerAbodes = [{ baseElement: 'FIRE', geomancyOnTop: null, coveredGeomancies: [] }];
+  game.phase = 'BATTLE';
+  game.activePlayer = 'p2';
+
+  const view = playerStateView(game, 'p1');
+  assert.deepEqual(view.players.p2.hand, game.players.p2.hand);
+  assert.deepEqual(view.players.p2.monsterHeart, game.players.p2.monsterHeart);
+  assert.deepEqual(view.players.p2.reliquary, game.players.p2.reliquary);
+  assert.ok(view.monsterDeck.length > 0);
+  assert.ok(view.testCardCatalog.length > 0);
+
+  const card = view.testCardCatalog.find(candidate => ['ATTACK', 'SPELL', 'INSTANT', 'TREASURE', 'GEOMANCY'].includes(candidate.subType));
+  assert.ok(card);
+  const addCard = await sendAction(client, {
+    roomCode: 'test',
+    role: 'p2',
+    action: 'TEST_ADD_CARD',
+    payload: { cardId: card.id }
+  });
+  assert.equal(addCard.success, true);
+  assert.equal(game.players.p2.hand.at(-1).id, card.id);
+  assert.equal(playerStateView(game, 'p1').battleCardOptions.length, game.players.p2.hand.length);
+
+  const outOfTurnAdd = await sendAction(client, {
+    roomCode: 'test',
+    role: 'p1',
+    action: 'TEST_ADD_CARD',
+    payload: { cardId: card.id }
+  });
+  assert.equal(outOfTurnAdd.success, false);
+
+  const setAbode = await sendAction(client, {
+    roomCode: 'test',
+    role: 'p1',
+    action: 'TEST_SET_ABODE',
+    payload: { abodeSlot: 0, element: 'WATER' }
+  });
+  assert.equal(setAbode.success, true);
+  assert.equal(game.centerAbodes[0].baseElement, 'WATER');
+
+  game.itemDeck = [{ id: 'test-item', name: 'Test item', type: 'Consumable' }];
+  game.itemDiscard = [];
+  const addItem = await sendAction(client, {
+    roomCode: 'test',
+    role: 'p2',
+    action: 'TEST_MOVE_ITEM',
+    payload: { sourcePath: 'itemDeck', sourceIndex: 0, targetPath: 'players.p2.inventory' }
+  });
+  assert.equal(addItem.success, true);
+  assert.equal(game.players.p2.inventory.at(-1).id, 'test-item');
+
+  const removeItem = await sendAction(client, {
+    roomCode: 'test',
+    role: 'p2',
+    action: 'TEST_MOVE_ITEM',
+    payload: { sourcePath: 'players.p2.inventory', sourceIndex: 0, targetPath: 'itemDiscard' }
+  });
+  assert.equal(removeItem.success, true);
+  assert.equal(game.itemDiscard.at(-1).id, 'test-item');
+
+  const setStat = await sendAction(client, {
+    roomCode: 'test',
+    role: 'p2',
+    action: 'TEST_SET_STAT',
+    payload: { overrideType: 'SET_STAT', targetPlayerId: 'p1', stat: 'gold', value: 17 }
+  });
+  assert.equal(setStat.success, true);
+  assert.equal(game.players.p1.gold, 17);
+
+  game.phase = 'RAISING';
+  game.players.p1.monster = game.allMonsters.find(monster => monster.id === 'M001');
+  game.players.p2.monster = game.allMonsters.find(monster => monster.id === 'M002');
+  game.players.p1.stats = JSON.parse(JSON.stringify(game.players.p1.monster.stats));
+  game.players.p2.stats = JSON.parse(JSON.stringify(game.players.p2.monster.stats));
+  game.players.p1.draftPool = [{ id: 'draft-p1', instanceId: 'draft-p1', isPublic: false }];
+  game.players.p2.draftPool = [{ id: 'draft-p2', instanceId: 'draft-p2', isPublic: false }];
+  const startTestBattle = await sendAction(client, {
+    roomCode: 'test',
+    role: 'p2',
+    action: 'TEST_START_BATTLE'
+  });
+  assert.equal(startTestBattle.success, true);
+  assert.equal(game.phase, 'DECK_BUILDING');
+  assert.equal(game.players.p1.draftPool.length, 1);
+  assert.equal(game.players.p2.draftPool.length, 1);
+});
+
 test('server rejects spoofed player roles and prevents a fourth field card', async t => {
   const roomCode = `battle-validation-${Date.now()}`;
   const { client, state } = await connectPlayer(roomCode, 'p1');
@@ -276,6 +379,44 @@ test('ending a Battle turn sends the remaining hand to the Reliquary', async t =
   assert.equal(game.activePlayer, 'p2');
 });
 
+test('Mulligan Cube only prompts for its owner’s dice', async t => {
+  const roomCode = `mulligan-owner-${Date.now()}`;
+  const { client: p1Client } = await connectPlayer(roomCode, 'p1');
+  const { client: p2Client } = await connectPlayer(roomCode, 'p2');
+  t.after(() => {
+    p1Client.disconnect();
+    p2Client.disconnect();
+  });
+
+  const game = rooms[roomCode];
+  game.phase = 'RAISING';
+  game.activePlayer = 'p1';
+  game.players.p2.inventory.push({ id: 'I014', name: 'Mulligan Cube', type: 'Consumable' });
+
+  const opponentRoll = await sendAction(p1Client, {
+    roomCode,
+    role: 'p1',
+    action: 'WORK',
+    payload: {}
+  });
+  assert.equal(opponentRoll.success, true);
+  assert.equal(rooms[roomCode].pendingInteraction, null);
+  assert.ok(rooms[roomCode].players.p1.pendingWork);
+
+  rooms[roomCode].activePlayer = 'p2';
+  const ownerRoll = await sendAction(p2Client, {
+    roomCode,
+    role: 'p2',
+    action: 'WORK',
+    payload: {}
+  });
+  assert.equal(ownerRoll.success, true);
+  assert.equal(rooms[roomCode].pendingInteraction.type, 'MULLIGAN_ROLL');
+  assert.equal(rooms[roomCode].pendingInteraction.playerId, 'p2');
+  assert.ok(rooms[roomCode].pendingInteraction.rolls.length > 0);
+  assert.ok(rooms[roomCode].pendingInteraction.rolls.every(roll => roll.playerId === 'p2'));
+});
+
 test('actions in one room do not mutate a different room', async t => {
   const firstRoom = `battle-isolation-a-${Date.now()}`;
   const secondRoom = `battle-isolation-b-${Date.now()}`;
@@ -314,12 +455,31 @@ test('players can select monsters, validate decks, and choose Battle order after
     p2.client.disconnect();
   });
 
+  const optionsByPlayer = {
+    p1: rooms[roomCode].players.p1.monsterOptions,
+    p2: rooms[roomCode].players.p2.monsterOptions
+  };
+  const avoidsBattleStartChoice = monster => !['Mimic', 'Djinn'].includes(monster.name);
+  ['p1', 'p2'].forEach(role => {
+    if (optionsByPlayer[role].some(avoidsBattleStartChoice)) return;
+    const otherRole = role === 'p1' ? 'p2' : 'p1';
+    const ownIndex = optionsByPlayer[role].findIndex(monster => !avoidsBattleStartChoice(monster));
+    const otherIndex = optionsByPlayer[otherRole].findIndex(avoidsBattleStartChoice);
+    [optionsByPlayer[role][ownIndex], optionsByPlayer[otherRole][otherIndex]] =
+      [optionsByPlayer[otherRole][otherIndex], optionsByPlayer[role][ownIndex]];
+  });
+
   for (const [role, client] of [['p1', p1.client], ['p2', p2.client]]) {
+    const monsterIndex = rooms[roomCode].players[role].monsterOptions.findIndex(avoidsBattleStartChoice);
+    if (monsterIndex === -1) {
+      const safeMonsterId = role === 'p1' ? 'M001' : 'M002';
+      setOfferedMonsterForTest(rooms[roomCode], role, safeMonsterId);
+    }
     const result = await sendAction(client, {
       roomCode,
       role,
       action: 'SELECT_MONSTER',
-      payload: { index: 0 }
+      payload: { index: monsterIndex === -1 ? 0 : monsterIndex }
     });
     assert.equal(result.success, true);
   }
@@ -401,12 +561,14 @@ test('Battle wins, loser drafting and freeplay can repeat while the match score 
   const p1 = await connectPlayer(roomCode, 'p1');
   const p2 = await connectPlayer(roomCode, 'p2');
   const clients = { p1: p1.client, p2: p2.client };
+  const game = rooms[roomCode];
   t.after(() => {
     p1.client.disconnect();
     p2.client.disconnect();
   });
 
   for (const [role, client] of Object.entries(clients)) {
+    setOfferedMonsterForTest(game, role, role === 'p1' ? 'M001' : 'M002');
     const result = await sendAction(client, {
       roomCode,
       role,
@@ -416,12 +578,13 @@ test('Battle wins, loser drafting and freeplay can repeat while the match score 
     assert.equal(result.success, true);
   }
   await sendAction(p1.client, { roomCode, role: 'p1', action: 'SKIP_RAISING' });
-  const game = rooms[roomCode];
 
   const submitDeck = async (role) => {
     const player = game.players[role];
     const selectedIds = new Set([
-      ...(player.selectedHeartIds || player.draftPool.slice(0, 8).map(card => card.instanceId)),
+      ...(player.selectedHeartIds.length
+        ? player.selectedHeartIds
+        : player.draftPool.slice(0, 8).map(card => card.instanceId)),
       ...(player.bonusHeartCardId ? [player.bonusHeartCardId] : [])
     ]);
     const heart = player.draftPool.filter(card => selectedIds.has(card.instanceId));
