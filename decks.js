@@ -1,0 +1,200 @@
+// Deck creation, randomization, drawing, and battle turn-flow operations.
+const GAME_RULES = require('./constants');
+const shuffle_array = arr => [...arr].sort(() => Math.random() - 0.5);
+
+const mill_cards = (player, count) => {
+  let milled = 0;
+  for (let i = 0; i < count; i++) {
+    if (player.monsterHeart.length === 0) break;
+    player.reliquary.push(player.monsterHeart.pop());
+    milled++;
+  }
+  return milled;
+};
+
+const create_card_deck = (cardArray, copies = GAME_RULES.DECK_CARD_COPY_LIMIT) => {
+  const deck = [];
+  cardArray.forEach(card => {
+    for (let i = 1; i <= copies; i++) {
+      const clone = JSON.parse(JSON.stringify(card));
+      clone.instanceId = `${card.id || card.name}_copy${i}_${Math.random().toString(36).substring(2, 7)}`;
+      deck.push(clone);
+    }
+  });
+  return shuffle_array(deck);
+};
+
+const createDeckOperations = ({
+  loseVitality,
+  gainMana,
+  gainFaith,
+  dealSpellDamage,
+  queuePendingInteraction,
+  healVitality,
+  isTreasure
+}) => {
+  const reshuffle_deck = (state, player) => {
+    if (player.reliquary.length === 0) return false;
+    player.monsterHeart = shuffle_array([...player.reliquary]);
+    player.reliquary = [];
+    loseVitality(player, GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY, state);
+    state.combatLog.push({
+      text: `Player ${player.id} reshuffled their Reliquary and took ${GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY} vitality fatigue penalty.`,
+      pId: player.id
+    });
+    return true;
+  };
+
+  const resolve_card_draw_triggers = (state, player) => {
+    if (state.phase === 'BATTLE' && player.monster?.name === 'Automobile') {
+      gainMana(player, 1, state);
+      return Boolean(state.forceEndTurn);
+    }
+    return false;
+  };
+
+  const draw_cards = (state, player, count) => {
+    let drawn = 0;
+    for (let i = 0; i < count; i++) {
+      if (player.monsterHeart.length === 0 && !reshuffle_deck(state, player)) break;
+      const drawnCard = player.monsterHeart.pop();
+      player.hand.push(drawnCard);
+      drawn += 1;
+      if (resolve_card_draw_triggers(state, player)) break;
+    }
+    return drawn;
+  };
+
+  const fill_river = state => {
+    const needed = GAME_RULES.RAISING_RIVER_SIZE - state.river.length;
+    if (needed > 0) state.river.push(...state.riverDeck.splice(0, needed));
+  };
+
+  const get_turn_start_treasures = player => (player.fieldZones || []).filter(card => (
+    card && !card.isFaceDown && isTreasure(card)
+    && card.effectType === 'TURN_START_RESOURCE_CHOICE'
+  ));
+
+  const has_turn_start_draw_baseline = player => (
+    Boolean(player.flags?.latteStonesActive)
+    || (player.fieldZones || []).some(card => (
+      card && !card.isFaceDown && isTreasure(card)
+      && card.effectType === 'TURN_START_DRAW_BASELINE'
+    ))
+  );
+
+  const get_turn_start_draw_count = player => {
+    let drawCount = Math.max(
+      GAME_RULES.BATTLE_STARTING_DRAW_COUNT,
+      has_turn_start_draw_baseline(player) ? 3 : 0
+    );
+    if (player.flags?.accumulationActive) {
+      const needed = Math.max(0, GAME_RULES.ACCUMULATION_DRAW_HAND_TARGET - player.hand.length);
+      drawCount = needed;
+      player.flags.accumulationActive = false;
+    }
+
+    if (player.flags?.drawPenaltyNextTurn) {
+      drawCount = Math.max(0, drawCount - player.flags.drawPenaltyNextTurn);
+      player.flags.drawPenaltyNextTurn = 0;
+    }
+    return drawCount;
+  };
+
+  const draw_at_turn_start = (state, player) => {
+    const drawn = draw_cards(state, player, get_turn_start_draw_count(player));
+    state.combatLog.push({ text: `Player ${player.id} drew ${drawn} cards at turn start.`, pId: player.id });
+    return drawn;
+  };
+
+  const continue_turn_start = (state, player, treasures, index) => {
+    if (index < treasures.length) {
+      const treasure = treasures[index];
+      queuePendingInteraction(state, 'RESOURCE_CHOICE', player.id, {
+        card: treasure,
+        choices: treasure.params?.choices || ['mana', 'faith'],
+        amount: treasure.params?.amount ?? 1,
+        turnStartTreasure: true,
+        turnStartTreasureIndex: index,
+        turnStartTreasureCount: treasures.length
+      });
+      return false;
+    }
+    if (queue_turn_start_draw_replacement(state, player)) return false;
+    draw_at_turn_start(state, player);
+    return true;
+  };
+
+  const resolve_delayed_spell_damage = (state, player) => {
+    const delayedEffects = player.flags?.spellDamageAtTurnStart || [];
+    player.flags = player.flags || {};
+    player.flags.spellDamageAtTurnStart = [];
+    delayedEffects.forEach(effect => {
+      const source = state.players[effect.sourcePlayerId];
+      if (source && effect.card) {
+        dealSpellDamage(state, source, effect.card, player.id, effect.amount);
+      }
+    });
+  };
+
+  const resolve_turn_start_monster_triggers = state => {
+    if (['p1', 'p2'].some(playerId => state.players[playerId].monster?.name === 'Celestial Maiden')) {
+      ['p1', 'p2'].forEach(playerId => healVitality(state.players[playerId], 1, state));
+    }
+  };
+
+  const queue_turn_start_draw_replacement = (state, player) => {
+    if (player.monster?.name === 'Djinn'
+        && (player.abilityCounters?.djinnWishesUsed || 0) < GAME_RULES.DJINN_MAX_WISHES_PER_BATTLE) {
+      player.abilityCounters = player.abilityCounters || { djinnWishesUsed: 0 };
+      queuePendingInteraction(state, 'DJINN_DRAW_CHOICE', player.id, {
+        message: 'Use Djinn’s Wish instead of drawing, or take the normal turn draw?'
+      });
+      return true;
+    }
+    return false;
+  };
+
+  const start_battle_turn = (state, player) => {
+    resolve_turn_start_monster_triggers(state);
+    resolve_delayed_spell_damage(state, player);
+    return continue_turn_start(state, player, get_turn_start_treasures(player), 0);
+  };
+
+  const resolve_turn_end_effects = (state, endingPlayer) => {
+    (state.centerAbodes || []).forEach(abode => {
+      const geomancy = abode.geomancyOnTop;
+      const scaling = geomancy?.params?.endTurnDamageScaling;
+      if (!scaling || geomancy.controllerId === endingPlayer.id) return;
+      let amount = 0;
+      if (scaling === 'face_up_treasures') {
+        amount = ['p1', 'p2'].reduce((count, playerId) => (
+          count + (state.players[playerId].fieldZones || []).filter(card => (
+            card && !card.isFaceDown && isTreasure(card)
+          )).length
+        ), 0);
+      }
+      if (amount <= 0) return;
+      const source = state.players[geomancy.ownerId || geomancy.controllerId];
+      if (source) dealSpellDamage(state, source, geomancy, endingPlayer.id, amount);
+    });
+  };
+
+  const force_player_damage_at_turn_start = (state, player, amount) => {
+    loseVitality(player, amount, state);
+    state.combatLog.push({ text: `Player ${player.id} suffered ${amount} forced damage at turn start.`, pId: player.id });
+  };
+
+  return {
+    reshuffle_deck,
+    draw_cards,
+    fill_river,
+    draw_at_turn_start,
+    continue_turn_start,
+    start_battle_turn,
+    resolve_turn_end_effects,
+    force_player_damage_at_turn_start
+  };
+};
+
+module.exports = { shuffle_array, mill_cards, create_card_deck, createDeckOperations };

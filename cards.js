@@ -1,3 +1,4 @@
+// Static definitions for the game's monsters, cards, and items.
 const cards = {
   abodes: ["WATER", "FOREST", "FIRE", "MOUNTAIN", "METAL", "STAR", "MOON", "SUN"],
   monsters: [
@@ -41,7 +42,7 @@ const cards = {
       name: "Ayuyu",
       alignment: "WATER",
       stats: { power: 7, resolve: 6, vitality: 14, maxVitality: 14, mana: 0, faith: 0, speed: 3 },
-      ability: "GO FISH: Whenever a new Water presence is created, Ayuyu gains +1 to a stat of your choice. Each new presence triggers separately."
+      ability: "GO FISH: Whenever a new Water alignment is created, Ayuyu gains +1 to a stat of your choice. Each new alignment triggers separately."
     },
     {
       id: "M007",
@@ -76,7 +77,7 @@ const cards = {
       name: "World Turtle",
       alignment: "WATER",
       stats: { power: 1, resolve: 11, vitality: 16, maxVitality: 16, mana: 1, faith: 1, speed: 0 },
-      ability: "TURTLE ISLAND: World Turtle counts as three presences of its Alignment for both players' calculations. ALL counts as three of every Element."
+      ability: "TURTLE ISLAND: World Turtle counts as three alignments of its own for both players' calculations. ALL counts as three of every alignment."
     },
     {
       id: "M012",
@@ -250,7 +251,7 @@ const cards = {
         defenseStat: "resolve",
         onHit: { powerModifier: { flat: -2 } },
         onCrit: {
-          powerModifier: { perPresence: { element: "METAL", amount: 1 } }
+          powerModifier: { perAlignment: { alignment: "METAL", amount: 1 } }
         }
       } },
       logTemplate: "{playerName} lunges with Blade at {targetName}!"
@@ -261,7 +262,7 @@ const cards = {
         accuracy: { hitThreshold: 7, critThreshold: 11, attackerSpeedMultiplier: 1 },
         defenseStat: "resolve",
         onHit: {
-          powerModifier: { flat: -2, perPresence: { element: "FOREST", amount: 1 } }
+          powerModifier: { flat: -2, perAlignment: { alignment: "FOREST", amount: 1 } }
         },
         onCrit: { healFractionOfDamage: 0.5 }
       } },
@@ -294,28 +295,33 @@ const cards = {
     },
     {
       id: "T015", name: "Mana Shell", subType: "INSTANT", cost: null,
-      effectType: "GAIN_RESOURCE", params: { type: "mana", scalingElement: "WATER", amountPer: 1 },
+      effectType: "GAIN_RESOURCE", params: { type: "mana", scalingAlignment: "WATER", amountPer: 1 },
       logTemplate: "{playerName} used Mana Shell, drawing energy from the waters."
     },
     {
       id: "T016", name: "Rite of Forest", subType: "INSTANT", cost: null,
-      effectType: "MODIFY_STAT", params: { stat: "speed", scalingElement: "FOREST", amountPer: 1, duration: "permanent" },
+      effectType: "MODIFY_STAT", params: { stat: "speed", scalingAlignment: "FOREST", amountPer: 1, duration: "permanent" },
       logTemplate: "{playerName} performed the Rite of Forest."
     },
     {
       id: "T017", name: "Burning Fight", subType: "INSTANT", cost: null,
-      effectType: "MODIFY_STAT", params: { stat: "power", scalingElement: "FIRE", amountPer: 1, duration: "permanent" },
+      effectType: "MODIFY_STAT", params: { stat: "power", scalingAlignment: "FIRE", amountPer: 1, duration: "permanent" },
       logTemplate: "{playerName}'s power grew from the Burning Fight!"
     },
     {
       id: "T018", name: "Fresh Air", subType: "INSTANT", cost: null,
-      effectType: "MODIFY_STAT", params: { stat: "resolve", scalingElement: "MOUNTAIN", amountPer: 1, duration: "permanent" },
+      effectType: "MODIFY_STAT", params: { stat: "resolve", scalingAlignment: "MOUNTAIN", amountPer: 1, duration: "permanent" },
       logTemplate: "{playerName} took a breath of Fresh Air, raising stats!"
     },
     {
       id: "T019", name: "Wind Chimes", subType: "INSTANT", cost: null,
-      effectType: "GAIN_RESOURCE", params: { type: "faith", scalingElement: "METAL", amountPer: 1 },
+      effectType: "GAIN_RESOURCE", params: { type: "faith", scalingAlignment: "METAL", amountPer: 1 },
       logTemplate: "{playerName}'s Wind Chimes harmonized with the field!"
+    },
+    {
+      id: "T020", name: "Gilt-Bronze Burner", subType: "TREASURE", cost: null,
+      effectType: "TURN_START_RESOURCE_CHOICE", params: { choices: ["mana", "faith"], amount: 1 },
+      logTemplate: "{playerName}'s Gilt-Bronze Burner granted a resource."
     },
     {
       id: "T021", name: "Alchemical Transmutation", subType: "SPELL", cost: { mana: 1 },
@@ -324,17 +330,17 @@ const cards = {
     },
     {
       id: "T022", name: "Moon Gaze", subType: "INSTANT", cost: null,
-      effectType: "GAIN_RESOURCE", params: { type: "mana", dice: "1d4", conditionElement: "MOON" },
+      effectType: "GAIN_RESOURCE", params: { type: "mana", dice: "1d4", conditionAlignment: "MOON" },
       logTemplate: "{playerName} gazed at the Moon and drew {value} Mana."
     },
     {
       id: "T023", name: "Photosynthesis", subType: "INSTANT", cost: null,
-      effectType: "HEAL", params: { dice: "1d4", conditionElement: "SUN" },
+      effectType: "HEAL", params: { dice: "1d4", conditionAlignment: "SUN" },
       logTemplate: "{playerName} used Photosynthesis to heal {value} Vitality."
     },
     {
       id: "T024", name: "Wish on Star", subType: "INSTANT", cost: null,
-      effectType: "SHUFFLE_AND_SEARCH", params: { targetElement: "STAR" },
+      effectType: "SHUFFLE_AND_SEARCH", params: { targetAlignment: "STAR" },
       logTemplate: "{playerName} made a Wish on a Star!"
     },
     {
@@ -349,7 +355,7 @@ const cards = {
     },
     {
       id: "T027", name: "Mana Bolt", subType: "SPELL", cost: { mana: 3 },
-      effectType: "DISCARD_AND_DAMAGE", params: { discardCount: 1, damageDice: "1d6" },
+      effectType: "DISCARD_AND_DAMAGE", params: { discardCount: 1, dice: "1d6" },
       logTemplate: "{playerName} cast Mana Bolt, discarding a card and dealing {value} damage!"
     },
     {
@@ -364,7 +370,7 @@ const cards = {
     },
     {
       id: "T030", name: "Breath Weapon", subType: "SPELL", cost: { mana: 4 },
-      effectType: "DEAL_SPELL_DAMAGE", params: { scaling: "unique_elements" },
+      effectType: "DEAL_SPELL_DAMAGE", params: { scaling: "unique_alignments" },
       logTemplate: "{playerName} unleashed a Breath Weapon for {value} Spell Damage!"
     },
     {
@@ -376,6 +382,44 @@ const cards = {
       id: "T032", name: "Mana Burn?", subType: "SPELL", cost: { mana: "variable" },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_mana_burn",
       logTemplate: "{playerName} cast Mana Burn, draining {value} resources from {targetName}!"
+    },
+    {
+      id: "T033", name: "Latte Stones", subType: "TREASURE", cost: null,
+      effectType: "TURN_START_DRAW_BASELINE", params: { targetDrawCount: 3 },
+      logTemplate: "{playerName}'s Latte Stones set the turn-start draw to 3 cards."
+    },
+    {
+      id: "T034", name: "Crystal Terrarium", subType: "TREASURE", cost: null,
+      effectType: "TREASURE_ALIGNMENT_CHOICE",
+      logTemplate: "{playerName}'s Crystal Terrarium counts as its chosen alignment."
+    },
+    {
+      id: "T035", name: "Geoglyph", subType: "TREASURE", cost: null,
+      effectType: "TREASURE_DISCARD_SPELL_MODIFIER",
+      params: { amount: 2 },
+      logTemplate: "{playerName}'s Geoglyph prepared a Spell damage adjustment."
+    },
+    {
+      id: "T038", name: "Goddess Slate", subType: "TREASURE", cost: null,
+      effectType: "PASSIVE_STAT_SCALING",
+      params: { stats: ["power", "resolve"], sourceStat: "faith", amountPer: 1 },
+      logTemplate: "{playerName}'s Goddess Slate empowers Power and Resolve with Faith."
+    },
+    {
+      id: "T040", name: "Labyrinth Illusion", subType: "TREASURE", cost: null,
+      effectType: "DAMAGE_TO_MANA",
+      logTemplate: "{playerName}'s Labyrinth Illusion redirected damage to Mana."
+    },
+    {
+      id: "T043", name: "Hyper-Speed", subType: "TREASURE", cost: null,
+      effectType: "D20_DAMAGE_PREVENTION",
+      logTemplate: "{playerName}'s Hyper-Speed attempted to negate damage."
+    },
+    {
+      id: "T050", name: "Syncretism", subType: "TREASURE", cost: null,
+      effectType: "ALTERNATE_RESOURCE_PAYMENT",
+      params: { manaMayUseFaith: true, faithMayUseMana: true },
+      logTemplate: "{playerName}'s Syncretism enabled alternate resource payment."
     },
     {
       id: "T036", name: "Spiral Storm", subType: "GEOMANCY", cost: null,
@@ -414,12 +458,12 @@ const cards = {
     },
     {
       id: "T046", name: "Fire Ball", subType: "SPELL", cost: { mana: 1 },
-      effectType: "DEAL_SPELL_DAMAGE", params: { scaling: "element_presence", element: "FIRE" },
+      effectType: "DEAL_SPELL_DAMAGE", params: { scaling: "alignment_count", alignment: "FIRE" },
       logTemplate: "{playerName} hurled a Fire Ball for {value} Spell Damage!"
     },
     {
       id: "T047", name: "Thunder Storm", subType: "SPELL", cost: { mana: 4 },
-      effectType: "CUSTOM_HANDLER", handlerName: "handle_thunder_storm", params: { elements: ["WATER", "MOUNTAIN", "METAL"] },
+      effectType: "CUSTOM_HANDLER", handlerName: "handle_thunder_storm", params: { alignments: ["WATER", "MOUNTAIN", "METAL"] },
       logTemplate: "{playerName} summoned a Thunder Storm, striking for {value} damage!"
     },
     {
@@ -471,42 +515,42 @@ const cards = {
     },
     {
       id: "T057", name: "Geomancy of Water", subType: "GEOMANCY", cost: null,
-      effectType: "GEOMANCY", params: { element: "WATER" },
+      effectType: "GEOMANCY", params: { alignment: "WATER" },
       logTemplate: "{playerName} activated Geomancy of Water."
     },
     {
       id: "T058", name: "Geomancy of Forest", subType: "GEOMANCY", cost: null,
-      effectType: "GEOMANCY", params: { element: "FOREST" },
+      effectType: "GEOMANCY", params: { alignment: "FOREST" },
       logTemplate: "{playerName} activated Geomancy of Forest."
     },
     {
       id: "T059", name: "Geomancy of Fire", subType: "GEOMANCY", cost: null,
-      effectType: "GEOMANCY", params: { element: "FIRE" },
+      effectType: "GEOMANCY", params: { alignment: "FIRE" },
       logTemplate: "{playerName} activated Geomancy of Fire."
     },
     {
       id: "T060", name: "Geomancy of Mountain", subType: "GEOMANCY", cost: null,
-      effectType: "GEOMANCY", params: { element: "MOUNTAIN" },
+      effectType: "GEOMANCY", params: { alignment: "MOUNTAIN" },
       logTemplate: "{playerName} activated Geomancy of Mountain."
     },
     {
       id: "T061", name: "Geomancy of Metal", subType: "GEOMANCY", cost: null,
-      effectType: "GEOMANCY", params: { element: "METAL" },
+      effectType: "GEOMANCY", params: { alignment: "METAL" },
       logTemplate: "{playerName} activated Geomancy of Metal."
     },
     {
       id: "T062", name: "Geomancy of Star", subType: "GEOMANCY", cost: null,
-      effectType: "GEOMANCY", params: { element: "STAR" },
+      effectType: "GEOMANCY", params: { alignment: "STAR" },
       logTemplate: "{playerName} activated Geomancy of Star."
     },
     {
       id: "T063", name: "Geomancy of Moon", subType: "GEOMANCY", cost: null,
-      effectType: "GEOMANCY", params: { element: "MOON" },
+      effectType: "GEOMANCY", params: { alignment: "MOON" },
       logTemplate: "{playerName} activated Geomancy of Moon."
     },
     {
       id: "T064", name: "Geomancy of Sun", subType: "GEOMANCY", cost: null,
-      effectType: "GEOMANCY", params: { element: "SUN" },
+      effectType: "GEOMANCY", params: { alignment: "SUN" },
       logTemplate: "{playerName} activated Geomancy of Sun."
     }
   ]

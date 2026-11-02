@@ -1,15 +1,17 @@
+// Raising-phase setup, resource actions, and card/item drafting.
 const GAME_RULES = require('./constants');
 const cardDB = require('./cards');
-const helpers = require('./helper');
+const random = require('./random');
+const decks = require('./decks');
 const engine = require('./engine');
 
-const buildRiverDeck = (state) => {
-  state.riverDeck = helpers.create_card_deck(cardDB.techs);
+const build_river_deck = (state) => {
+  state.riverDeck = decks.create_card_deck(cardDB.techs);
   state.riverDiscard = [];
   state.river = [];
 };
 
-const dealInitialDraftPools = (state) => {
+const deal_initial_draft_pools = (state) => {
   ['p1', 'p2'].forEach(pId => {
     const initialCards = state.riverDeck.splice(0, GAME_RULES.RAISING_INITIAL_TECHS_DEALT);
     initialCards.forEach(c => c.isPublic = false);
@@ -17,34 +19,34 @@ const dealInitialDraftPools = (state) => {
   });
 };
 
-const fillRiver = (state) => engine.fill_river(state);
+const fill_river = (state) => engine.fill_river(state);
 
-const fillItemMarket = (state) => {
+const fill_item_market = (state) => {
   while (state.itemMarket.length < GAME_RULES.RAISING_MARKET_SIZE) {
     if (state.itemDeck.length === 0 && state.itemDiscard.length > 0) {
-      state.itemDeck.push(...helpers.shuffle_array(state.itemDiscard.splice(0)));
+      state.itemDeck.push(...decks.shuffle_array(state.itemDiscard.splice(0)));
     }
     if (state.itemDeck.length === 0) break;
     state.itemMarket.push(state.itemDeck.pop());
   }
 };
 
-const refreshItemMarket = (state) => {
+const refresh_item_market = (state) => {
   state.itemDiscard.push(...state.itemMarket.splice(0));
-  fillItemMarket(state);
+  fill_item_market(state);
 };
 
-const wipeRiverToDiscard = (state) => {
+const wipe_river_to_discard = (state) => {
   state.riverDiscard.push(...state.river.splice(0, state.river.length));
 };
 
-const reshuffleRiverDiscardIfNeeded = (state) => {
+const reshuffle_river_discard_if_needed = (state) => {
   if (state.riverDeck.length < GAME_RULES.RAISING_RIVER_SIZE) {
-    state.riverDeck.push(...helpers.shuffle_array(state.riverDiscard.splice(0, state.riverDiscard.length)));
+    state.riverDeck.push(...decks.shuffle_array(state.riverDiscard.splice(0, state.riverDiscard.length)));
   }
 };
 
-const startRaisingPhase = (state) => {
+const start_raising_phase = (state) => {
   state.phase = "RAISING";
   state.currentSeason = 1;
   state.currentRound = 1;
@@ -54,17 +56,17 @@ const startRaisingPhase = (state) => {
     state.players[playerId].mainActionTaken = false;
   });
   
-  buildRiverDeck(state);
-  fillRiver(state);
-  dealInitialDraftPools(state);
-  state.itemDeck = helpers.shuffle_array(cardDB.items.map(item => JSON.parse(JSON.stringify(item))));
+  build_river_deck(state);
+  fill_river(state);
+  deal_initial_draft_pools(state);
+  state.itemDeck = decks.shuffle_array(cardDB.items.map(item => JSON.parse(JSON.stringify(item))));
   state.itemDiscard = [];
   state.itemMarket = state.itemDeck.splice(0, GAME_RULES.RAISING_MARKET_SIZE);
   
   state.combatLog.push({ text: "Raising Phase Begun. Spring, Round 1.", pId: null, important: true });
 };
 
-const advanceRaisingTurn = (state) => {
+const advance_raising_turn = (state) => {
   const endingPlayer = state.players[state.activePlayer];
   if (endingPlayer.flags.extraRaisingTurns > 0) {
     endingPlayer.flags.extraRaisingTurns -= 1;
@@ -90,10 +92,10 @@ const advanceRaisingTurn = (state) => {
       state.currentSeason += 1;
       state.currentRound = 1;
       
-      wipeRiverToDiscard(state);
-      reshuffleRiverDiscardIfNeeded(state);
-      fillRiver(state);
-      refreshItemMarket(state);
+      wipe_river_to_discard(state);
+      reshuffle_river_discard_if_needed(state);
+      fill_river(state);
+      refresh_item_market(state);
       ['p1', 'p2'].forEach(playerId => {
         const player = state.players[playerId];
         const fragranceCount = player.inventory.filter(item => item.id === 'I015').length;
@@ -109,7 +111,7 @@ const advanceRaisingTurn = (state) => {
   }
 };
 
-const skipRaisingPhase = (state) => {
+const skip_raising_phase = (state) => {
   state.phase = 'DECK_BUILDING';
   state.activePlayer = null;
   ['p1', 'p2'].forEach(playerId => {
@@ -119,11 +121,13 @@ const skipRaisingPhase = (state) => {
   state.combatLog.push({ text: 'Raising Phase skipped. Construct your Monster Hearts.', pId: null, important: true });
 };
 
-const performWork = (state, playerId) => {
+const perform_work = (state, playerId) => {
   const player = state.players[playerId];
   if (player.mainActionTaken) return false;
-  const [d1, d2] = helpers.roll_dice_for_player(player, GAME_RULES.DICE_WORK_REWARDS, 2);
-  const rolledFatigue = helpers.roll_dice_for_player(player, GAME_RULES.DICE_WORK_FATIGUE, 1, false)[0];
+  const [d1Roll, d2Roll] = random.roll_work_dice(player, GAME_RULES.DICE_WORK_REWARDS);
+  const d1 = d1Roll.value;
+  const d2 = d2Roll.value;
+  const rolledFatigue = random.roll_dice(player, GAME_RULES.DICE_WORK_FATIGUE);
   const fatigue = player.inventory.some(item => item.id === 'I008') ? 1 : rolledFatigue;
   
   const isHealthy = (player.stats.maxVitality - player.stats.vitality) <= GAME_RULES.WORK_D12_NEAR_MAX_HP_THRESHOLD;
@@ -140,7 +144,7 @@ const performWork = (state, playerId) => {
   return true;
 };
 
-const distributeWork = (state, playerId, goldAllocated, xpAllocated) => {
+const distribute_work = (state, playerId, goldAllocated, xpAllocated) => {
   const player = state.players[playerId];
   if (!player.pendingWork) return false;
 
@@ -161,7 +165,7 @@ const distributeWork = (state, playerId, goldAllocated, xpAllocated) => {
 
   // Zero HP Forced Rest Penalty
   if (player.stats.vitality === 0) {
-    const healAmount = helpers.roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0];
+    const healAmount = random.roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0].value;
     engine.heal_vitality(player, healAmount);
     state.combatLog.push({ text: `Player ${playerId} collapsed from exhaustion! Forced to rest for +${healAmount} HP and lost a turn!`, pId: playerId, important: true });
   }
@@ -169,10 +173,10 @@ const distributeWork = (state, playerId, goldAllocated, xpAllocated) => {
   return true;
 };
 
-const performRest = (state, playerId) => {
+const perform_rest = (state, playerId) => {
   const player = state.players[playerId];
   if (player.mainActionTaken) return false;
-  const healAmount = helpers.roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0];
+  const healAmount = random.roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0].value;
   
   engine.heal_vitality(player, healAmount);
   player.mainActionTaken = true;
@@ -180,7 +184,7 @@ const performRest = (state, playerId) => {
   return true;
 };
 
-const draftRiver = (state, playerId, cardIndex) => {
+const draft_river = (state, playerId, cardIndex) => {
   const player = state.players[playerId];
   if (state.phase !== 'RAISING' || state.activePlayer !== playerId) return false;
   if (player.draftedThisTurn || player.mainActionTaken) {
@@ -195,13 +199,13 @@ const draftRiver = (state, playerId, cardIndex) => {
   player.draftedThisTurn = true;
   player.mainActionTaken = true;
   
-  fillRiver(state);
+  fill_river(state);
   
   state.combatLog.push({ text: `Player ${playerId} drafted ${card.name} from the River.`, pId: playerId });
   return true;
 };
 
-const buyItem = (state, playerId, itemIndex) => {
+const buy_item = (state, playerId, itemIndex) => {
   const player = state.players[playerId];
   const item = state.itemMarket[itemIndex];
   if (!item) return false;
@@ -225,13 +229,13 @@ const buyItem = (state, playerId, itemIndex) => {
   engine.spend_gold(player, cost);
   player.inventory.push(item);
   state.itemMarket.splice(itemIndex, 1);
-  fillItemMarket(state);
+  fill_item_market(state);
 
   state.combatLog.push({ text: `Player ${playerId} bought ${item.name} for ${item.cost}.`, pId: playerId });
   return true;
 };
 
-const levelUpStat = (state, playerId, stat) => {
+const level_up_stat = (state, playerId, stat) => {
   const player = state.players[playerId];
   if (!['power', 'resolve', 'speed', 'mana', 'faith', 'maxVitality'].includes(stat)
       || player.xp < GAME_RULES.XP_COST_LEVEL_UP) return false;
@@ -242,7 +246,7 @@ const levelUpStat = (state, playerId, stat) => {
   return true;
 };
 
-const transmuteAlignment = (state, playerId, newElement) => {
+const transmute_alignment = (state, playerId, newElement) => {
   const player = state.players[playerId];
   if (player.xp < GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT
       || !['FIRE', 'WATER', 'FOREST', 'MOUNTAIN', 'STAR', 'MOON', 'SUN', 'METAL'].includes(newElement)) return false;
@@ -252,7 +256,7 @@ const transmuteAlignment = (state, playerId, newElement) => {
   return true;
 };
 
-const draftDiscard = (state, playerId, cardIndex) => {
+const draft_discard = (state, playerId, cardIndex) => {
   const player = state.players[playerId];
   if (state.phase !== 'RAISING' || state.activePlayer !== playerId) return false;
   if (player.draftedThisTurn || player.mainActionTaken) {
@@ -273,7 +277,7 @@ const draftDiscard = (state, playerId, cardIndex) => {
   return true;
 };
 
-const transmuteMonster = (state, playerId, monsterId) => {
+const transmute_monster = (state, playerId, monsterId) => {
   const player = state.players[playerId];
   const monsterIsInUse = ['p1', 'p2'].some(currentPlayerId => (
     state.players[currentPlayerId].monster?.id === monsterId
@@ -313,6 +317,6 @@ const transmuteMonster = (state, playerId, monsterId) => {
 };
 
 module.exports = {
-  startRaisingPhase, advanceRaisingTurn, skipRaisingPhase, performWork, distributeWork, performRest, draftRiver, buyItem,
-  levelUpStat, transmuteAlignment, draftDiscard, transmuteMonster, fillRiver, fillItemMarket
+  start_raising_phase, advance_raising_turn, skip_raising_phase, perform_work, distribute_work, perform_rest, draft_river, buy_item,
+  level_up_stat, transmute_alignment, draft_discard, transmute_monster, fill_river, fill_item_market
 };

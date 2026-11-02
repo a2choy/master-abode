@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const cardDB = require('../cards');
 const engine = require('../engine');
-const helpers = require('../helper');
+const random = require('../random');
 const raising = require('../raising');
 
 const makePlayer = (id, hand = []) => ({
@@ -187,13 +187,17 @@ test('attack logs include the accuracy roll, hit result, damage taken, and Vital
     name: 'Slash',
     subType: 'ATTACK',
     effectType: 'ATTACK',
-    hitThreshold: 8,
-    critThreshold: 14,
-    params: { critMultiplier: 2 }
+    params: {
+      attack: {
+        accuracy: { hitThreshold: 8, critThreshold: 14, attackerSpeedMultiplier: 1 },
+        defenseStat: 'resolve',
+        onCrit: { damageMultiplier: 2 }
+      }
+    }
   };
-  helpers.begin_roll_capture('p1', { rolls: [{ raw: 18 }] });
+  random.begin_roll_capture('p1', { rolls: [{ raw: 18 }] });
   engine.resolve_card_effect(state, state.players.p1, attack);
-  helpers.finish_roll_capture();
+  random.finish_roll_capture();
 
   assert.deepEqual(state.combatLog.map(entry => entry.text), [
     'Player p1 used Slash: d20 rolled 18 + Speed 3 − Speed 3 = 18 (CRIT). Player p2 took 4 attack damage; Vitality 12 → 8.'
@@ -211,9 +215,9 @@ test('missed attacks log zero damage and unchanged Vitality', () => {
     critThreshold: 14,
     params: {}
   };
-  helpers.begin_roll_capture('p1', { rolls: [{ raw: 2 }] });
+  random.begin_roll_capture('p1', { rolls: [{ raw: 2 }] });
   engine.resolve_card_effect(state, state.players.p1, attack);
-  helpers.finish_roll_capture();
+  random.finish_roll_capture();
 
   assert.deepEqual(state.combatLog.map(entry => entry.text), [
     'Player p1 used Miss: d20 rolled 2 + Speed 3 − Speed 3 = 2 (MISS). Player p2 took 0 attack damage; Vitality 20 → 20.'
@@ -230,9 +234,9 @@ test('dice-damage spells log the dice result and Vitality outcome in one entry',
     effectType: 'DEAL_SPELL_DAMAGE',
     params: { dice: '1d4' }
   };
-  helpers.begin_roll_capture('p1', { rolls: [{ raw: 3 }] });
+  random.begin_roll_capture('p1', { rolls: [{ raw: 3 }] });
   engine.resolve_card_effect(state, state.players.p1, spell);
-  helpers.finish_roll_capture();
+  random.finish_roll_capture();
 
   assert.deepEqual(state.combatLog.map(entry => entry.text), [
     'Player p1 cast Mana Needles: 1d4 rolled 3. Player p2 took 3 spell damage; Vitality 12 → 9.'
@@ -340,6 +344,7 @@ test('Monster Fan discards only selected River cards, refills, and consumes itse
 
   assert.equal(engine.use_item(state, player, 0), true);
   assert.equal(state.pendingInteraction.type, 'ITEM_MONSTER_FAN');
+  assert.equal(state.pendingInteraction.targets[1].card, state.river[1]);
   assert.equal(player.inventory.length, 0);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { indices: [1] }), true);
   assert.deepEqual(state.river.slice(0, 2).map(card => card.name), ['Keep A', 'Keep B']);
@@ -386,12 +391,13 @@ test('Offering Fruit drafts a selected discard card without using the Raising ac
   player.inventory.push(getItem('I006'));
 
   assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(state.pendingInteraction.targets[0].card, state.riverDiscard[0]);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { index: 0 }), true);
   assert.equal(player.draftPool[0].name, 'Discard A');
   assert.equal(player.draftPool[0].isPublic, true);
   assert.deepEqual(state.riverDiscard.map(card => card.name), ['Chosen']);
   state.river.push({ name: 'River card' });
-  assert.equal(raising.draftRiver(state, 'p1', 0), true);
+  assert.equal(raising.draft_river(state, 'p1', 0), true);
   assert.equal(player.mainActionTaken, true);
 });
 
@@ -405,12 +411,13 @@ test('Looking Glass drafts one of the top ten River cards without using the Rais
 
   assert.equal(engine.use_item(state, player, 0), true);
   assert.equal(state.pendingInteraction.targets.length, 10);
+  assert.equal(state.pendingInteraction.targets[9].card, state.riverDeck[9]);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { index: 9 }), true);
   assert.equal(player.draftPool[0].name, 'Deck 9');
   assert.equal(player.draftPool[0].isPublic, true);
   assert.equal(state.riverDeck.length, 11);
   state.river.push({ name: 'River card' });
-  assert.equal(raising.draftRiver(state, 'p1', 0), true);
+  assert.equal(raising.draft_river(state, 'p1', 0), true);
   assert.equal(player.mainActionTaken, true);
 });
 
@@ -519,7 +526,11 @@ test('Seafood Meal grants its next-roll bonus when already at maximum Vitality',
 
   assert.equal(engine.use_item(state, player, 0), true);
   assert.equal(player.stats.vitality, player.stats.maxVitality);
-  assert.equal(player.flags.nextRollBonus, 3);
+  assert.deepEqual(player.rollBonuses, [{
+    id: 'SEAFOOD_MEAL',
+    amount: 3,
+    remainingUses: 1
+  }]);
   assert.equal(player.inventory.length, 0);
 });
 
@@ -531,7 +542,11 @@ test('Seafood Meal grants its next-roll bonus when it heals the player to maximu
 
   assert.equal(engine.use_item(state, player, 0), true);
   assert.equal(player.stats.vitality, player.stats.maxVitality);
-  assert.equal(player.flags.nextRollBonus, 3);
+  assert.deepEqual(player.rollBonuses, [{
+    id: 'SEAFOOD_MEAL',
+    amount: 3,
+    remainingUses: 1
+  }]);
 });
 
 test('Seafood Meal adds +3 to each Work die for +6 total', () => {
@@ -542,9 +557,9 @@ test('Seafood Meal adds +3 to each Work die for +6 total', () => {
 
   assert.equal(engine.use_item(state, player, 0), true);
   state.phase = 'RAISING';
-  helpers.begin_roll_capture(player.id);
-  assert.equal(raising.performWork(state, player.id), true);
-  const rolls = helpers.finish_roll_capture();
+  random.begin_roll_capture(player.id);
+  assert.equal(raising.perform_work(state, player.id), true);
+  const rolls = random.finish_roll_capture();
 
   assert.deepEqual(rolls.slice(0, 2).map(roll => roll.bonus), [3, 3]);
   assert.equal(rolls[2].value, rolls[2].raw);
@@ -562,7 +577,7 @@ test('Seafood Meal does not grant its next-roll bonus if Vitality remains below 
 
   assert.equal(engine.use_item(state, player, 0), true);
   assert.ok(player.stats.vitality < player.stats.maxVitality);
-  assert.equal(player.flags.nextRollBonus, undefined);
+  assert.deepEqual(player.rollBonuses, []);
 });
 
 test('only Treasures can be placed face up, and both allowed field states can activate for their owner', () => {

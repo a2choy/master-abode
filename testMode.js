@@ -1,3 +1,4 @@
+// Test-mode game actions for setting up and manipulating test games.
 const cardDB = require('./cards');
 const engine = require('./engine');
 const { handleGMOverride } = require('./gm');
@@ -58,7 +59,7 @@ function handleTestModeAction({
     ['p1', 'p2'].forEach(playerId => {
       state.players[playerId].battleBaseStats = JSON.parse(JSON.stringify(state.players[playerId].stats));
     });
-    raising.skipRaisingPhase(state);
+    raising.skip_raising_phase(state);
     emitRoomState(roomCode);
     acknowledgeSuccess();
     return true;
@@ -72,7 +73,7 @@ function handleTestModeAction({
     const { abodeSlot, element } = payload;
     if (!Number.isInteger(abodeSlot)
         || !state.centerAbodes?.[abodeSlot]
-        || !engine.set_abode_element(state, abodeSlot, element, true)) {
+        || !engine.set_abode_alignment(state, abodeSlot, element, true)) {
       reject('Choose a valid Abode and Element.');
       return true;
     }

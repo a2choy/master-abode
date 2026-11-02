@@ -1,15 +1,29 @@
+// Core game-state rules, card resolution, player actions, and pending interactions.
 const GAME_RULES = require('./constants');
-const helpers = require('./helper');
+const random = require('./random');
+const decks = require('./decks');
+const createStats = require('./stats');
 const cardEngine = require('./card_engine');
+const logs = require('./logs');
 const {
   roll_dice,
   begin_roll_capture,
   finish_roll_capture,
   roll_dice_for_player,
-  roll_dice_for_player_with_details,
-  roll_dice_expression,
-  shuffle_array,
-  create_card_deck,
+  parse_dice_expression,
+  roll_work_dice
+} = random;
+const { shuffle_array, create_card_deck } = decks;
+const { format_spell_roll, format_spell_damage_log, log_card_effect, SPELL_DAMAGE_LOG_TEMPLATES } = logs;
+const createMonsterEffects = require('./monster_effects');
+const createSpellEffects = require('./spell_effects');
+const stats = createStats({
+  queuePendingInteraction: (...args) => queue_pending_interaction(...args),
+  rollDiceForPlayer: (...args) => roll_dice_for_player(...args),
+  updateDynamicMonsterStats: state => update_dynamic_monster_stats(state),
+  resolveAutomobileOverload: (...args) => resolve_automobile_overload(...args)
+});
+const {
   modifyStat,
   increase_power,
   decrease_power,
@@ -17,377 +31,110 @@ const {
   decrease_resolve,
   increase_speed,
   decrease_speed,
-  parse_and_roll_dice
-} = helpers;
+  get_stat,
+  get_absolute_stat_gap,
+  get_cross_stat_gap,
+  lose_vitality,
+  heal_vitality,
+  increase_max_vitality,
+  sync_monster_resources_after_vitality_change,
+  get_passive_bonus,
+  get_attack_damage_bonus,
+  get_treasure_stat_bonus,
+  get_effective_stats,
+  gain_mana,
+  spend_mana,
+  gain_faith,
+  spend_faith,
+  gain_gold,
+  spend_gold,
+  gain_xp,
+  spend_xp,
+  get_active_alignment,
+  get_monster_alignment_count,
+  count_exposed_abode_alignments,
+  count_abode_field_alignments,
+  count_total_field_alignments,
+  count_effective_alignment,
+  apply_temp_stat,
+  clear_temp_stats,
+  MONSTER_BONUS_STATS,
+  apply_monster_stat_bonus
+} = stats;
+const monsterEffects = createMonsterEffects({
+  countTotalFieldAlignments: (...args) => count_total_field_alignments(...args),
+  countAbodeFieldAlignments: (...args) => count_abode_field_alignments(...args),
+  queuePendingInteraction: (...args) => queue_pending_interaction(...args),
+  setPendingInteraction: (...args) => set_pending_interaction(...args),
+  beginMoaiAbility: (...args) => begin_moai_ability(...args),
+  getActiveAlignment: abode => get_active_alignment(abode),
+  bonusStats: MONSTER_BONUS_STATS,
+  alignments: ['WATER', 'FOREST', 'FIRE', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN']
+});
+const {
+  update_dynamic_monster_stats,
+  queue_monster_stat_choice,
+  queue_new_water_alignment_choices,
+  change_alignment_with_ability,
+  activate_monster_ability
+} = monsterEffects;
+const damage = require('./damage')({
+  getAttackDamageBonus: source => get_attack_damage_bonus(source),
+  loseVitality: (...args) => lose_vitality(...args),
+  spendMana: (...args) => spend_mana(...args),
+  queueMonsterStatChoice: (...args) => queue_monster_stat_choice(...args),
+  queuePendingInteraction: (...args) => queue_pending_interaction(...args),
+  formatSpellRoll: result => format_spell_roll(result),
+  formatSpellDamageLog: (...args) => format_spell_damage_log(...args),
+  parseDiceExpression: (...args) => parse_dice_expression(...args),
+  rollDiceForPlayer: (...args) => roll_dice_for_player(...args)
+});
+const {
+  resolve_damage,
+  deal_damage,
+  deal_spell_damage
+} = damage;
+const deckOperations = decks.createDeckOperations({
+  loseVitality: (...args) => lose_vitality(...args),
+  gainMana: (...args) => gain_mana(...args),
+  dealSpellDamage: (...args) => deal_spell_damage(...args),
+  queuePendingInteraction: (...args) => queue_pending_interaction(...args),
+  healVitality: (...args) => heal_vitality(...args),
+  isTreasure: card => is_treasure(card)
+});
+const {
+  reshuffle_deck,
+  draw_cards,
+  fill_river,
+  draw_at_turn_start,
+  continue_turn_start,
+  start_battle_turn,
+  resolve_turn_end_effects,
+  force_player_damage_at_turn_start
+} = deckOperations;
+const itemEffects = require('./item_effects')({
+  healVitality: (...args) => heal_vitality(...args),
+  parseDiceExpression: (...args) => parse_dice_expression(...args),
+  rollDiceForPlayer: (...args) => roll_dice_for_player(...args)
+});
+const { use_item } = itemEffects;
+const spellEffects = createSpellEffects({
+  parseDiceExpression: (...args) => parse_dice_expression(...args),
+  rollDiceForPlayer: (...args) => roll_dice_for_player(...args),
+  formatSpellRoll: result => format_spell_roll(result),
+  getAbsoluteStatGap: (...args) => get_absolute_stat_gap(...args),
+  countUniqueAlignments: (...args) => cardEngine.count_unique_alignments(...args),
+  countEffectiveAlignment: (...args) => count_effective_alignment(...args),
+  alignments: ['WATER', 'FOREST', 'FIRE', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'],
+  dealSpellDamage: (...args) => deal_spell_damage(...args)
+});
+const { resolve_scaled_spell_damage } = spellEffects;
 
-const GAME_ELEMENTS = ["WATER", "FOREST", "FIRE", "MOUNTAIN", "METAL", "STAR", "MOON", "SUN"];
-
-const SPELL_DAMAGE_LOG_TEMPLATES = {
-  rolled: 'Player {playerId} cast {spellName}: {roll}{details}. Player {targetId} took {damage} spell damage; Vitality {before} → {after}{outcome}.',
-  flat: 'Player {playerId} cast {spellName}{details}. Player {targetId} took {damage} spell damage; Vitality {before} → {after}{outcome}.',
-  damageOnly: 'Player {targetId} took {damage} spell damage; Vitality {before} → {after}{outcome}.',
-  windStormDetails: 'destroyed {count} cards',
-  spaceShooterDetails: 'displaced {count} field cards'
-};
-
-const format_spell_roll = ({ expression, rolls, total }) => {
-  if (!expression || rolls.length === 0) return null;
-  const formattedRolls = rolls.map(({ raw, bonus, value }) => (
-    bonus
-      ? `${raw} ${bonus > 0 ? '+' : '-'} ${Math.abs(bonus)} bonus = ${value}`
-      : String(raw)
-  ));
-  const result = rolls.length === 1
-    ? formattedRolls[0]
-    : `[${formattedRolls.join(', ')}]${Number.isFinite(total) ? ` = ${total}` : ''}`;
-  return `${expression} rolled ${result}`;
-};
-
-const format_spell_damage_log = ({
-  playerId,
-  spellName,
-  targetId,
-  damage,
-  before,
-  after,
-  roll = null,
-  details = ''
-}) => {
-  const outcome = damage > 0 && after === 0 ? ' (knocked out)' : '';
-  const template = roll
-    ? SPELL_DAMAGE_LOG_TEMPLATES.rolled
-    : spellName
-      ? SPELL_DAMAGE_LOG_TEMPLATES.flat
-      : SPELL_DAMAGE_LOG_TEMPLATES.damageOnly;
-  return template
-    .replace('{playerId}', playerId || '')
-    .replace('{spellName}', spellName || '')
-    .replace('{targetId}', targetId)
-    .replace('{damage}', damage)
-    .replace('{before}', before)
-    .replace('{after}', after)
-    .replace('{roll}', roll || '')
-    .replace('{details}', details ? ` (${details})` : '')
-    .replace('{outcome}', outcome);
-};
-
-const get_vitality_policy = (player, state) => {
-  const isBattle = state?.phase === 'BATTLE';
-  return {
-    canOverheal: isBattle && ['Banyan', 'Wisp'].includes(player.monster?.name),
-    mirrorsMana: isBattle && player.monster?.name === 'Wisp'
-  };
-};
-
-const sync_monster_resources_after_vitality_change = (player, state) => {
-  if (get_vitality_policy(player, state).mirrorsMana) {
-    player.stats.mana = player.stats.vitality;
-  }
-};
-
-const queue_ichor_choice = (player, state, vitalityBefore) => {
-  if (vitalityBefore <= 0
-      || player.stats.vitality !== 0
-      || !player.inventory?.some(item => item.id === 'I013')
-      || !state
-      || [state.pendingInteraction, ...(state.pendingInteractionStack || [])].some(interaction => (
-        interaction?.type === 'ICHOR_CHOICE' && interaction.playerId === player.id
-      ))) return;
-  queue_pending_interaction(state, 'ICHOR_CHOICE', player.id, {
-    reviveVitality: Math.max(1, Math.floor(player.stats.maxVitality / 2))
-  });
-};
-
-const lose_vitality = (player, amount, state = null) => {
-  const vitalityBefore = player.stats.vitality;
-  player.stats.vitality = Math.max(0, vitalityBefore - amount);
-  const vitalityLost = vitalityBefore - player.stats.vitality;
-  sync_monster_resources_after_vitality_change(player, state);
-  queue_ichor_choice(player, state, vitalityBefore);
-  return vitalityLost;
-};
-
-const heal_vitality = (player, amount, state = null) => {
-  const vitalityBefore = player.stats.vitality;
-  const policy = get_vitality_policy(player, state);
-  player.stats.vitality = policy.canOverheal
-    ? player.stats.vitality + amount
-    : Math.min(player.stats.maxVitality, player.stats.vitality + amount);
-  sync_monster_resources_after_vitality_change(player, state);
-  return player.stats.vitality - vitalityBefore;
-};
-
-const increase_max_vitality = (player, amount, state = null) => {
-  player.stats.maxVitality += amount;
-  heal_vitality(player, 1, state);
-};
-
-// ==========================================
-// REWRITTEN STAT GAPS & DAMAGE UTILITIES
-// ==========================================
-
-const get_stat = (target, stat) => target.stats[stat] + (target.tempStats?.[stat] || 0);
-
-// Returns signed value (positive if A > B, negative if B > A)
-const get_stat_gap = (playerA, playerB, statName) => {
-  return get_stat(playerA, statName) - get_stat(playerB, statName);
-};
-
-const get_absolute_stat_gap = (playerA, playerB, statName) => (
-  Math.abs(get_stat_gap(playerA, playerB, statName))
-);
-
-// Returns signed value (positive if A's stat > B's stat)
-const get_cross_stat_gap = (playerA, statNameA, playerB, statNameB) => {
-  return get_stat(playerA, statNameA) - get_stat(playerB, statNameB);
-};
-
-const get_passive_bonus = (player, target) => (player.inventory || [])
-  .filter(item => item.effectType === 'PASSIVE_MODIFIER' && item.params?.target === target)
-  .reduce((bonus, item) => bonus + (Number(item.params?.value) || 0), 0);
-
-const get_attack_damage_bonus = source => get_passive_bonus(source, 'attack_damage');
-
-const apply_damage_prevention_and_reflection = (state, targetId, type, sourceId, amount) => {
-  let finalTargetId = targetId;
-  let finalAmount = amount;
-  if (state.phase === 'BATTLE'
-      && GAME_RULES.BATTLE_FIRST_TURN_DAMAGE_IMMUNITY
-      && state.turnNumber === 1) {
-    finalAmount = 0;
-  }
-  if (state.preventNextDamage) {
-    finalAmount = 0;
-    state.preventNextDamage = false;
-  } else if (state.reflectNextSpellDamage && type === 'SPELL') {
-    finalTargetId = sourceId || (targetId === 'p1' ? 'p2' : 'p1');
-    state.reflectNextSpellDamage = false;
-  }
-  return { targetId: finalTargetId, amount: finalAmount };
-};
-
-const apply_damage_reduction = (target, type, amount) => {
-  let reducedAmount = amount;
-  if (target.monster?.name === 'Armor' && reducedAmount >= 2) reducedAmount -= 1;
-  if (type === 'ATTACK'
-      && target.monster?.name === 'Celestial Maiden'
-      && reducedAmount > 0) reducedAmount = 1;
-  return reducedAmount;
-};
-
-const resolve_damage_taken_triggers = (state, target, type, damageTaken) => {
-  if (damageTaken > 0 && type === 'SPELL' && target.monster?.name === 'Salamander') {
-    queue_monster_stat_choice(state, target.id, 'Salamander gained +1 to a chosen stat after taking Spell damage.');
-  }
-  if (damageTaken <= 0 || !target?.fieldZones) return;
-  const adrenalineSlot = target.fieldZones.findIndex(card => card?.isFaceDown && card.handlerName === 'handle_adrenaline');
-  if (adrenalineSlot === -1) return;
-  const [adrenaline] = target.fieldZones.splice(adrenalineSlot, 1, null);
-  target.reliquary = target.reliquary || [];
-  target.reliquary.push(adrenaline);
-  queue_pending_interaction(state, 'ADRENALINE_CHOICE', target.id, {
-    damageTaken,
-    card: adrenaline
-  });
-};
-
-const resolve_damage = (state, targetId, amount, type = "ATTACK", options = {}) => {
-  let finalAmount = Math.max(0, amount);
-  if (type === 'ATTACK' && options.sourceId) {
-    const attacker = state.players[options.sourceId];
-    finalAmount += get_attack_damage_bonus(attacker || {});
-  }
-
-  const damage = apply_damage_prevention_and_reflection(
-    state, targetId, type, options.sourceId, finalAmount
-  );
-  const target = state.players[damage.targetId];
-  finalAmount = apply_damage_reduction(target, type, damage.amount);
-  const vitalityBefore = target.stats.vitality;
-  const damageTaken = lose_vitality(target, finalAmount, state);
-  const result = {
-    targetId: damage.targetId,
-    finalAmount,
-    damageTaken,
-    vitalityBefore,
-    vitalityAfter: target.stats.vitality
-  };
-  if (!options.suppressLog) {
-    const text = type === 'SPELL'
-      ? format_spell_damage_log({
-        targetId: result.targetId,
-        damage: result.damageTaken,
-        before: result.vitalityBefore,
-        after: result.vitalityAfter
-      })
-      : `Player ${result.targetId} took ${result.finalAmount} ${type} damage.`;
-    state.combatLog.push({ text, pId: result.targetId });
-  }
-  resolve_damage_taken_triggers(state, target, type, damageTaken);
-  return result;
-};
-
-const deal_damage = (state, targetId, amount, type = "ATTACK", options = {}) => (
-  resolve_damage(state, targetId, amount, type, options).finalAmount
-);
-
-const deal_spell_damage = (state, player, card, targetId, amount, options = {}) => {
-  const result = resolve_damage(state, targetId, amount, 'SPELL', {
-    sourceId: player.id,
-    suppressLog: true
-  });
-  state.combatLog.push({
-    text: format_spell_damage_log({
-      playerId: player.id,
-      spellName: card.name,
-      targetId: result.targetId,
-      damage: result.damageTaken,
-      before: result.vitalityBefore,
-      after: result.vitalityAfter,
-      roll: options.roll || null,
-      details: options.details || ''
-    }),
-    pId: player.id
-  });
-  return result.finalAmount;
-};
-
-const resolve_mana_bolt_damage = (state, player, card, opponentId) => {
-  const damageRoll = roll_dice_expression(card.params.damageDice, player);
-  return deal_spell_damage(state, player, card, opponentId, damageRoll.total, {
-    roll: format_spell_roll(damageRoll)
-  });
-};
+const GAME_ALIGNMENTS = ["WATER", "FOREST", "FIRE", "MOUNTAIN", "METAL", "STAR", "MOON", "SUN"];
 
 // ==========================================
 // DECK & DRAW UTILITIES
 // ==========================================
-
-const reshuffle_deck = (state, player) => {
-  if (player.reliquary.length === 0) return false;
-  player.monsterHeart = shuffle_array([...player.reliquary]);
-  player.reliquary = [];
-  lose_vitality(player, GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY, state);
-  state.combatLog.push({ text: `Player ${player.id} reshuffled their Reliquary and took ${GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY} vitality fatigue penalty.`, pId: player.id });
-  return true;
-};
-
-const draw_cards = (state, player, count) => {
-  let drawn = 0;
-  for (let i = 0; i < count; i++) {
-    if (player.monsterHeart.length === 0) {
-      const success = reshuffle_deck(state, player);
-      if (!success) break;
-    }
-    const drawnCard = player.monsterHeart.pop();
-    player.hand.push(drawnCard);
-    drawn += 1;
-    if (resolve_card_draw_triggers(state, player)) break;
-  }
-  return drawn;
-};
-
-const resolve_card_draw_triggers = (state, player) => {
-  if (state.phase === 'BATTLE' && player.monster?.name === 'Automobile') {
-    gain_mana(player, 1, state);
-    return Boolean(state.forceEndTurn);
-  }
-  return false;
-};
-
-const fill_river = (state) => {
-  const needed = GAME_RULES.RAISING_RIVER_SIZE - state.river.length;
-  if (needed > 0) state.river.push(...state.riverDeck.splice(0, needed));
-};
-
-const get_turn_start_draw_count = (player) => {
-  let drawCount = GAME_RULES.BATTLE_STARTING_DRAW_COUNT; // Default 2
-
-  // Check card-specific flags or modifiers affecting turn start draws
-  if (player.flags?.accumulationActive) {
-    // Accumulation sets target hand size to 4
-    const needed = Math.max(0, GAME_RULES.ACCUMULATION_DRAW_HAND_TARGET - player.hand.length);
-    drawCount = needed;
-    player.flags.accumulationActive = false; // Reset for next turn execution
-  } else if (player.flags?.latteStonesActive) {
-    const needed = Math.max(0, 3 - player.hand.length);
-    drawCount = Math.max(drawCount, needed);
-  }
-
-  if (player.flags?.drawPenaltyNextTurn) {
-    drawCount = Math.max(0, drawCount - player.flags.drawPenaltyNextTurn);
-    player.flags.drawPenaltyNextTurn = 0;
-  }
-
-  return drawCount;
-};
-
-const draw_at_turn_start = (state, player) => {
-  const drawCount = get_turn_start_draw_count(player);
-  const drawn = draw_cards(state, player, drawCount);
-  state.combatLog.push({ text: `Player ${player.id} drew ${drawn} cards at turn start.`, pId: player.id });
-  return drawn;
-};
-
-const resolve_delayed_spell_damage = (state, player) => {
-  const delayedEffects = player.flags?.spellDamageAtTurnStart || [];
-  player.flags = player.flags || {};
-  player.flags.spellDamageAtTurnStart = [];
-  delayedEffects.forEach(effect => {
-    const source = state.players[effect.sourcePlayerId];
-    if (source && effect.card) {
-      deal_spell_damage(state, source, effect.card, player.id, effect.amount);
-    }
-  });
-};
-
-const resolve_turn_start_monster_triggers = state => {
-  if (['p1', 'p2'].some(playerId => state.players[playerId].monster?.name === 'Celestial Maiden')) {
-    ['p1', 'p2'].forEach(playerId => heal_vitality(state.players[playerId], 1, state));
-  }
-};
-
-const queue_turn_start_draw_replacement = (state, player) => {
-  if (player.monster?.name === 'Djinn'
-      && (player.abilityCounters?.djinnWishesUsed || 0) < GAME_RULES.DJINN_MAX_WISHES_PER_BATTLE) {
-    player.abilityCounters = player.abilityCounters || { djinnWishesUsed: 0 };
-    queue_pending_interaction(state, 'DJINN_DRAW_CHOICE', player.id, {
-      message: 'Use Djinn’s Wish instead of drawing, or take the normal turn draw?'
-    });
-    return true;
-  }
-  return false;
-};
-
-const start_battle_turn = (state, player) => {
-  resolve_turn_start_monster_triggers(state);
-  resolve_delayed_spell_damage(state, player);
-  if (queue_turn_start_draw_replacement(state, player)) return false;
-  draw_at_turn_start(state, player);
-  return true;
-};
-
-const resolve_turn_end_effects = (state, endingPlayer) => {
-  const treasureCount = ['p1', 'p2'].reduce((count, playerId) => (
-    count + (state.players[playerId].fieldZones || []).filter(card => (
-      card && !card.isFaceDown && is_treasure(card)
-    )).length
-  ), 0);
-
-  (state.centerAbodes || []).forEach(abode => {
-    const geomancy = abode.geomancyOnTop;
-    if (geomancy?.id !== 'T036'
-        || geomancy.controllerId === endingPlayer.id
-        || treasureCount <= 0) return;
-    const source = state.players[geomancy.ownerId || geomancy.controllerId];
-    if (source) deal_spell_damage(state, source, geomancy, endingPlayer.id, treasureCount);
-  });
-};
-
-const force_player_damage_at_turn_start = (state, player, amount) => {
-  lose_vitality(player, amount, state);
-  state.combatLog.push({ text: `Player ${player.id} suffered ${amount} forced damage at turn start.`, pId: player.id });
-};
 
 // ==========================================
 // REACTION / YUGIOH-STYLE INTERRUPT WINDOW
@@ -438,12 +185,12 @@ const remove_top_geomancy = (state, abodeSlot) => {
   const abode = state.centerAbodes[abodeSlot];
   if (!abode?.geomancyOnTop) return null;
 
-  const waterBefore = get_water_presence_count(state);
+  const waterBefore = count_total_field_alignments(state, 'WATER');
   const removed = abode.geomancyOnTop;
   const owner = state.players[removed.controllerId];
   owner?.reliquary.push(removed);
   abode.geomancyOnTop = abode.coveredGeomancies?.pop() || null;
-  queue_new_water_presence_choices(state, waterBefore);
+  queue_new_water_alignment_choices(state, waterBefore);
   update_dynamic_monster_stats(state);
   return removed;
 };
@@ -451,14 +198,14 @@ const remove_top_geomancy = (state, abodeSlot) => {
 const shuffle_abode = (state, abodeSlot) => {
   const abode = state.centerAbodes?.[abodeSlot];
   if (!abode || abode.geomancyOnTop || !abode.baseElement) return false;
-  const waterBefore = get_water_presence_count(state);
+  const waterBefore = count_total_field_alignments(state, 'WATER');
   state.abodeDeck = state.abodeDeck || [];
   state.abodeDeck.push(abode.baseElement);
   state.abodeDeck = shuffle_array(state.abodeDeck);
   const replacement = state.abodeDeck.pop();
   if (replacement === undefined) return false;
   abode.baseElement = replacement;
-  queue_new_water_presence_choices(state, waterBefore);
+  queue_new_water_alignment_choices(state, waterBefore);
   update_dynamic_monster_stats(state);
   return true;
 };
@@ -469,99 +216,13 @@ const shuffle_top_geomancy_into_heart = (state, abodeSlot) => {
   const ownerId = geomancy?.ownerId || geomancy?.controllerId;
   const owner = state.players?.[ownerId];
   if (!geomancy || !owner) return false;
-  const waterBefore = get_water_presence_count(state);
+  const waterBefore = count_total_field_alignments(state, 'WATER');
   abode.geomancyOnTop = abode.coveredGeomancies?.pop() || null;
   owner.monsterHeart.push(geomancy);
   owner.monsterHeart = shuffle_array(owner.monsterHeart);
-  queue_new_water_presence_choices(state, waterBefore);
+  queue_new_water_alignment_choices(state, waterBefore);
   update_dynamic_monster_stats(state);
   return true;
-};
-
-const calculate_effective_element_presence = (state, player, element) => {
-  const monsterPresence = ['p1', 'p2'].reduce((count, playerId) => (
-    count + get_monster_element_presence(state.players[playerId]?.monster, element)
-  ), 0);
-  const abodePresence = (state.centerAbodes || []).filter(abode => get_active_element(abode) === element).length;
-  const fieldPresence = (player.fieldZones || []).filter(card => (
-    card?.name === 'Crystal Terrarium' && card.chosenElement === element
-  )).length;
-  return monsterPresence + abodePresence + fieldPresence;
-};
-
-const get_monster_element_presence = (monster, element) => {
-  if (!monster || !element) return 0;
-  if (monster.alignment !== element && monster.alignment !== 'ALL') return 0;
-  return monster.name === 'World Turtle' ? 3 : 1;
-};
-
-const get_active_element = abode => abode?.geomancyOnTop
-  ? (abode.geomancyOnTop.element || abode.geomancyOnTop.params?.element)
-  : abode?.baseElement;
-
-const get_water_presence_count = state => {
-  let count = ['p1', 'p2'].reduce((presence, playerId) => (
-    presence + get_monster_element_presence(state.players[playerId]?.monster, 'WATER')
-  ), 0);
-  (state.centerAbodes || []).forEach(abode => {
-    if (get_active_element(abode) === 'WATER') count += 1;
-  });
-  return count;
-};
-
-const get_celestial_presence_count = state => {
-  const celestialAlignments = ['STAR', 'MOON', 'SUN'];
-  const monsterPresence = ['p1', 'p2'].reduce((count, playerId) => (
-    count + celestialAlignments.reduce((subtotal, element) => (
-      subtotal + get_monster_element_presence(state.players[playerId]?.monster, element)
-    ), 0)
-  ), 0);
-  const abodePresence = (state.centerAbodes || []).filter(abode => (
-    celestialAlignments.includes(get_active_element(abode))
-  )).length;
-  return monsterPresence + abodePresence;
-};
-
-const count_matching_exposed_fields = (state, alignment) => (
-  (state.centerAbodes || []).filter(abode => get_active_element(abode) === alignment).length
-);
-
-const update_dynamic_monster_stats = state => {
-  if (!state?.players) return;
-
-  ['p1', 'p2'].forEach(playerId => {
-    const player = state.players[playerId];
-    if (!player?.stats) return;
-
-    const previousBonuses = player.dynamicMonsterStatBonuses || {};
-    const nextBonuses = { power: 0, resolve: 0, speed: 0 };
-    const monsterName = player.monster?.name;
-
-    if (state.phase === 'BATTLE' && monsterName === 'Mara') {
-      const opponentId = playerId === 'p1' ? 'p2' : 'p1';
-      nextBonuses.speed = Math.abs(player.stats.faith - (state.players[opponentId]?.stats?.faith || 0));
-    } else if (state.phase === 'BATTLE' && monsterName === 'Garuda') {
-      nextBonuses.speed = get_celestial_presence_count(state);
-    } else if (state.phase === 'BATTLE' && monsterName === 'Sylph') {
-      const matchingAbodes = count_matching_exposed_fields(state, player.monster.alignment);
-      nextBonuses.power = matchingAbodes;
-      nextBonuses.resolve = matchingAbodes;
-    }
-    if (state.phase === 'BATTLE') {
-      const exposedSanctuaries = (state.centerAbodes || []).filter(
-        abode => abode.geomancyOnTop?.id === 'T037'
-      ).length;
-      nextBonuses.resolve += exposedSanctuaries * 3;
-    }
-
-    Object.keys(nextBonuses).forEach(stat => {
-      player.stats[stat] = Math.max(
-        0,
-        player.stats[stat] + nextBonuses[stat] - (previousBonuses[stat] || 0)
-      );
-    });
-    player.dynamicMonsterStatBonuses = nextBonuses;
-  });
 };
 
 const get_field_discard_targets = state => {
@@ -583,36 +244,36 @@ const get_field_discard_targets = state => {
   return targets;
 };
 
-const get_shuffle_search_targets = (state, targetElement) => (
+const get_shuffle_search_targets = (state, targetAlignment) => (
   (state.centerAbodes || []).flatMap((abode, index) => {
-    const activeElement = get_active_element(abode);
-    if (activeElement !== targetElement) return [];
+    const activeAlignment = get_active_alignment(abode);
+    if (activeAlignment !== targetAlignment) return [];
     if (abode.geomancyOnTop) {
       return [{
         kind: 'geomancy',
         index,
         name: abode.geomancyOnTop.name,
-        element: activeElement
+        alignment: activeAlignment
       }];
     }
     return [{
       kind: 'abode',
       index,
-      name: activeElement,
-      element: activeElement
+      name: activeAlignment,
+      alignment: activeAlignment
     }];
   })
 );
 
 const get_space_shooter_targets = state => (
   (state.centerAbodes || []).flatMap((abode, index) => {
-    const element = get_active_element(abode);
-    if (!['STAR', 'MOON', 'SUN'].includes(element)) return [];
+    const alignment = get_active_alignment(abode);
+    if (!['STAR', 'MOON', 'SUN'].includes(alignment)) return [];
     return [{
       index,
-      element,
+      alignment,
       kind: abode.geomancyOnTop ? 'geomancy' : 'abode',
-      name: abode.geomancyOnTop?.name || element
+      name: abode.geomancyOnTop?.name || alignment
     }];
   })
 );
@@ -621,7 +282,7 @@ const get_typhoon_targets = state => (
   (state.centerAbodes || []).map((abode, index) => ({
     index,
     kind: abode.geomancyOnTop ? 'geomancy' : 'abode',
-    name: abode.geomancyOnTop?.name || get_active_element(abode)
+    name: abode.geomancyOnTop?.name || get_active_alignment(abode)
   }))
 );
 
@@ -668,19 +329,11 @@ const initialize_battle_abilities = state => {
     const player = state.players[playerId];
     if (player.monster?.name === 'Mimic' && player.monsterHeart.length > 0) {
       queue_pending_interaction(state, 'MIMIC_BATTLE_START', playerId, {
-        cards: player.monsterHeart.map((card, index) => ({ index, name: card.name })),
+        cards: cardEngine.get_search_choices(player.monsterHeart),
         fieldSlots: player.fieldZones.flatMap((card, index) => card ? [] : [index])
       });
     }
   });
-};
-
-const get_effective_stats = (state, playerId) => {
-  const player = state.players[playerId];
-  if (!player?.stats) return null;
-  return Object.fromEntries(Object.keys(player.stats).map(stat => (
-    [stat, get_stat(player, stat)]
-  )));
 };
 
 // ==========================================
@@ -703,142 +356,7 @@ const resolve_automobile_overload = (target, state) => {
   return true;
 };
 
-const gain_mana = (target, amount, state = null) => {
-  const manaBefore = target.stats.mana;
-  target.stats.mana = Math.max(0, manaBefore + amount);
-  resolve_mana_change_triggers(target, state, target.stats.mana - manaBefore);
-  resolve_automobile_overload(target, state);
-  return target.stats.mana;
-};
-
-const resolve_mana_change_triggers = (target, state, manaChange) => {
-  if (state?.phase !== 'BATTLE' || target.monster?.name !== 'Wisp' || manaChange === 0) return;
-  if (manaChange > 0) heal_vitality(target, manaChange, state);
-  else lose_vitality(target, -manaChange, state);
-};
-
-const spend_mana = (target, amount, state = null) => {
-  if (!Number.isFinite(amount) || amount < 0 || target.stats.mana < amount) return false;
-  target.stats.mana -= amount;
-  resolve_mana_change_triggers(target, state, -amount);
-  return true;
-};
-const gain_faith = (target, amount, state = null) => {
-  target.stats.faith = Math.max(0, target.stats.faith + amount);
-  if (state) update_dynamic_monster_stats(state);
-  return target.stats.faith;
-};
-const spend_faith = (target, amount, state = null) => {
-  if (!Number.isFinite(amount) || amount < 0 || target.stats.faith < amount) return false;
-  target.stats.faith -= amount;
-  if (state) update_dynamic_monster_stats(state);
-  return true;
-};
-const gain_gold = (target, amount) => {
-  const bonus = get_passive_bonus(target, 'gold_gain');
-  target.gold += amount + bonus;
-  return target.gold;
-};
-const spend_gold = (target, amount) => target.gold -= amount;
-const gain_xp = (target, amount) => {
-  const bonus = get_passive_bonus(target, 'xp_gain');
-  target.xp += amount + bonus;
-  return target.xp;
-};
-const spend_xp = (target, amount) => target.xp -= amount;
-
-const begin_item_interaction = (state, player, item, type, details = {}) => {
-  player.inventory.splice(details.itemIndex, 1);
-  const { itemIndex, ...interactionDetails } = details;
-  state.pendingInteraction = {
-    type,
-    playerId: player.id,
-    item,
-    ...interactionDetails
-  };
-};
-
-const use_item = (state, player, itemIndex) => {
-  if (!Number.isInteger(itemIndex) || itemIndex < 0 || itemIndex >= player.inventory.length) return false;
-  const item = player.inventory[itemIndex];
-  if (item.type !== 'Consumable') return false;
-  switch (item.id) {
-    case 'I001': // Green Tea
-      heal_vitality(player, 6, state);
-      break;
-    case 'I002': // Monster Fan
-      if (state.river.length === 0) {
-        player.inventory.splice(itemIndex, 1);
-        state.combatLog.push({ text: `Player ${player.id} used Monster Fan, but the River was empty.`, pId: player.id });
-        return true;
-      }
-      begin_item_interaction(state, player, item, 'ITEM_MONSTER_FAN', {
-        itemIndex,
-        targets: state.river.map((card, index) => ({ index, name: card.name }))
-      });
-      return true;
-    case 'I003': { // Seafood Meal
-      const healing = parse_and_roll_dice('2d4', player);
-      heal_vitality(player, healing, state);
-      if (player.stats.vitality === player.stats.maxVitality) {
-        player.flags.nextRollBonus = (player.flags.nextRollBonus || 0) + 3;
-        state.combatLog.push({ text: `Player ${player.id} healed to maximum Vitality and gained +3 to each die on their next roll/check.`, pId: player.id });
-      }
-      break;
-    }
-    case 'I004': // Gourmet Meal
-      if (state.phase === 'RAISING') {
-        player.flags.extraRaisingTurns = (player.flags.extraRaisingTurns || 0) + 1;
-        state.combatLog.push({ text: `Player ${player.id} will take an extra Raising turn.`, pId: player.id });
-      } else {
-        state.combatLog.push({ text: `Player ${player.id} used Gourmet Meal outside the Raising phase; it had no effect.`, pId: player.id });
-      }
-      break;
-    case 'I005': // Magic Mango
-      begin_item_interaction(state, player, item, 'ITEM_LEVEL_UP', { itemIndex });
-      return true;
-    case 'I006': // Offering Fruit
-      if (state.riverDiscard.length === 0) {
-        player.inventory.splice(itemIndex, 1);
-        state.combatLog.push({ text: `Player ${player.id} used Offering Fruit, but the River Discard was empty.`, pId: player.id });
-        return true;
-      }
-      begin_item_interaction(state, player, item, 'ITEM_OFFERING_FRUIT', {
-        itemIndex,
-        targets: state.riverDiscard.map((card, index) => ({ index, name: card.name }))
-      });
-      return true;
-    case 'I007': { // Looking Glass
-      const targets = state.riverDeck.slice(0, 10).map((card, index) => ({ index, name: card.name }));
-      if (targets.length === 0) {
-        player.inventory.splice(itemIndex, 1);
-        state.combatLog.push({ text: `Player ${player.id} used Looking Glass, but the River Deck was empty.`, pId: player.id });
-        return true;
-      }
-      begin_item_interaction(state, player, item, 'ITEM_LOOKING_GLASS', { itemIndex, targets });
-      return true;
-    }
-    case 'I014': // Mulligan Cube
-      return false;
-    case 'I016': // Funny Flower
-      heal_vitality(player, player.stats.maxVitality, state);
-      begin_item_interaction(state, player, item, 'ITEM_LEVEL_DOWN', { itemIndex });
-      return true;
-    default:
-      state.combatLog.push({ text: `${item.name} does not have a usable effect yet.`, pId: player.id });
-      return false;
-  }
-
-  player.inventory.splice(itemIndex, 1);
-  state.combatLog.push({ text: `Player ${player.id} used ${item.name}.`, pId: player.id });
-  return true;
-};
-
-const mill_cards = (player, count) => {
-  for(let i=0; i<count; i++) {
-    if(player.monsterHeart.length > 0) player.reliquary.push(player.monsterHeart.pop());
-  }
-};
+const mill_cards = decks.mill_cards;
 
 const discard_from_hand = (player, cardIndex) => {
   if (!Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= player.hand.length) return false;
@@ -852,10 +370,22 @@ const set_card_face_down = (player, cardIndex, fieldSlot) => {
   player.fieldZones[fieldSlot] = card;
 };
 
-const discard_from_field = (player, fieldSlot) => {
+const queue_geoglyph_choice = (state, ownerId, card) => {
+  queue_after_current_triggers(state, 'GEOGlyph_DISCARD_CHOICE', ownerId, {
+    card,
+    choices: ['increase', 'decrease'],
+    amount: card.params?.amount ?? 2
+  });
+};
+
+const discard_from_field = (player, fieldSlot, state = null) => {
   if (!Number.isInteger(fieldSlot) || !player.fieldZones[fieldSlot]) return false;
-  player.reliquary.push(player.fieldZones[fieldSlot]);
+  const card = player.fieldZones[fieldSlot];
+  player.reliquary.push(card);
   player.fieldZones[fieldSlot] = null;
+  if (state && card.effectType === 'TREASURE_DISCARD_SPELL_MODIFIER') {
+    queue_geoglyph_choice(state, player.id, card);
+  }
   return true;
 };
 
@@ -942,15 +472,15 @@ const activate_field_card = (state, playerId, fieldSlot) => {
 };
 
 const play_geomancy = (player, cardIndex, abodeSlot, state) => {
-  const waterBefore = get_water_presence_count(state);
+  const waterBefore = count_total_field_alignments(state, 'WATER');
   const geomancy = player.hand.splice(cardIndex, 1)[0];
   const abode = state.centerAbodes[abodeSlot];
   abode.coveredGeomancies = abode.coveredGeomancies || [];
   if (abode.geomancyOnTop) abode.coveredGeomancies.push(abode.geomancyOnTop);
-  geomancy.element = geomancy.params?.element;
+  geomancy.alignment = geomancy.params?.alignment || geomancy.params?.element;
   geomancy.controllerId = player.id;
   state.centerAbodes[abodeSlot].geomancyOnTop = geomancy;
-  queue_new_water_presence_choices(state, waterBefore);
+  queue_new_water_alignment_choices(state, waterBefore);
   update_dynamic_monster_stats(state);
 };
 
@@ -967,42 +497,33 @@ const discard_geomancy = (state, playerId, abodeSlot) => {
   return true;
 };
 
-const change_monster_alignment = (player, newElement, state = null) => {
+const change_monster_alignment = (player, newAlignment, state = null) => {
   if (!player?.monster) return false;
-  const waterBefore = state ? get_water_presence_count(state) : 0;
-  player.monster.alignment = newElement;
+  const waterBefore = state ? count_total_field_alignments(state, 'WATER') : 0;
+  player.monster.alignment = newAlignment;
   if (state) {
-    queue_new_water_presence_choices(state, waterBefore);
+    queue_new_water_alignment_choices(state, waterBefore);
     update_dynamic_monster_stats(state);
   }
   return true;
 };
 
-const set_abode_element = (state, abodeSlot, element, exposedCard = false) => {
+const set_abode_alignment = (state, abodeSlot, alignment, exposedCard = false) => {
   const abode = state.centerAbodes?.[abodeSlot];
-  if (!abode || !GAME_ELEMENTS.includes(element)) return false;
-  const waterBefore = get_water_presence_count(state);
-  if (exposedCard && abode.geomancyOnTop) abode.geomancyOnTop.element = element;
-  else abode.baseElement = element;
-  queue_new_water_presence_choices(state, waterBefore);
+  if (!abode || !GAME_ALIGNMENTS.includes(alignment)) return false;
+  const waterBefore = count_total_field_alignments(state, 'WATER');
+  if (exposedCard && abode.geomancyOnTop) abode.geomancyOnTop.element = alignment;
+  else abode.baseElement = alignment;
+  queue_new_water_alignment_choices(state, waterBefore);
   update_dynamic_monster_stats(state);
   return true;
-};
-
-const apply_temp_stat = (target, stat, amount) => {
-  target.tempStats = target.tempStats || {};
-  target.tempStats[stat] = (target.tempStats[stat] || 0) + amount;
-};
-
-const clear_temp_stats = (target) => {
-  target.tempStats = target.tempStats || {};
-  Object.keys(target.tempStats).forEach(stat => delete target.tempStats[stat]);
 };
 
 const perform_accuracy_check = (attacker, defender, card, state = null) => {
   return cardEngine.get_attack_accuracy_details(attacker, defender, card, {
     accuracyDieSides: GAME_RULES.DICE_ACCURACY_CHECK,
-    roll_dice_for_player_with_details,
+    roll_dice_for_player,
+    parse_dice_expression,
     get_stat
   }).outcome;
 };
@@ -1010,16 +531,6 @@ const perform_accuracy_check = (attacker, defender, card, state = null) => {
 // ==========================================
 // CARD EFFECT RESOLVER
 // ==========================================
-
-const log_card_effect = (state, player, card, target, resolvedValue) => {
-  let message = card.logTemplate || `${player.name} resolved ${card.name}.`;
-  message = message
-    .replace("{playerName}", player.id)
-    .replace("{targetName}", target ? target.id : "opponent")
-    .replace("{value}", resolvedValue);
-
-  state.combatLog.push({ text: message, pId: player.id });
-};
 
 const get_effective_cost = (player, baseCost, resourceType, discountScaling, cardSubType = null) => {
   if (typeof baseCost !== 'number') return baseCost; // Skip "variable" costs
@@ -1048,18 +559,30 @@ const can_pay_card_cost = (player, card) => {
     return player.stats.mana > 0 || player.stats.faith > 0 || player.stats.vitality > 1;
   }
   if (card?.handlerName === 'handle_extinguish_life' && player.stats.vitality <= 1) return false;
+  const costs = get_card_costs(player, card);
   if (!card.cost || typeof card.cost !== 'object') return true;
 
+  const syncretismActive = (player.fieldZones || []).some(fieldCard => (
+    fieldCard && !fieldCard.isFaceDown && fieldCard.effectType === 'ALTERNATE_RESOURCE_PAYMENT'
+  ));
+  const resourceCost = costs.mana > 0 && costs.faith > 0
+    ? costs.mana <= player.stats.mana && costs.faith <= player.stats.faith
+    : costs.mana > 0
+      ? costs.mana <= player.stats.mana
+        || (syncretismActive && costs.mana <= player.stats.faith)
+      : costs.faith <= player.stats.faith
+        || (syncretismActive && costs.faith <= player.stats.mana);
+  return resourceCost && costs.vitality <= player.stats.vitality;
+};
+
+const get_card_costs = (player, card) => {
   const costs = { mana: 0, faith: 0, vitality: 0 };
+  if (!card.cost || typeof card.cost !== 'object') return costs;
   ['mana', 'faith', 'vitality'].forEach(resource => {
     const baseCost = card.cost[resource];
     if (typeof baseCost === 'number') {
       costs[resource] += get_effective_cost(
-        player,
-        baseCost,
-        resource,
-        card.cost.discountScaling,
-        card.subType
+        player, baseCost, resource, card.cost.discountScaling, card.subType
       );
     }
   });
@@ -1068,10 +591,20 @@ const can_pay_card_cost = (player, card) => {
       if (Object.prototype.hasOwnProperty.call(costs, resource)) costs[resource] += 1;
     });
   }
+  return costs;
+};
 
-  return costs.mana <= player.stats.mana
-    && costs.faith <= player.stats.faith
-    && costs.vitality <= player.stats.vitality;
+const get_cost_payment_options = (player, costs) => {
+  const syncretismActive = (player.fieldZones || []).some(fieldCard => (
+    fieldCard && !fieldCard.isFaceDown && fieldCard.effectType === 'ALTERNATE_RESOURCE_PAYMENT'
+  ));
+  if (costs.mana > 0 && costs.faith === 0 && syncretismActive) {
+    return ['mana', 'faith'].filter(resource => player.stats[resource] >= costs.mana);
+  }
+  if (costs.faith > 0 && costs.mana === 0 && syncretismActive) {
+    return ['faith', 'mana'].filter(resource => player.stats[resource] >= costs.faith);
+  }
+  return [];
 };
 
 const set_pending_interaction = (state, type, playerId, details = {}) => {
@@ -1079,7 +612,7 @@ const set_pending_interaction = (state, type, playerId, details = {}) => {
 };
 
 const begin_heart_search = (state, player, sourceCard) => {
-  const cards = player.monsterHeart.map((card, index) => ({ index, name: card.name }));
+  const cards = cardEngine.get_search_choices(player.monsterHeart);
   if (cards.length === 0) {
     state.combatLog.push({ text: `${player.id} had no cards in their Heart to search.`, pId: player.id });
     return false;
@@ -1091,9 +624,9 @@ const begin_heart_search = (state, player, sourceCard) => {
   return true;
 };
 
-const search_heart_for_card = (player, cardIndex) => {
-  if (!Number.isInteger(cardIndex) || !player.monsterHeart[cardIndex]) return null;
-  const [card] = player.monsterHeart.splice(cardIndex, 1);
+const search_heart_for_card = (player, cardIndex, choices) => {
+  const card = cardEngine.take_search_choice(player.monsterHeart, cardIndex, choices);
+  if (!card) return null;
   player.hand.push(card);
   return card;
 };
@@ -1121,25 +654,6 @@ const queue_after_current_triggers = (state, type, playerId, details = {}, stack
   }
 };
 
-const MONSTER_BONUS_STATS = ['power', 'resolve', 'speed', 'mana', 'faith', 'vitality', 'maxVitality'];
-
-const apply_monster_stat_bonus = (player, stat, amount = 1, state = null) => {
-  if (!MONSTER_BONUS_STATS.includes(stat)) return false;
-  if (stat === 'vitality') {
-    heal_vitality(player, amount, state);
-  } else if (stat === 'maxVitality') {
-    player.stats.maxVitality += amount;
-    heal_vitality(player, amount, state);
-  } else if (stat === 'mana') {
-    gain_mana(player, amount, state);
-  } else if (stat === 'faith') {
-    gain_faith(player, amount, state);
-  } else {
-    player.stats[stat] += amount;
-  }
-  return true;
-};
-
 const apply_discard_target = (state, target) => {
   switch (target.kind) {
     case 'field': {
@@ -1148,6 +662,9 @@ const apply_discard_target = (state, target) => {
       if (!card) return false;
       owner.fieldZones[target.index] = null;
       owner.reliquary.push(card);
+      if (card.effectType === 'TREASURE_DISCARD_SPELL_MODIFIER') {
+        queue_geoglyph_choice(state, owner.id, card);
+      }
       return true;
     }
     case 'geomancy': {
@@ -1177,7 +694,7 @@ const continue_after_discard = (state, continuation, discarded) => {
       const fieldSlots = player.fieldZones.flatMap((card, index) => card ? [] : [index]);
       if (player.reliquary.length > 0 && fieldSlots.length > 0) {
         queue_after_current_triggers(state, 'MOAI_SET_CHOICE', player.id, {
-          cards: player.reliquary.map((card, index) => ({ index, name: card.name })),
+          cards: cardEngine.get_search_choices(player.reliquary),
           fieldSlots
         }, continuation.stackDepth);
       }
@@ -1206,11 +723,23 @@ const continue_after_discard = (state, continuation, discarded) => {
       resolve_wind_storm_targets(state, continuation, discarded);
       break;
     case 'MANA_BOLT_DAMAGE':
-      resolve_mana_bolt_damage(
+      cardEngine.resolve_discard_and_damage_effect(
         state,
         state.players[continuation.playerId],
         continuation.card,
-        continuation.opponentId
+        continuation.opponentId,
+        {
+          resolve_damage: (currentState, player, card, opponentId) => (
+            resolve_scaled_spell_damage(
+              currentState,
+              player,
+              currentState.players[opponentId],
+              opponentId,
+              card
+            ).resolvedValue
+          )
+        },
+        true
       );
       break;
     default:
@@ -1273,12 +802,15 @@ const resolve_wind_storm_targets = (state, continuation, discarded = false) => {
         index: target.index
       }
       : { kind: 'field', playerId: target.playerId, index: target.index };
-    const result = attempt_effect_discard(state, discardTarget, {
+    const result = cardEngine.resolve_discard_choice(state, discardTarget,
+      get_field_discard_targets(state), {
       type: 'WIND_STORM_NEXT',
       ...continuation,
       nextIndex: nextIndex + 1,
       destroyed: currentDestroyed
-    });
+      }, {
+        attempt_discard: (...args) => attempt_effect_discard(...args)
+      });
     if (result === null) return;
     resolve_wind_storm_targets(state, {
       ...continuation,
@@ -1302,99 +834,28 @@ const resolve_wind_storm_targets = (state, continuation, discarded = false) => {
   );
 };
 
-const queue_monster_stat_choice = (state, playerId, message, resume = null) => {
-  queue_pending_interaction(state, 'MONSTER_STAT_CHOICE', playerId, {
-    message,
-    stats: MONSTER_BONUS_STATS,
-    resume
-  });
-};
-
-const queue_new_water_presence_choices = (state, priorCount) => {
-  if (state.phase !== 'BATTLE') return;
-  const newPresences = Math.max(0, get_water_presence_count(state) - priorCount);
-  if (newPresences === 0) return;
-  const choices = ['p1', 'p2']
-    .filter(playerId => state.players[playerId].monster?.name === 'Ayuyu')
-    .map(playerId => ({ playerId, remaining: newPresences }));
-  if (choices.length === 0) return;
-  queue_pending_interaction(state, 'WATER_STAT_CHOICE', choices[0].playerId, {
-    message: 'Ayuyu gained +1 to a chosen stat because a Water presence was created.',
-    choices
-  });
-};
-
-const change_alignment_with_ability = (state, playerId, element) => {
-  const player = state.players[playerId];
-  if (state.phase !== 'BATTLE'
-      || !player
-      || !['WATER', 'FOREST', 'FIRE', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'].includes(element)
-      || player.monster?.name !== 'Sleyeme') return false;
-  const waterBefore = get_water_presence_count(state);
-  player.monster.alignment = element;
-  queue_new_water_presence_choices(state, waterBefore);
-  state.combatLog.push({ text: `Player ${playerId} changed Sleyeme’s Alignment to ${element}.`, pId: playerId });
-  return true;
-};
-
-const activate_monster_ability = (state, playerId, payload = {}) => {
-  const player = state.players[playerId];
-  if (state.phase !== 'BATTLE'
-      || state.activePlayer !== playerId
-      || state.pendingInteraction
-      || !player?.monster) return false;
-
-  if (player.monster.name === 'Sleyeme' && payload.ability === 'CHANGE_ALIGNMENT') {
-    return change_alignment_with_ability(state, playerId, payload.element);
-  }
-
-  if (player.monster.name === 'Deva' && payload.ability === 'TERRAFORM') {
-    if (player.stats.faith < 2 || !state.centerAbodes?.length) return false;
-    set_pending_interaction(state, 'DEVA_TERRAFORM', playerId, {
-      targets: state.centerAbodes.map((abode, index) => ({
-        index,
-        name: get_active_element(abode)
-      })),
-      elements: GAME_ELEMENTS
-    });
-    return true;
-  }
-
-  if (player.monster.id === 'M014' && payload.ability === 'MOAI') {
-    return begin_moai_ability(state, playerId);
-  }
-
-  return false;
-};
-
 const pay_card_cost = (state, player, card) => {
   if (!can_pay_card_cost(player, card)) return null;
-  const costs = { mana: 0, faith: 0, vitality: 0 };
-  if (card.cost && typeof card.cost === 'object') {
-    ['mana', 'faith', 'vitality'].forEach(resource => {
-      const baseCost = card.cost[resource];
-      if (typeof baseCost === 'number') {
-        costs[resource] += get_effective_cost(
-          player,
-          baseCost,
-          resource,
-          card.cost.discountScaling,
-          card.subType
-        );
-      }
-    });
-    if (Array.isArray(card.cost.multi)) {
-      card.cost.multi.forEach(resource => {
-        if (Object.prototype.hasOwnProperty.call(costs, resource)) costs[resource] += 1;
-      });
-    }
-  }
-
+  const costs = get_card_costs(player, card);
   if (!spend_mana(player, costs.mana, state) || !spend_faith(player, costs.faith, state)) {
     throw new Error('Card cost validation and payment became inconsistent.');
   }
   if (costs.vitality > 0) lose_vitality(player, costs.vitality, state);
   return costs;
+};
+
+const pay_card_cost_with_resource = (state, player, card, resource) => {
+  if (!can_pay_card_cost(player, card)) return null;
+  const costs = get_card_costs(player, card);
+  const amount = costs.mana || costs.faith;
+  if (!['mana', 'faith'].includes(resource)
+      || (costs.mana > 0 && costs.faith > 0)
+      || !spend_mana(player, resource === 'mana' ? amount : 0, state)
+      || !spend_faith(player, resource === 'faith' ? amount : 0, state)) {
+    throw new Error('Card cost validation and selected payment became inconsistent.');
+  }
+  if (costs.vitality > 0) lose_vitality(player, costs.vitality, state);
+  return { mana: resource === 'mana' ? amount : 0, faith: resource === 'faith' ? amount : 0, vitality: costs.vitality };
 };
 
 const resume_suspended_interaction = (state) => {
@@ -1429,10 +890,7 @@ const resolve_custom_card_effect = (state, player, card, opponent, opponentId, o
     case "handle_venus_light": { // Venus's Light
       options.spellDamageLogged = true;
       const damage = deal_spell_damage(state, player, card, opponentId, 5);
-      [player, opponent].forEach(target => {
-        const milled = target.monsterHeart.pop();
-        if (milled) target.reliquary.push(milled);
-      });
+      [player, opponent].forEach(target => mill_cards(target, 1));
       return damage;
     }
     case "handle_space_shooter": { // Space Shooter
@@ -1463,23 +921,25 @@ const resolve_custom_card_effect = (state, player, card, opponent, opponentId, o
       return deal_spell_damage(state, player, card, opponentId, reliquaryCount);
     }
     case "handle_thunder_storm": { // Thunder Storm
-      const allowedElements = card.params?.elements || ['WATER', 'MOUNTAIN', 'METAL'];
-      const fieldElements = allowedElements.flatMap(element => (
-        Array(calculate_effective_element_presence(state, { fieldZones: [] }, element)).fill(element)
+      const allowedAlignments = card.params?.alignments || card.params?.elements
+        || ['WATER', 'MOUNTAIN', 'METAL'];
+      const fieldAlignments = allowedAlignments.flatMap(alignment => (
+        Array(count_effective_alignment(state, { fieldZones: [] }, alignment)).fill(alignment)
       ));
       ['p1', 'p2'].forEach(playerId => {
         state.players[playerId].fieldZones.forEach(card => {
           if (!card || card.isFaceDown) return;
-          const element = card.element || card.params?.element || card.chosenElement;
-          if (allowedElements.includes(element)) fieldElements.push(element);
+          const alignment = card.alignment || card.element || card.params?.alignment
+            || card.params?.element || card.chosenAlignment || card.chosenElement;
+          if (allowedAlignments.includes(alignment)) fieldAlignments.push(alignment);
         });
       });
-      const stormRolls = roll_dice_for_player_with_details(player, 4, fieldElements.length);
+      const stormRolls = roll_dice_for_player(player, 4, fieldAlignments.length);
       const damage = stormRolls.filter(roll => roll.value === 4).length;
       options.spellDamageLogged = true;
       return deal_spell_damage(state, player, card, opponentId, damage, {
         roll: format_spell_roll({
-          expression: `${fieldElements.length}d4`,
+          expression: `${fieldAlignments.length}d4`,
           rolls: stormRolls
         })
       });
@@ -1491,9 +951,10 @@ const resolve_custom_card_effect = (state, player, card, opponent, opponentId, o
         ...(player.stats.vitality > 1 ? ['vitality'] : [])
       ];
       if (optionsAvailable.length === 0) return 0;
-      queue_pending_interaction(state, 'OFFERINGS_CHOICE', player.id, {
+      queue_pending_interaction(state, 'RESOURCE_CHOICE', player.id, {
         card,
-        resources: optionsAvailable
+        choices: optionsAvailable,
+        multiple: true
       });
       return null;
     }
@@ -1587,7 +1048,7 @@ const begin_attack_ability = (state, player, card, options) => {
   if (player.monster?.name === 'Sea Creature') {
     const targets = (state.centerAbodes || []).map((abode, index) => ({
       index,
-      name: get_active_element(abode)
+      name: get_active_alignment(abode)
     }));
     if (targets.length > 0) {
       set_pending_interaction(state, 'SEA_CREATURE_TERRAFORM', player.id, {
@@ -1722,21 +1183,32 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
     }
 
     case "DISCARD_AND_DAMAGE": {
-      const targets = get_field_discard_targets(state);
-      if (targets.length > 0) {
-        set_pending_interaction(state, 'CARD_FIELD_DISCARD_CHOICE', player.id, {
-          card,
-          targets,
-          continuation: {
-            type: 'MANA_BOLT_DAMAGE',
-            playerId: player.id,
-            opponentId,
-            card
-          }
-        });
-        return true;
-      }
-      resolvedValue = resolve_mana_bolt_damage(state, player, card, opponentId);
+      resolvedValue = cardEngine.resolve_discard_and_damage_effect(
+        state,
+        player,
+        card,
+        opponentId,
+        {
+          get_discard_targets: currentState => get_field_discard_targets(currentState),
+          queue_discard_choice: (currentState, currentPlayer, sourceCard, targets, continuation) => {
+            set_pending_interaction(currentState, 'CARD_FIELD_DISCARD_CHOICE', currentPlayer.id, {
+              card: sourceCard,
+              targets,
+              continuation
+            });
+          },
+          resolve_damage: (currentState, currentPlayer, sourceCard, targetId) => (
+            resolve_scaled_spell_damage(
+              currentState,
+              currentPlayer,
+              currentState.players[targetId],
+              targetId,
+              sourceCard
+            ).resolvedValue
+          )
+        }
+      );
+      if (state.pendingInteraction) return true;
       options.spellDamageLogged = true;
       break;
     }
@@ -1745,11 +1217,11 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
       options.attackLogged = true;
       resolvedValue = cardEngine.resolve_attack(state, player, opponent, card, {
         accuracyDieSides: GAME_RULES.DICE_ACCURACY_CHECK,
-        roll_dice_for_player_with_details,
-        roll_dice_expression,
+        roll_dice_for_player,
+        parse_dice_expression,
         get_stat,
-        get_element_presence: (source, element) => (
-          calculate_effective_element_presence(state, source, element)
+        count_alignment: (source, element) => (
+          count_effective_alignment(state, source, element)
         ),
         modify_permanent_stat: (currentState, target, stat, amount) => {
           modifyStat(target, stat, amount);
@@ -1764,39 +1236,20 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
       });
       break;
 
-    case "DEAL_SPELL_DAMAGE":
-      let spellDamageRoll = null;
-      if (card.params?.dice) {
-        const diceRoll = roll_dice_expression(card.params.dice, player);
-        resolvedValue = diceRoll.total;
-        spellDamageRoll = format_spell_roll(diceRoll);
-      } else if (card.params?.flat) {
-        resolvedValue = card.params.flat;
-      } else if (card.params?.scaling === "stat_gap") {
-        // Automatically floors negative gaps to 0 for damage
-        resolvedValue = get_absolute_stat_gap(player, opponent, card.params.stat || 'power');
-      } else if (card.params?.scaling === "unique_elements") {
-        resolvedValue = cardEngine.count_unique_elements(
-          GAME_ELEMENTS,
-          element => calculate_effective_element_presence(state, player, element)
-        );
-      } else if (card.params?.scaling === "fire_presence") {
-        resolvedValue = calculate_effective_element_presence(state, player, "FIRE");
-      } else if (card.params?.scaling === "element_presence") {
-        resolvedValue = calculate_effective_element_presence(state, player, card.params.element);
-      }
-      resolvedValue = deal_spell_damage(state, player, card, opponentId, resolvedValue, {
-        roll: spellDamageRoll
-      });
-      options.spellDamageLogged = true;
+    case "DEAL_SPELL_DAMAGE": {
+      const spellResolution = resolve_scaled_spell_damage(state, player, opponent, opponentId, card);
+      resolvedValue = spellResolution.resolvedValue;
+      options.spellDamageLogged = spellResolution.spellDamageLogged;
       break;
+    }
 
     case "HEAL": {
       const healing = cardEngine.resolve_healing_effect(card, player, {
-        get_element_presence: (source, element) => (
-          calculate_effective_element_presence(state, source, element)
+        count_alignment: (source, element) => (
+          count_effective_alignment(state, source, element)
         ),
-        roll_dice_expression
+        parse_dice_expression,
+        roll_dice_for_player
       });
       if (healing !== null) {
         resolvedValue = healing;
@@ -1838,16 +1291,24 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
       break;
     }
 
+    case "TREASURE_ALIGNMENT_CHOICE":
+      set_pending_interaction(state, 'TREASURE_ALIGNMENT_CHOICE', player.id, {
+        card,
+        alignments: GAME_ALIGNMENTS
+      });
+      return;
+
     case "GAIN_RESOURCE":
       {
         const resourceEffect = cardEngine.resolve_resource_effect(
           card,
           player,
           {
-            get_element_presence: (source, element) => (
-              calculate_effective_element_presence(state, source, element)
+            count_alignment: (source, element) => (
+              count_effective_alignment(state, source, element)
             ),
-            roll_dice_expression
+            parse_dice_expression,
+            roll_dice_for_player
           },
           options.resourceChoice
         );
@@ -1869,8 +1330,8 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
 
     case "MODIFY_STAT": {
       const statEffect = cardEngine.resolve_stat_effect(card, player, {
-        get_element_presence: (source, element) => (
-          calculate_effective_element_presence(state, source, element)
+        count_alignment: (source, element) => (
+          count_effective_alignment(state, source, element)
         )
       });
       if (statEffect.choices.length > 0) {
@@ -1895,8 +1356,8 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
     }
 
     case "TERRAFORM_AND_ALIGN": {
-      const effect = cardEngine.resolve_terraform_and_align_effect(card, {
-        elements: GAME_ELEMENTS,
+      const effect = cardEngine.get_terraform_and_align_options(card, {
+        alignments: GAME_ALIGNMENTS,
         get_abode_targets: () => (state.centerAbodes || []).flatMap((abode, index) => (
           card.params?.excludeExposedGeomancy && abode.geomancyOnTop
             ? []
@@ -1907,15 +1368,15 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
         card,
         options,
         targets: effect.targets,
-        elements: effect.elements
+        alignments: effect.alignments
       });
       return true;
     }
 
     case "SHUFFLE_AND_SEARCH": {
-      const effect = cardEngine.resolve_shuffle_and_search_effect(card, {
-        get_shuffle_search_targets: targetElement => (
-          get_shuffle_search_targets(state, targetElement)
+      const effect = cardEngine.get_shuffle_and_search_targets(card, {
+        get_shuffle_search_targets: targetAlignment => (
+          get_shuffle_search_targets(state, targetAlignment)
         )
       });
       if (effect.targets.length > 0) {
@@ -1959,7 +1420,19 @@ const begin_card_resolution = (state, player, card) => {
     return true;
   }
 
-  const paidCosts = pay_card_cost(state, player, card);
+  const costs = get_card_costs(player, card);
+  const paymentOptions = get_cost_payment_options(player, costs);
+  if (paymentOptions.length > 1) {
+    set_pending_interaction(state, 'CARD_COST_RESOURCE_CHOICE', player.id, {
+      card,
+      choices: paymentOptions,
+      costs
+    });
+    return true;
+  }
+  const paidCosts = paymentOptions.length === 1
+    ? pay_card_cost_with_resource(state, player, card, paymentOptions[0])
+    : pay_card_cost(state, player, card);
   if (!paidCosts) {
     state.combatLog.push({ text: `${player.id} does not have enough resources to play ${card.name}.`, pId: player.id });
     return false;
@@ -2001,6 +1474,7 @@ const pass_reaction = (state, playerId) => {
   const interaction = state.pendingInteraction;
   if (!interaction || interaction.type !== 'REACTION' || interaction.playerId !== playerId) return false;
   state.pendingInteraction = null;
+  if (!interaction.card) return true;
   resolve_card_effect(state, state.players[interaction.sourcePlayerId], interaction.card, null, {
     costPaid: true,
     paidMana: interaction.paidMana,
@@ -2041,6 +1515,16 @@ const activate_counter = (state, playerId, counterIndex) => {
   player.reliquary.push(counter);
   const handlerName = counter.handlerName;
   switch (handlerName) {
+    case 'handle_adrenaline': {
+      queue_pending_interaction(state, 'ADRENALINE_CHOICE', player.id, {
+        card: counter,
+        damageTaken: interaction.damageTaken,
+        amount: interaction.damageTaken,
+        choices: ['mana', 'resolve', 'speed'],
+        counterActivated: true
+      });
+      break;
+    }
     case 'handle_pure_field': // Pure Field
       state.preventNextDamage = true;
       resolve_card_effect(state, source, interaction.card, null, {
@@ -2056,7 +1540,8 @@ const activate_counter = (state, playerId, counterIndex) => {
       state.reflectNextSpellDamage = false;
       break;
     case 'handle_bomb_trap': { // Bomb Trap
-      const result = roll_dice_for_player(player, GAME_RULES.DICE_ACCURACY_CHECK)[0] - get_stat(source, 'resolve');
+      const result = roll_dice_for_player(player, GAME_RULES.DICE_ACCURACY_CHECK)[0].value
+        - get_stat(source, 'resolve');
       const damage = Math.max(0, result);
       state.combatLog.push({ text: `${playerId}'s Bomb Trap rolled d20 - ${source.id}'s Resolve: ${result}.`, pId: playerId });
       deal_damage(state, source.id, damage, 'SPELL', { sourceId: playerId });
@@ -2088,9 +1573,9 @@ const activate_counter = (state, playerId, counterIndex) => {
       break;
     }
     case 'handle_counter_attack': { // Counter Attack
-      const attacks = player.monsterHeart.flatMap((candidate, index) => (
-        candidate.subType === 'ATTACK' ? [{ index, name: candidate.name }] : []
-      ));
+      const attacks = cardEngine.get_search_choices(player.monsterHeart, {
+        filter: candidate => candidate.subType === 'ATTACK'
+      });
       set_pending_interaction(state, 'COUNTER_ATTACK_SEARCH', playerId, {
         attacks,
         sourcePlayerId: interaction.sourcePlayerId,
@@ -2109,7 +1594,7 @@ const activate_counter = (state, playerId, counterIndex) => {
       break;
     }
     case 'handle_bait_trap': { // Bait Trap G
-      const damage = roll_dice_for_player(player, 8)[0];
+      const damage = roll_dice_for_player(player, 8, 1)[0].value;
       deal_damage(state, interaction.sourcePlayerId, damage, 'SPELL', { sourceId: playerId });
       state.combatLog.push({ text: `${counter.name} dealt ${damage} Spell Damage to ${interaction.sourcePlayerId}.`, pId: playerId });
       if (state.pendingInteraction) {
@@ -2153,6 +1638,52 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
   state.pendingInteraction = null;
 
   switch (interaction.type) {
+    case 'CARD_COST_RESOURCE_CHOICE': {
+      if (!interaction.choices.includes(payload.resource)) {
+        state.pendingInteraction = interaction;
+        return false;
+      }
+      const paidCosts = pay_card_cost_with_resource(state, player, interaction.card, payload.resource);
+      if (!paidCosts) {
+        state.pendingInteraction = interaction;
+        return false;
+      }
+      continue_card_resolution(state, player, interaction.card, {
+        costPaid: true,
+        paidMana: paidCosts.mana,
+        paidFaith: paidCosts.faith,
+        paidVitality: paidCosts.vitality
+      });
+      break;
+    }
+    case 'HYPER_SPEED_CHOICE': {
+      if (!['ROLL', 'PASS'].includes(payload.choice)) {
+        state.pendingInteraction = interaction;
+        return false;
+      }
+      if (payload.choice === 'ROLL') {
+        const [roll] = roll_dice_for_player(player, 20, 1);
+        if (roll.value === 20) {
+          state.combatLog.push({
+            text: `${playerId} rolled 20 with Hyper-Speed and negated the damage.`,
+            pId: playerId
+          });
+          break;
+        }
+        state.combatLog.push({
+          text: `${playerId} rolled ${roll.value} with Hyper-Speed; the damage resolves.`,
+          pId: playerId
+        });
+      }
+      resolve_damage(
+        state,
+        interaction.targetId,
+        interaction.amount,
+        interaction.damageType,
+        interaction.options
+      );
+      break;
+    }
     case 'STAT_CHOICE': {
       const change = interaction.choices.includes(payload.stat)
         ? { stat: payload.stat, amount: interaction.amount, duration: interaction.duration }
@@ -2174,36 +1705,36 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       const target = interaction.targets.find(candidate => (
         candidate.index === payload.targetIndex && candidate.kind === payload.kind
       ));
-      const abode = Number.isInteger(payload.targetIndex)
-        ? state.centerAbodes?.[payload.targetIndex]
-        : null;
-      let shuffled = false;
-      if (target?.kind === 'abode'
-          && abode
-          && !abode.geomancyOnTop
-          && abode.baseElement === target.element) {
-        state.abodeDeck = state.abodeDeck || [];
-        state.abodeDeck.push(abode.baseElement);
-        state.abodeDeck = shuffle_array(state.abodeDeck);
-        const replacement = state.abodeDeck.pop();
-        shuffled = replacement !== undefined
-          && set_abode_element(state, payload.targetIndex, replacement);
-      } else if (target?.kind === 'geomancy'
-          && abode?.geomancyOnTop
-          && get_active_element(abode) === target.element) {
-        shuffled = Boolean(remove_top_geomancy(state, payload.targetIndex));
-      }
-
-      if (!shuffled) {
+      const resolved = cardEngine.resolve_shuffle_and_search_effect(
+        state,
+        player,
+        interaction.card,
+        target,
+        {
+          is_valid_shuffle_target: (currentState, selected) => {
+            const abode = currentState.centerAbodes?.[selected.index];
+            return interaction.targets.includes(selected)
+              && get_active_alignment(abode) === selected.alignment
+              && (selected.kind === 'geomancy'
+                ? Boolean(abode?.geomancyOnTop)
+                : Boolean(abode && !abode.geomancyOnTop));
+          },
+          shuffle_abode: (currentState, abodeSlot) => shuffle_abode(currentState, abodeSlot),
+          shuffle_geomancy: (currentState, abodeSlot) => Boolean(remove_top_geomancy(currentState, abodeSlot)),
+          begin_search: (currentState, currentPlayer, sourceCard) => (
+            begin_heart_search(currentState, currentPlayer, sourceCard)
+          )
+        }
+      );
+      if (!resolved) {
         state.pendingInteraction = interaction;
         return false;
       }
-      begin_heart_search(state, player, interaction.card);
       break;
     }
     case 'HEART_SEARCH_CHOICE': {
       const selectedCard = interaction.cards.find(card => card.index === payload.cardIndex);
-      if (!selectedCard || !search_heart_for_card(player, payload.cardIndex)) {
+      if (!selectedCard || !search_heart_for_card(player, payload.cardIndex, interaction.cards)) {
         state.pendingInteraction = interaction;
         return false;
       }
@@ -2214,9 +1745,56 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       break;
     }
     case 'RESOURCE_CHOICE': {
-      if (!interaction.choices.includes(payload.resource)) {
+      const selectedResources = interaction.multiple ? payload.resources : [payload.resource];
+      if (!Array.isArray(selectedResources)
+          || selectedResources.length < 1
+          || new Set(selectedResources).size !== selectedResources.length
+          || selectedResources.some(resource => !interaction.choices.includes(resource))) {
         state.pendingInteraction = interaction;
         return false;
+      }
+      if (interaction.turnStartTreasure) {
+        const resource = selectedResources[0];
+        if (selectedResources.length !== 1
+            || !interaction.choices.includes(resource)
+            || !Number.isInteger(interaction.amount)
+            || interaction.amount < 0) {
+          state.pendingInteraction = interaction;
+          return false;
+        }
+        if (resource === 'mana') gain_mana(player, interaction.amount, state);
+        else if (resource === 'faith') gain_faith(player, interaction.amount, state);
+        state.combatLog.push({
+          text: `${playerId} gained ${interaction.amount} ${resource} from ${interaction.card.name}.`,
+          pId: playerId
+        });
+        const treasures = (player.fieldZones || []).filter(card => (
+          card && !card.isFaceDown && is_treasure(card)
+            && card.effectType === 'TURN_START_RESOURCE_CHOICE'
+        ));
+        continue_turn_start(state, player, treasures, interaction.turnStartTreasureIndex + 1);
+        break;
+      }
+      if (interaction.multiple) {
+        if (selectedResources.some(resource => (
+          resource === 'mana' ? player.stats.mana < 1
+            : resource === 'faith' ? player.stats.faith < 1
+              : player.stats.vitality <= 1
+        ))) {
+          state.pendingInteraction = interaction;
+          return false;
+        }
+        selectedResources.forEach(resource => {
+          if (resource === 'mana') spend_mana(player, 1, state);
+          else if (resource === 'faith') spend_faith(player, 1, state);
+          else lose_vitality(player, 1, state);
+        });
+        draw_cards(state, player, selectedResources.length);
+        state.combatLog.push({
+          text: `${playerId} paid ${selectedResources.join(', ')} to ${interaction.card.name} and drew ${selectedResources.length} card(s).`,
+          pId: playerId
+        });
+        break;
       }
       resolve_card_effect(state, player, interaction.card, null, {
         ...interaction.options,
@@ -2272,8 +1850,16 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         return false;
       }
       targets.forEach(target => {
-        if (target.kind === 'geomancy') shuffle_top_geomancy_into_heart(state, target.index);
-        else shuffle_abode(state, target.index);
+        cardEngine.shuffle_target(state, target, {
+          is_valid_shuffle_target: (currentState, selected) => {
+            const abode = currentState.centerAbodes?.[selected.index];
+            return Boolean(abode)
+              && selected.kind === (abode.geomancyOnTop ? 'geomancy' : 'abode')
+              && (selected.kind === 'geomancy' || Boolean(abode.baseElement));
+          },
+          shuffle_abode: (currentState, abodeSlot) => shuffle_abode(currentState, abodeSlot),
+          shuffle_geomancy: (currentState, abodeSlot) => shuffle_top_geomancy_into_heart(currentState, abodeSlot)
+        });
       });
       const discardTargets = get_field_discard_targets(state);
       if (discardTargets.length > 0) {
@@ -2301,7 +1887,13 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
-      const discarded = attempt_effect_discard(state, target, null);
+      const discarded = cardEngine.resolve_discard_choice(
+        state,
+        target,
+        currentTargets,
+        null,
+        { attempt_discard: (...args) => attempt_effect_discard(...args) }
+      );
       if (discarded === null) return true;
       if (!discarded) {
         state.pendingInteraction = interaction;
@@ -2350,46 +1942,67 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       );
       break;
     }
-    case 'OFFERINGS_CHOICE': {
-      const resources = payload.resources;
-      if (!Array.isArray(resources)
-          || resources.length < 1
-          || new Set(resources).size !== resources.length
-          || resources.some(resource => !interaction.resources.includes(resource)
-            || !['mana', 'faith', 'vitality'].includes(resource))
-          || resources.some(resource => (
-            resource === 'mana' ? player.stats.mana < 1
-              : resource === 'faith' ? player.stats.faith < 1
-                : player.stats.vitality <= 1
-          ))) {
-        state.pendingInteraction = interaction;
-        return false;
-      }
-      resources.forEach(resource => {
-        if (resource === 'mana') spend_mana(player, 1, state);
-        else if (resource === 'faith') spend_faith(player, 1, state);
-        else lose_vitality(player, 1, state);
-      });
-      draw_cards(state, player, resources.length);
-      state.combatLog.push({
-        text: `${playerId} paid ${resources.join(', ')} to Offerings and drew ${resources.length} card(s).`,
-        pId: playerId
-      });
-      break;
-    }
     case 'TERRAFORM_AND_ALIGN_CHOICE': {
       const target = interaction.targets.find(candidate => candidate.index === payload.abodeSlot);
-      if (!Number.isInteger(payload.abodeSlot)
-          || !target
-          || (interaction.card.params?.excludeExposedGeomancy
-            && state.centerAbodes[payload.abodeSlot]?.geomancyOnTop)
-          || !player.monster
-          || !interaction.elements.includes(payload.element)
-          || !set_abode_element(state, payload.abodeSlot, payload.element)
-          || !change_monster_alignment(player, payload.element, state)) {
+      const alignment = payload.alignment || payload.element;
+      const resolved = target && (interaction.alignments || interaction.elements).includes(alignment)
+        && cardEngine.resolve_terraform_and_align_effect(
+          state,
+          player,
+          payload.abodeSlot,
+          alignment,
+          {
+            can_terraform_abode: (currentState, abodeSlot) => (
+              Number.isInteger(abodeSlot)
+              && interaction.targets.some(candidate => candidate.index === abodeSlot)
+              && !(interaction.card.params?.excludeExposedGeomancy
+                && currentState.centerAbodes[abodeSlot]?.geomancyOnTop)
+            ),
+            is_alignment: selectedAlignment => GAME_ALIGNMENTS.includes(selectedAlignment),
+            can_align_monster: targetPlayer => Boolean(targetPlayer?.monster),
+            set_abode_alignment: (currentState, abodeSlot, selectedAlignment) => (
+              set_abode_alignment(currentState, abodeSlot, selectedAlignment)
+            ),
+            change_monster_alignment: (targetPlayer, selectedAlignment, currentState) => (
+              change_monster_alignment(targetPlayer, selectedAlignment, currentState)
+            )
+          }
+        );
+      if (!resolved) {
         state.pendingInteraction = interaction;
         return false;
       }
+      break;
+    }
+    case 'TREASURE_ALIGNMENT_CHOICE': {
+      if (!GAME_ALIGNMENTS.includes(payload.alignment)
+          || !player.fieldZones.includes(interaction.card)
+          || interaction.card.isFaceDown) {
+        state.pendingInteraction = interaction;
+        return false;
+      }
+      interaction.card.chosenAlignment = payload.alignment;
+      delete interaction.card.chosenElement;
+      state.combatLog.push({
+        text: `${playerId} chose ${payload.alignment} for ${interaction.card.name}.`,
+        pId: playerId
+      });
+      update_dynamic_monster_stats(state);
+      break;
+    }
+    case 'GEOGlyph_DISCARD_CHOICE': {
+      if (!interaction.choices.includes(payload.choice)) {
+        state.pendingInteraction = interaction;
+        return false;
+      }
+      state.nextSpellDamageModifier = {
+        amount: payload.choice === 'increase' ? interaction.amount : -interaction.amount,
+        sourceCard: interaction.card.name
+      };
+      state.combatLog.push({
+        text: `${playerId} chose for ${interaction.card.name} to ${payload.choice} the next Spell damage by ${interaction.amount}.`,
+        pId: playerId
+      });
       break;
     }
     case 'MIMIC_BATTLE_START': {
@@ -2398,7 +2011,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       if (payload.skip === true) {
         state.combatLog.push({ text: `${playerId} declined Mimic’s Battle-start search.`, pId: playerId });
       } else {
-        const card = player.monsterHeart[cardIndex];
+        const card = interaction.cards.find(candidate => candidate.index === cardIndex)?.card;
         if (!Number.isInteger(cardIndex)
             || !interaction.cards.some(candidate => candidate.index === cardIndex)
             || !Number.isInteger(fieldSlot)
@@ -2407,11 +2020,15 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           state.pendingInteraction = interaction;
           return false;
         }
-        player.monsterHeart.splice(cardIndex, 1);
-        card.isFaceDown = true;
-        card.setByPlayerId = playerId;
-        card.setOnTurnNumber = state.turnNumber;
-        player.fieldZones[fieldSlot] = card;
+        const searchedCard = cardEngine.take_search_choice(player.monsterHeart, cardIndex, interaction.cards);
+        if (!searchedCard) {
+          state.pendingInteraction = interaction;
+          return false;
+        }
+        searchedCard.isFaceDown = true;
+        searchedCard.setByPlayerId = playerId;
+        searchedCard.setOnTurnNumber = state.turnNumber;
+        player.fieldZones[fieldSlot] = searchedCard;
         state.combatLog.push({ text: `${playerId} searched Mimic’s Heart and set a card face down.`, pId: playerId });
       }
       break;
@@ -2453,7 +2070,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       } else {
         player.abilityCounters.djinnWishesUsed += 1;
         set_pending_interaction(state, 'DJINN_WISH_CHOICE', playerId, {
-          cards: player.monsterHeart.map((card, index) => ({ index, name: card.name })),
+          cards: cardEngine.get_search_choices(player.monsterHeart),
           canSearch: player.monsterHeart.length >= 2
         });
       }
@@ -2461,17 +2078,24 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
     }
     case 'DJINN_WISH_CHOICE': {
       if (payload.choice === 'SEARCH') {
-        if (!Array.isArray(payload.indices)
+        if (!interaction.canSearch
+            || !Array.isArray(payload.indices)
             || payload.indices.length !== 2
             || new Set(payload.indices).size !== 2
-            || payload.indices.some(index => !Number.isInteger(index)
-              || !interaction.cards.some(card => card.index === index))) {
+            || payload.indices.some(index => !Number.isInteger(index))) {
           state.pendingInteraction = interaction;
           return false;
         }
-        payload.indices.sort((a, b) => b - a).forEach(index => {
-          player.hand.push(player.monsterHeart.splice(index, 1)[0]);
-        });
+        const searchedCards = cardEngine.take_search_choices(
+          player.monsterHeart,
+          payload.indices,
+          interaction.cards
+        );
+        if (!searchedCards) {
+          state.pendingInteraction = interaction;
+          return false;
+        }
+        player.hand.push(...searchedCards);
         state.combatLog.push({ text: `${playerId} searched Djinn’s Heart for two cards instead of drawing.`, pId: playerId });
       } else if (payload.choice === 'STATS') {
         set_pending_interaction(state, 'DJINN_STAT_CHOICE', playerId, {
@@ -2538,12 +2162,12 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       if (player.stats.faith < 2
           || !Number.isInteger(abodeSlot)
           || !interaction.targets.some(target => target.index === abodeSlot)
-          || !GAME_ELEMENTS.includes(element)) {
+          || !GAME_ALIGNMENTS.includes(element)) {
         state.pendingInteraction = interaction;
         return false;
       }
       spend_faith(player, 2, state);
-      set_abode_element(state, abodeSlot, element);
+      set_abode_alignment(state, abodeSlot, element);
       state.combatLog.push({ text: `${playerId} paid 2 Faith to Terraform an Abode to ${element}.`, pId: playerId });
       break;
     }
@@ -2570,7 +2194,13 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           state.pendingInteraction = interaction;
           return false;
         }
-        const result = attempt_effect_discard(state, target, continuation);
+        const result = cardEngine.resolve_discard_choice(
+          state,
+          target,
+          get_field_discard_targets(state),
+          continuation,
+          { attempt_discard: (...args) => attempt_effect_discard(...args) }
+        );
         if (result === null) return true;
         if (!result) {
           state.pendingInteraction = interaction;
@@ -2587,7 +2217,13 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
-      const discarded = attempt_effect_discard(state, target, interaction.continuation || null);
+      const discarded = cardEngine.resolve_discard_choice(
+        state,
+        target,
+        get_field_discard_targets(state),
+        interaction.continuation || null,
+        { attempt_discard: (...args) => attempt_effect_discard(...args) }
+      );
       if (discarded === null) return true;
       if (!discarded) {
         state.pendingInteraction = interaction;
@@ -2613,10 +2249,12 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         continue_after_discard(state, interaction.continuation, false);
       } else {
         const declinedPlayers = [...(interaction.declinedPlayers || []), playerId];
-        discarded = attempt_effect_discard(
+        discarded = cardEngine.resolve_discard_choice(
           state,
           interaction.target,
+          get_field_discard_targets(state),
           interaction.continuation,
+          { attempt_discard: (...args) => attempt_effect_discard(...args) },
           declinedPlayers
         );
         if (discarded === null) return true;
@@ -2632,7 +2270,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
     case 'MOAI_SET_CHOICE': {
       const cardIndex = payload.cardIndex;
       const fieldSlot = payload.fieldSlot;
-      const card = player.reliquary[cardIndex];
+      const card = interaction.cards.find(candidate => candidate.index === cardIndex)?.card;
       if (!Number.isInteger(cardIndex)
           || !interaction.cards.some(candidate => candidate.index === cardIndex)
           || !Number.isInteger(fieldSlot)
@@ -2641,12 +2279,16 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
-      player.reliquary.splice(cardIndex, 1);
-      card.isFaceDown = true;
-      card.setByPlayerId = playerId;
-      card.setOnTurnNumber = state.turnNumber;
-      player.fieldZones[fieldSlot] = card;
-      state.combatLog.push({ text: `${playerId} set ${card.name} face down from Mo’ai’s Reliquary.`, pId: playerId });
+      const searchedCard = cardEngine.take_search_choice(player.reliquary, cardIndex, interaction.cards);
+      if (!searchedCard) {
+        state.pendingInteraction = interaction;
+        return false;
+      }
+      searchedCard.isFaceDown = true;
+      searchedCard.setByPlayerId = playerId;
+      searchedCard.setOnTurnNumber = state.turnNumber;
+      player.fieldZones[fieldSlot] = searchedCard;
+      state.combatLog.push({ text: `${playerId} set ${searchedCard.name} face down from Mo’ai’s Reliquary.`, pId: playerId });
       break;
     }
     case 'SEA_CREATURE_TERRAFORM': {
@@ -2656,7 +2298,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
-      set_abode_element(state, abodeSlot, 'WATER', true);
+      set_abode_alignment(state, abodeSlot, 'WATER', true);
       if (count_present_abodes(state) < 2) {
         deal_damage(state, playerId, 3, 'ABILITY', { sourceId: playerId });
       }
@@ -2682,7 +2324,13 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           state.pendingInteraction = interaction;
           return false;
         }
-        const discarded = attempt_effect_discard(state, target, resumeAttack);
+        const discarded = cardEngine.resolve_discard_choice(
+          state,
+          target,
+          interaction.targets,
+          resumeAttack,
+          { attempt_discard: (...args) => attempt_effect_discard(...args) }
+        );
         if (discarded === null) return true;
         if (!discarded) {
           state.pendingInteraction = interaction;
@@ -2692,7 +2340,9 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         const attacker = state.players[interaction.attackerId];
         attacker.flags.drawPenaltyNextTurn = (attacker.flags.drawPenaltyNextTurn || 0) + 1;
       } else if (payload.choice === 'DAMAGE') {
-        const damage = parse_and_roll_dice('1d4', player);
+        const parsedDice = parse_dice_expression('1d4');
+        const damage = roll_dice_for_player(player, parsedDice.sides, parsedDice.count)
+          .reduce((total, roll) => total + roll.value, 0);
         deal_damage(state, interaction.attackerId, damage, 'ABILITY', { sourceId: playerId });
       } else {
         state.pendingInteraction = interaction;
@@ -2735,11 +2385,13 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
-      const indices = [...new Set(payload.indices)].sort((a, b) => b - a);
-      indices.forEach(index => {
-        const card = state.river.splice(index, 1)[0];
-        if (card) state.riverDiscard.push(card);
-      });
+      const indices = [...new Set(payload.indices)];
+      const discardedCards = cardEngine.take_card_choices(state.river, indices, interaction.targets);
+      if (!discardedCards) {
+        state.pendingInteraction = interaction;
+        return false;
+      }
+      state.riverDiscard.push(...discardedCards);
       fill_river(state);
       state.combatLog.push({ text: `${playerId} discarded ${indices.length} card(s) from the River with Monster Fan.`, pId: playerId });
       break;
@@ -2752,7 +2404,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         return false;
       }
       const source = interaction.type === 'ITEM_OFFERING_FRUIT' ? state.riverDiscard : state.riverDeck;
-      const card = source.splice(index, 1)[0];
+      const card = cardEngine.take_search_choice(source, index, interaction.targets);
       if (!card) {
         state.pendingInteraction = interaction;
         return false;
@@ -2794,6 +2446,10 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
+      if (!interaction.counterActivated || interaction.card?.handlerName !== 'handle_adrenaline') {
+        state.pendingInteraction = interaction;
+        return false;
+      }
       if (payload.stat === 'mana') gain_mana(player, interaction.damageTaken, state);
       else modifyStat(player, payload.stat, interaction.damageTaken);
       state.combatLog.push({ text: `${playerId}'s Adrenaline granted +${interaction.damageTaken} ${payload.stat}.`, pId: playerId });
@@ -2814,12 +2470,19 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       const indices = [...payload.indices];
       let destroyed = 0;
       indices.forEach(index => {
-        const abode = state.centerAbodes[index];
         const activeTarget = get_space_shooter_targets(state).find(target => target.index === index);
         if (!activeTarget) return;
-        const shuffled = activeTarget.kind === 'geomancy'
-          ? shuffle_top_geomancy_into_heart(state, index)
-          : shuffle_abode(state, index);
+        const shuffled = cardEngine.shuffle_target(state, activeTarget, {
+          is_valid_shuffle_target: (currentState, selected) => (
+            get_space_shooter_targets(currentState).some(current => (
+              current.index === selected.index && current.kind === selected.kind
+            ))
+          ),
+          shuffle_abode: (currentState, abodeSlot) => shuffle_abode(currentState, abodeSlot),
+          shuffle_geomancy: (currentState, abodeSlot) => (
+            shuffle_top_geomancy_into_heart(currentState, abodeSlot)
+          )
+        });
         if (shuffled) destroyed++;
       });
       const damage = interaction.preventDamage ? 0 : destroyed;
@@ -2862,12 +2525,11 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
     }
     case 'COUNTER_ATTACK_SEARCH': {
       const index = payload.index;
-      const attack = player.monsterHeart[index];
-      if (!interaction.attacks.some(candidate => candidate.index === index) || attack?.subType !== 'ATTACK') {
+      const attack = cardEngine.take_search_choice(player.monsterHeart, index, interaction.attacks);
+      if (attack?.subType !== 'ATTACK') {
         state.pendingInteraction = interaction;
         return false;
       }
-      player.monsterHeart.splice(index, 1);
       player.reliquary.push(attack);
       state.combatLog.push({ text: `${playerId} performed ${attack.name} off-turn with Counter Attack.`, pId: playerId });
       resolve_card_effect(state, player, attack);
@@ -2905,7 +2567,8 @@ const respond_to_reaction = (state, playerId, payload = {}) => (
 );
 
 module.exports = {
-  roll_dice, roll_dice_for_player, begin_roll_capture, finish_roll_capture, shuffle_array, create_card_deck,
+  roll_dice, roll_dice_for_player, roll_work_dice,
+  parse_dice_expression, begin_roll_capture, finish_roll_capture, shuffle_array, create_card_deck,
   increase_power, decrease_power, increase_resolve, decrease_resolve, increase_speed, decrease_speed,
   lose_vitality, heal_vitality, increase_max_vitality, resolve_damage, deal_damage,
   gain_mana, spend_mana, gain_faith, spend_faith, gain_gold, spend_gold, gain_xp, spend_xp,
@@ -2914,12 +2577,14 @@ module.exports = {
   resolve_turn_end_effects,
   reshuffle_deck, force_player_damage_at_turn_start,
   fill_river,
-  trigger_reaction_window, generic_destroy_to_reliquary, calculate_effective_element_presence,
-  get_stat_gap, get_absolute_stat_gap, get_cross_stat_gap, get_effective_stats,
+  trigger_reaction_window, generic_destroy_to_reliquary, count_effective_alignment,
+  get_monster_alignment_count, count_exposed_abode_alignments,
+  count_abode_field_alignments, count_total_field_alignments,
+  get_absolute_stat_gap, get_cross_stat_gap, get_treasure_stat_bonus, get_effective_stats,
   update_dynamic_monster_stats,
   mill_cards, discard_from_hand, set_card_face_down,
   discard_from_field, get_battle_card_options, place_card_on_field, can_activate_field_card, activate_field_card,
-  play_geomancy, discard_geomancy, change_monster_alignment, set_abode_element, apply_temp_stat, clear_temp_stats,
+  play_geomancy, discard_geomancy, change_monster_alignment, set_abode_alignment, apply_temp_stat, clear_temp_stats,
   get_stat, perform_accuracy_check, resolve_card_effect, begin_card_resolution, can_pay_card_cost,
   activate_monster_ability, activate_moai_from_reaction,
   play_interrupt_card, resolve_pending_interaction, resolve_reaction

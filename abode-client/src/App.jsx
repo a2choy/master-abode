@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+// Main client application: connects to the game server and renders the game interface.
+import React, { useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
-import { createPortal } from 'react-dom';
 import GAME_UI_COLORS from '../../shared/ui-colors.json';
+import { CardTileGrid, GameCard } from './CardTiles.jsx';
+import PendingInteractionOverlay, { FieldCardActionPrompt } from './PendingInteractionOverlay.jsx';
 
 //const SOCKET_SERVER_URL = 'https://master-abode.onrender.com/'; //online
 const SOCKET_SERVER_URL = 'http://localhost:3001'; //local testing
@@ -48,146 +50,6 @@ const AlignmentText = ({ type }) => {
   return <span style={{ color: color, fontWeight: 'bold' }}>{type}</span>;
 };
 
-const formatCardCost = (cost) => {
-  if (typeof cost === 'string' || typeof cost === 'number') return cost;
-  if (!cost || typeof cost !== 'object') return null;
-
-  const resources = ['mana', 'faith', 'vitality'];
-  const parts = resources.flatMap(resource => {
-    const amount = cost[resource];
-    if (amount === undefined) return [];
-    return [`${typeof amount === 'number' ? `${amount} ` : ''}${resource[0].toUpperCase()}${resource.slice(1)}`];
-  });
-  if (Array.isArray(cost.multi)) parts.push(cost.multi.map(resource => (
-    `${resource[0].toUpperCase()}${resource.slice(1)}`
-  )).join(' + '));
-  return parts.length ? parts.join(', ') : 'Special cost';
-};
-
-const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightColor, gmMode, testMode, costColor }) => {
-  const [preview, setPreview] = useState(null);
-  const hoverTimer = useRef(null);
-  const cardIsFaceDown = Boolean(isFaceDown || card?.isFaceDown);
-  const displayedCost = formatCardCost(card?.cost);
-  const displayedType = card?.type || card?.subType;
-  const displayedEffect = card?.description || card?.effectText || card?.logTemplate;
-  const baseStyle = {
-    width: '90px', height: '130px', 
-    border: isSelected ? '3px solid black' : isTarget ? '2px dashed black' : (gmMode ? '1px solid red' : '1px solid black'),
-    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', 
-    textAlign: 'center', padding: '5px', boxSizing: 'border-box', cursor: onClick ? 'pointer' : 'default', 
-    backgroundColor: isSelected ? BATTLE_HIGHLIGHTS.SELECTED_CARD : highlightColor || (isTarget ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : 'white'),
-    flexShrink: 0, overflow: 'hidden', position: 'relative'
-  };
-
-  const clearHoverTimer = () => {
-    if (hoverTimer.current) {
-      clearTimeout(hoverTimer.current);
-      hoverTimer.current = null;
-    }
-  };
-  const handleMouseEnter = event => {
-    if (cardIsFaceDown || !card) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    clearHoverTimer();
-    hoverTimer.current = setTimeout(() => {
-      const width = 280;
-      const height = 420;
-      setPreview({
-        left: Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8)),
-        top: Math.max(8, Math.min(rect.top + rect.height / 2 - height / 2, window.innerHeight - height - 8))
-      });
-    }, 350);
-  };
-  const handleMouseLeave = () => {
-    clearHoverTimer();
-    setPreview(null);
-  };
-  useEffect(() => () => {
-    if (hoverTimer.current) clearTimeout(hoverTimer.current);
-  }, []);
-
-  if (cardIsFaceDown && !gmMode && !testMode) {
-    return <div onClick={onClick} style={{...baseStyle, backgroundColor: '#222', color: 'white'}}>FACE DOWN</div>;
-  }
-
-  return (
-    <>
-      <div
-        onClick={onClick}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
-        onFocus={handleMouseEnter}
-        onBlur={handleMouseLeave}
-        tabIndex={card && !cardIsFaceDown ? 0 : undefined}
-        style={{
-          ...baseStyle,
-          ...(cardIsFaceDown && testMode ? { backgroundColor: '#e5e7eb', border: '2px solid #9ca3af', color: '#4b5563' } : {})
-        }}
-      >
-      {cardIsFaceDown && testMode && <div style={{position:'absolute', top:0, fontSize:'8px', color:'#6b7280'}}>FACE DOWN</div>}
-      {cardIsFaceDown && gmMode && !testMode && <div style={{position:'absolute', top:0, fontSize:'8px', color:'red'}}>*HIDDEN*</div>}
-      {card?.image ? (
-        <>
-          <img
-            src={card.image}
-            alt={card.name || 'Card'}
-            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-          />
-          {costColor && displayedCost !== null && (
-            <strong style={{ position: 'absolute', bottom: '2px', padding: '2px 4px', background: 'white', color: costColor }}>
-              {displayedCost}
-            </strong>
-          )}
-        </>
-      ) : (
-        <>
-          <strong style={{ zIndex: 1 }}>{card ? card.name : 'Empty'}</strong>
-          {displayedType && <div style={{ fontSize: '10px', marginTop: '5px' }}>{displayedType}</div>}
-          {displayedCost !== null && <div style={{ fontSize: '12px', fontWeight: 'bold', marginTop: '5px', color: costColor || UI_COLORS.TEXT_DEFAULT }}>{displayedCost}</div>}
-        </>
-      )}
-      </div>
-      {preview && createPortal(
-        <div
-          aria-hidden="true"
-          style={{
-            position: 'fixed',
-            left: preview.left,
-            top: preview.top,
-            width: '280px',
-            minHeight: '360px',
-            maxHeight: '80vh',
-            overflowY: 'auto',
-            boxSizing: 'border-box',
-            zIndex: 10000,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center',
-            gap: '10px',
-            padding: '14px',
-            border: '2px solid black',
-            background: 'white',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
-            pointerEvents: 'none'
-          }}
-        >
-          <div style={{ width: '100%', height: '150px', flexShrink: 0, border: '1px dashed #999', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', color: '#777', fontSize: '12px' }}>
-            {card.image
-              ? <img src={card.image} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-              : 'CARD ART'}
-          </div>
-          <strong style={{ fontSize: '22px', lineHeight: 1.15 }}>{card.name}</strong>
-          {displayedType && <div style={{ fontSize: '16px' }}>{displayedType}</div>}
-          {displayedCost !== null && <div style={{ fontSize: '18px', fontWeight: 'bold' }}>{displayedCost}</div>}
-          {displayedEffect && <div style={{ fontSize: '16px', lineHeight: 1.4 }}>{displayedEffect}</div>}
-        </div>,
-        document.body
-      )}
-    </>
-  );
-};
 
 const MonsterCard = ({ monster, onSelect }) => (
   <div onClick={onSelect} style={{ border: '2px solid black', padding: '15px', cursor: 'pointer', backgroundColor: 'white', width: '160px', textAlign: 'center' }}>
@@ -357,12 +219,13 @@ const MonsterSelectionOverlay = ({ options, onSelect, isReady, title = "SELECT Y
 const DiscardDraftOverlay = ({ discardPile, onSelect, onClose }) => (
   <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(255,255,255,0.95)', zIndex: 2000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
     <h2 style={{ marginBottom: '20px' }}>DRAFT FROM DISCARD (20 XP)</h2>
-    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center', overflowY: 'auto', maxHeight: '60vh', width: '80%' }}>
-      {discardPile.map((card, idx) => (
-        <GameCard key={idx} card={card} onClick={() => onSelect(idx)} />
-      ))}
-      {discardPile.length === 0 && <div>Discard pile is empty!</div>}
-    </div>
+    <CardTileGrid
+      cards={discardPile.map((card, index) => ({ key: index, card, value: index }))}
+      minSelectable={1}
+      maxSelectable={1}
+      onConfirm={selected => onSelect(selected[0].value)}
+      confirmLabel="Draft selected card"
+    />
     <button onClick={onClose} style={{ marginTop: '20px', padding: '10px 20px', cursor: 'pointer' }}>Cancel</button>
   </div>
 );
@@ -443,18 +306,18 @@ const DeckBuildingOverlay = ({
     </div>
   );
 
-  const toggleCard = (instanceId) => {
-    if (instanceId === mandatoryHeartCardId) return;
-    setSelectedCardIds(previous => {
-      const next = new Set(previous);
-      if (next.has(instanceId)) next.delete(instanceId);
-      else next.add(instanceId);
-      return next;
-    });
-  };
-
+  const draftCards = draftPool.map((card, index) => ({
+    key: card.instanceId || `draft-${index}`,
+    card,
+    isTarget: card.instanceId === mandatoryHeartCardId,
+    disabled: card.instanceId === mandatoryHeartCardId
+  }));
+  const selectedKeys = [...new Set([
+    ...selectedCardIds,
+    ...(mandatoryHeartCardId ? [mandatoryHeartCardId] : [])
+  ])];
   const submit = () => {
-    const isInHeart = card => selectedCardIds.has(card.instanceId)
+    const isInHeart = (card, index) => selectedCardIds.has(card.instanceId || `draft-${index}`)
       || card.instanceId === mandatoryHeartCardId;
     const selectedCards = draftPool.filter(isInHeart);
     if (selectedCards.length < minimumSize) return alert(`You must select at least ${minimumSize} cards for your Monster Heart.`);
@@ -468,8 +331,8 @@ const DeckBuildingOverlay = ({
     && (!canDraftBonus && !canChooseBattleOrder)
     && (!deckBuildingMode || deckBuildingMode !== 'INTER_BATTLE'
       || (bonusDraftComplete && battleOrderChoiceComplete));
-  const selectedCount = draftPool.filter(card => selectedCardIds.has(card.instanceId)
-    || card.instanceId === mandatoryHeartCardId).length;
+  const selectedCount = draftCards.filter(entry => selectedCardIds.has(entry.key)
+    || entry.isTarget).length;
 
   return (
     <div style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(255,255,255,0.97)', zIndex: 2000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', overflowY: 'auto', padding: '10px', boxSizing: 'border-box' }}>
@@ -480,17 +343,15 @@ const DeckBuildingOverlay = ({
           {Object.entries(availableDraftCards || {}).map(([source, cards]) => (
             <section key={source}>
               <strong>{sourceLabels[source]} ({cards.length})</strong>
-              <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', padding: '5px 0' }}>
-                {cards.map((card, index) => (
-                  <GameCard
-                    key={card.instanceId || `${source}-${index}`}
-                    card={card}
-                    testMode={testMode}
-                    onClick={() => canDraftFreeplayCard && onDraftFreeplayCard(source, index)}
-                  />
-                ))}
-                {cards.length === 0 && <span>Empty</span>}
-              </div>
+              <CardTileGrid
+                cards={cards.map((card, index) => ({
+                  key: card.instanceId || `${source}-${index}`,
+                  card,
+                  value: index
+                }))}
+                onCardClick={entry => canDraftFreeplayCard && onDraftFreeplayCard(source, entry.value)}
+                testMode={testMode}
+              />
             </section>
           ))}
           <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '6px' }}>
@@ -507,16 +368,15 @@ const DeckBuildingOverlay = ({
           {canDraftBonus && Object.entries(availableDraftCards || {}).map(([source, cards]) => (
             <section key={source}>
               <strong>{sourceLabels[source]}</strong>
-              <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', padding: '5px 0' }}>
-                {cards.map((card, index) => (
-                  <GameCard
-                    key={card.instanceId || `${source}-${index}`}
-                    card={card}
-                    testMode={testMode}
-                    onClick={() => onDraftBonus(source, index)}
-                  />
-                ))}
-              </div>
+              <CardTileGrid
+                cards={cards.map((card, index) => ({
+                  key: card.instanceId || `${source}-${index}`,
+                  card,
+                  value: index
+                }))}
+                onCardClick={entry => onDraftBonus(source, entry.value)}
+                testMode={testMode}
+              />
             </section>
           ))}
           {canChooseBattleOrder && (
@@ -530,660 +390,24 @@ const DeckBuildingOverlay = ({
         </div>
       )}
       <div style={{ margin: '8px' }}>Select at least {minimumSize} cards. Selected: <strong>{selectedCount}</strong></div>
-      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center', overflowY: 'auto', maxHeight: freeplayDraftMode ? '40vh' : '60vh', width: '90%' }}>
-        {draftPool.map((card, idx) => (
-          <GameCard
-            key={card.instanceId || idx}
-            card={card}
-            testMode={testMode}
-            isSelected={selectedCardIds.has(card.instanceId) || card.instanceId === mandatoryHeartCardId}
-            isTarget={card.instanceId === mandatoryHeartCardId}
-            onClick={() => toggleCard(card.instanceId)}
-          />
-        ))}
-      </div>
-      {!freeplayDraftMode && (
-        <button disabled={!canSubmit || selectedCount < minimumSize} onClick={submit} style={{ marginTop: '10px', padding: '10px 30px', border: '2px solid black', backgroundColor: canSubmit ? 'black' : '#777', color: 'white', fontWeight: 'bold', cursor: canSubmit ? 'pointer' : 'not-allowed', fontSize: '16px' }}>
-          LOCK IN HEART
-        </button>
-      )}
+      <CardTileGrid
+        cards={draftCards}
+        minSelectable={minimumSize}
+        maxSelectable="all"
+        selectedKeys={selectedKeys}
+        onSelectionChange={keys => setSelectedCardIds(new Set(keys))}
+        onConfirm={submit}
+        testMode={testMode}
+        renderFooter={({ canConfirm }) => !freeplayDraftMode && (
+          <button disabled={!canSubmit || !canConfirm} onClick={submit} style={{ marginTop: '10px', padding: '10px 30px', border: '2px solid black', backgroundColor: canSubmit && canConfirm ? 'black' : '#777', color: 'white', fontWeight: 'bold', cursor: canSubmit && canConfirm ? 'pointer' : 'not-allowed', fontSize: '16px' }}>
+            LOCK IN HEART
+          </button>
+        )}
+      />
     </div>
   );
 };
 
-const PendingInteractionOverlay = ({ interaction, role, hand, onReaction, onResolve, onInterrupt, onMulligan, onAbilityAction }) => {
-  if (!interaction) return null;
-
-  const isTargetPlayer = interaction.playerId === role;
-  const containerStyle = {
-    position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.75)', zIndex: 4000,
-    display: 'flex', justifyContent: 'center', alignItems: 'center'
-  };
-  const panelStyle = {
-    backgroundColor: 'white', border: '3px solid black', padding: '24px', maxWidth: '80vw',
-    maxHeight: '80vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px'
-  };
-
-  return (
-    <div style={containerStyle}>
-      <div style={panelStyle}>
-        {!isTargetPlayer ? (
-          <strong>Waiting for the opponent to respond...</strong>
-        ) : interaction.type === 'REACTION' ? (
-          <ReactionPrompt
-            interaction={interaction}
-            hand={hand}
-            onReaction={onReaction}
-            onInterrupt={onInterrupt}
-            onAbilityAction={onAbilityAction}
-          />
-        ) : interaction.type === 'VARIABLE_MANA_COST' ? (
-          <VariableManaCostPrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'MANA_BURN_STAT_CHOICE' ? (
-          <ManaBurnStatPrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'EXTINGUISH_VITALITY_CHOICE' ? (
-          <ExtinguishVitalityPrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'OFFERINGS_CHOICE' ? (
-          <OfferingsPrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'CHOICE_EFFECT' ? (
-          <ChoiceEffectPrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'TYPHOON_ABODE_CHOICE' ? (
-          <TyphoonAbodePrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'TYPHOON_DISCARD_CHOICE' ? (
-          <TyphoonDiscardPrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'RESOURCE_CHOICE' ? (
-          <ResourceChoicePrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'STAT_CHOICE' ? (
-          <StatChoicePrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'TERRAFORM_AND_ALIGN_CHOICE' ? (
-          <TerraformAndAlignPrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'SHUFFLE_AND_SEARCH_TARGET' ? (
-          <ShuffleAndSearchTargetPrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'HEART_SEARCH_CHOICE' ? (
-          <HeartSearchPrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'ADRENALINE_CHOICE' ? (
-          <AdrenalineChoicePrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'COUNTER_ATTACK_SEARCH' ? (
-          <CounterAttackSearchPrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'MULLIGAN_ROLL' ? (
-          <MulliganRollPrompt interaction={interaction} onMulligan={onMulligan} />
-        ) : interaction.type === 'ITEM_LEVEL_UP' || interaction.type === 'ITEM_LEVEL_DOWN' ? (
-          <ItemStatChoicePrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'ITEM_MONSTER_FAN' ? (
-          <MonsterFanPrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'ITEM_OFFERING_FRUIT' || interaction.type === 'ITEM_LOOKING_GLASS' ? (
-          <ItemCardChoicePrompt interaction={interaction} onResolve={onResolve} />
-        ) : interaction.type === 'MIMIC_BATTLE_START'
-          || interaction.type === 'ICHOR_CHOICE'
-          || interaction.type.startsWith('DJINN_')
-          || interaction.type === 'WATER_STAT_CHOICE'
-          || interaction.type === 'MONSTER_STAT_CHOICE'
-          || interaction.type === 'DEVA_TERRAFORM'
-          || interaction.type === 'HORANGI_DISCARD_CHOICE'
-          || interaction.type === 'MOAI_DISCARD_CHOICE'
-          || interaction.type === 'CARD_FIELD_DISCARD_CHOICE'
-          || interaction.type === 'LADDY_DISCARD_CHOICE'
-          || interaction.type === 'MOAI_SET_CHOICE'
-          || interaction.type === 'SEA_CREATURE_TERRAFORM'
-          || interaction.type === 'MUSHROOMIN_TOXIC_SPORES' ? (
-          <MonsterAbilityPrompt interaction={interaction} onResolve={onResolve} />
-        ) : (
-          <TargetSelectionPrompt interaction={interaction} onResolve={onResolve} />
-        )}
-      </div>
-    </div>
-  );
-};
-
-const ReactionPrompt = ({ interaction, hand, onReaction, onInterrupt }) => (
-  <>
-    <h2 style={{ margin: 0 }}>INTERRUPT: {interaction.event}</h2>
-    <div>{interaction.passOnly
-      ? interaction.moaiAvailable
-        ? 'No card can interrupt this play. Mo’ai may activate, or pass.'
-        : 'No card can interrupt this play. Pass to let the player continue.'
-      : 'Choose an eligible card to activate, or pass.'}</div>
-    {interaction.counters.map(counter => (
-      <button key={counter.index} onClick={() => onReaction(counter.index)}>
-        Activate {counter.name}
-      </button>
-    ))}
-    {(interaction.fieldInterrupts || []).map(card => (
-      <button key={`field-interrupt-${card.index}`} onClick={() => onReaction(card.index)}>
-        Interrupt with {card.name}
-      </button>
-    ))}
-    {interaction.allowInterruptPlays && hand
-      .map((card, index) => card.canInterrupt ? (
-        <button key={`interrupt-${card.instanceId || card.id || index}`} onClick={() => onInterrupt(index)}>
-          Interrupt with {card.name}
-        </button>
-      ) : null)}
-    {interaction.moaiAvailable && (
-      <button onClick={() => onAbilityAction()}>Activate Mo’ai</button>
-    )}
-    <button onClick={() => onReaction(null)}>Pass</button>
-  </>
-);
-
-const ResourceChoicePrompt = ({ interaction, onResolve }) => (
-  <>
-    <h2 style={{ margin: 0 }}>CHOOSE A RESOURCE</h2>
-    <div>Choose the resource to gain from {interaction.card.name}.</div>
-    {interaction.choices.map(resource => (
-      <button key={resource} onClick={() => onResolve({ resource })}>
-        Gain {interaction.card.params.amount ?? 1} {resource === 'faith' ? 'Faith' : 'Mana'}
-      </button>
-    ))}
-  </>
-);
-
-const StatChoicePrompt = ({ interaction, onResolve }) => (
-  <>
-    <h2 style={{ margin: 0 }}>CHOOSE A STAT</h2>
-    <div>Choose a stat to increase by {interaction.amount} with {interaction.card.name}.</div>
-    {interaction.choices.map(stat => (
-      <button key={stat} onClick={() => onResolve({ stat })}>
-        +{interaction.amount} {stat}
-      </button>
-    ))}
-  </>
-);
-
-const TerraformAndAlignPrompt = ({ interaction, onResolve }) => {
-  const [element, setElement] = useState(interaction.elements[0] || '');
-
-  return (
-    <>
-      <h2 style={{ margin: 0 }}>ALCHEMICAL TRANSMUTATION</h2>
-      <div>Choose an Abode and an Element. Your Monster will align with that Element.</div>
-      <select value={element} onChange={event => setElement(event.target.value)}>
-        {interaction.elements.map(option => <option key={option} value={option}>{option}</option>)}
-      </select>
-      {interaction.targets.map(target => (
-        <button key={target.index} onClick={() => onResolve({ abodeSlot: target.index, element })}>
-          Change Abode {target.index + 1} ({target.name}) to {element}
-        </button>
-      ))}
-    </>
-  );
-};
-
-const ShuffleAndSearchTargetPrompt = ({ interaction, onResolve }) => (
-  <>
-    <h2 style={{ margin: 0 }}>WISH ON STAR</h2>
-    <div>Choose a Star Abode or Star Geomancy to shuffle away.</div>
-    {interaction.targets.map(target => (
-      <button
-        key={`${target.kind}:${target.index}`}
-        onClick={() => onResolve({ kind: target.kind, targetIndex: target.index })}
-      >
-        {target.kind === 'geomancy' ? 'Return' : 'Shuffle'} {target.name} at Abode {target.index + 1}
-      </button>
-    ))}
-  </>
-);
-
-const HeartSearchPrompt = ({ interaction, onResolve }) => (
-  <>
-    <h2 style={{ margin: 0 }}>SEARCH YOUR HEART</h2>
-    <div>Choose any card to add to your hand with {interaction.sourceCard.name}.</div>
-    {interaction.cards.map(card => (
-      <button key={card.index} onClick={() => onResolve({ cardIndex: card.index })}>
-        {card.name}
-      </button>
-    ))}
-  </>
-);
-
-const MonsterAbilityPrompt = ({ interaction, onResolve }) => {
-  const [firstCardIndex, setFirstCardIndex] = useState('');
-  const [secondCardIndex, setSecondCardIndex] = useState('');
-  const [terraformElement, setTerraformElement] = useState('WATER');
-  const stats = interaction.stats || [];
-
-  if (interaction.type === 'ICHOR_CHOICE') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>ICHOR REVIVAL</h2>
-        <div>You have reached 0 Vitality. Use Ichor to revive at {interaction.reviveVitality} Vitality?</div>
-        <button onClick={() => onResolve({ useIchor: true })}>Use Ichor</button>
-        <button onClick={() => onResolve({ useIchor: false })}>Do not use Ichor</button>
-      </>
-    );
-  }
-
-  if (interaction.type === 'MIMIC_BATTLE_START') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>MIMIC TREASURE</h2>
-        <div>Optionally search your Heart for one card and set it face down.</div>
-        {interaction.cards.map(card => interaction.fieldSlots.map(fieldSlot => (
-          <button key={`${card.index}:${fieldSlot}`} onClick={() => onResolve({ cardIndex: card.index, fieldSlot })}>
-            Set {card.name} in field zone {fieldSlot + 1}
-          </button>
-        )))}
-        <button onClick={() => onResolve({ skip: true })}>Decline</button>
-      </>
-    );
-  }
-
-  if (interaction.type === 'DJINN_DRAW_CHOICE') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>DJINN’S WISH</h2>
-        <div>Choose Wish instead of your normal start-of-turn draw, or draw normally.</div>
-        <button onClick={() => onResolve({ choice: 'WISH' })}>Use Wish</button>
-        <button onClick={() => onResolve({ choice: 'DRAW' })}>Draw normally</button>
-      </>
-    );
-  }
-
-  if (interaction.type === 'DJINN_WISH_CHOICE') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>CHOOSE YOUR WISH</h2>
-        <button disabled={!interaction.canSearch} onClick={() => {
-          const firstIndex = Number.parseInt(firstCardIndex, 10);
-          const secondIndex = Number.parseInt(secondCardIndex, 10);
-          if (Number.isInteger(firstIndex) && Number.isInteger(secondIndex) && firstIndex !== secondIndex) {
-            onResolve({ choice: 'SEARCH', indices: [firstIndex, secondIndex] });
-          }
-        }}>Search your Heart for 2 cards</button>
-        <select value={firstCardIndex} onChange={event => setFirstCardIndex(event.target.value)}>
-          <option value="">First card</option>
-          {interaction.cards.map(card => <option key={card.index} value={card.index}>{card.name}</option>)}
-        </select>
-        <select value={secondCardIndex} onChange={event => setSecondCardIndex(event.target.value)}>
-          <option value="">Second card</option>
-          {interaction.cards.map(card => <option key={card.index} value={card.index}>{card.name}</option>)}
-        </select>
-        <button onClick={() => onResolve({ choice: 'STATS' })}>Gain two +1 stat increases</button>
-      </>
-    );
-  }
-
-  if (interaction.type === 'DJINN_STAT_CHOICE'
-      || interaction.type === 'MONSTER_STAT_CHOICE'
-      || interaction.type === 'WATER_STAT_CHOICE') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>CHOOSE A STAT</h2>
-        <div>{interaction.type === 'DJINN_STAT_CHOICE'
-          ? `Choose a stat for this +1 (${interaction.remaining} choice(s) remaining).`
-          : interaction.type === 'WATER_STAT_CHOICE'
-            ? interaction.message
-          : interaction.message}</div>
-        {stats.map(stat => <button key={stat} onClick={() => onResolve({ stat })}>+1 {stat}</button>)}
-      </>
-    );
-  }
-
-  if (interaction.type === 'DEVA_TERRAFORM') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>WORLD SHAPER</h2>
-        <div>Pay 2 Faith and choose an Abode and its new Element.</div>
-        <select value={terraformElement} onChange={event => setTerraformElement(event.target.value)}>
-          {interaction.elements.map(element => <option key={element} value={element}>{element}</option>)}
-        </select>
-        {interaction.targets.map(target => (
-          <button key={target.index} onClick={() => onResolve({ abodeSlot: target.index, element: terraformElement })}>
-            Terraform Abode {target.index + 1} ({target.name}) to {terraformElement}
-          </button>
-        ))}
-        <button onClick={() => onResolve({ cancel: true })}>Cancel</button>
-      </>
-    );
-  }
-
-  if (interaction.type === 'HORANGI_DISCARD_CHOICE'
-      || interaction.type === 'MOAI_DISCARD_CHOICE'
-      || interaction.type === 'CARD_FIELD_DISCARD_CHOICE') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>
-          {interaction.type === 'HORANGI_DISCARD_CHOICE'
-            ? 'HUNTING EYES'
-            : interaction.type === 'MOAI_DISCARD_CHOICE'
-              ? 'SECRETS OF MO’AI'
-              : interaction.card?.name || 'DISCARD FROM FIELD'}
-        </h2>
-        <div>
-          {interaction.continuation?.type === 'MANA_BOLT_DAMAGE'
-            ? 'Discard one card from either Field or an exposed Geomancy, then deal 1d6 Spell damage to the opponent.'
-            : 'Choose one card from either Field or an exposed Geomancy to discard.'}
-        </div>
-        {interaction.targets.map((target, targetIndex) => (
-          <button key={`${target.kind}:${target.playerId}:${target.index}`} onClick={() => onResolve({ targetIndex })}>
-            Discard {target.name} ({target.kind === 'geomancy' ? 'Exposed Geomancy' : `Player ${target.playerId.slice(1)}`})
-          </button>
-        ))}
-        {interaction.type !== 'CARD_FIELD_DISCARD_CHOICE' && (
-          <button onClick={() => onResolve({ skip: true })}>Cancel</button>
-        )}
-      </>
-    );
-  }
-
-  if (interaction.type === 'LADDY_DISCARD_CHOICE') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>MONOLITH GUARD</h2>
-        <div>Pay 2 Vitality to prevent discarding {interaction.target.name}?</div>
-        <button onClick={() => onResolve({ prevent: true })}>Pay 2 Vitality and prevent it</button>
-        <button onClick={() => onResolve({ prevent: false })}>Decline</button>
-      </>
-    );
-  }
-
-  if (interaction.type === 'MOAI_SET_CHOICE') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>{interaction.type === 'MOAI_SET_CHOICE' ? 'SET FROM RELIQUARY' : 'MIMIC TREASURE'}</h2>
-        {interaction.cards.map(card => interaction.fieldSlots.map(fieldSlot => (
-          <button key={`${card.index}:${fieldSlot}`} onClick={() => onResolve({ cardIndex: card.index, fieldSlot })}>
-            Set {card.name} face down in field zone {fieldSlot + 1}
-          </button>
-        )))}
-      </>
-    );
-  }
-
-  if (interaction.type === 'SEA_CREATURE_TERRAFORM') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>TIDAL RAVE</h2>
-        <div>Change an exposed central Abode or Geomancy to Water before the Attack resolves.</div>
-        {interaction.targets.map(target => (
-          <button key={target.index} onClick={() => onResolve({ abodeSlot: target.index })}>
-            Make Abode {target.index + 1} ({target.name}) Water
-          </button>
-        ))}
-      </>
-    );
-  }
-
-  if (interaction.type === 'MUSHROOMIN_TOXIC_SPORES') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>TOXIC SPORES</h2>
-        <div>Choose one effect because an Attack targeted Mushroomin.</div>
-        {interaction.targets.map((target, targetIndex) => (
-          <button key={`${target.kind}:${target.playerId}:${target.index}`} onClick={() => onResolve({ choice: 'DISCARD', targetIndex })}>
-            Discard {target.name}
-          </button>
-        ))}
-        <button onClick={() => onResolve({ choice: 'DRAW_PENALTY' })}>Opponent draws 1 fewer card next turn</button>
-        <button onClick={() => onResolve({ choice: 'DAMAGE' })}>Deal 1d4 damage to the opponent</button>
-      </>
-    );
-  }
-
-  return null;
-};
-
-const FieldCardActionPrompt = ({ card, canActivate, canAct, onActivate, onDiscard, onClose }) => (
-  <>
-    <h2 style={{ margin: 0 }}>{card?.isFaceDown ? 'FACE-DOWN CARD' : card?.name}</h2>
-    {canActivate && <button disabled={!canAct} onClick={onActivate}>Activate this Tech</button>}
-    <button disabled={!canAct} onClick={onDiscard}>Discard to Reliquary</button>
-    <button onClick={onClose}>Cancel</button>
-  </>
-);
-
-const MulliganRollPrompt = ({ interaction, onMulligan }) => (
-  <>
-    <h2 style={{ margin: 0 }}>MULLIGAN CUBE</h2>
-    <div>Reroll one die from your roll/check, or keep the results.</div>
-    {interaction.rolls.map((roll, index) => (
-      <button key={roll.index} onClick={() => onMulligan(roll.index)}>
-        Reroll die {index + 1} (d{roll.sides}): {roll.value}
-      </button>
-    ))}
-    <button onClick={() => onMulligan(null)}>Keep all dice</button>
-  </>
-);
-
-const ItemStatChoicePrompt = ({ interaction, onResolve }) => (
-  <>
-    <h2 style={{ margin: 0 }}>{interaction.item.name}</h2>
-    <div>Choose a stat to {interaction.type === 'ITEM_LEVEL_UP' ? 'increase' : 'decrease'}.</div>
-    {['power', 'resolve', 'speed', 'mana', 'faith', 'maxVitality', 'vitality'].map(stat => (
-      <button key={stat} onClick={() => onResolve({ stat })}>
-        {interaction.type === 'ITEM_LEVEL_UP' ? '+' : '-'}1 {stat.toUpperCase()}
-      </button>
-    ))}
-  </>
-);
-
-const MonsterFanPrompt = ({ interaction, onResolve }) => {
-  const [selectedIndices, setSelectedIndices] = useState([]);
-  const toggleIndex = index => setSelectedIndices(previous => (
-    previous.includes(index) ? previous.filter(item => item !== index) : [...previous, index]
-  ));
-
-  return (
-    <>
-      <h2 style={{ margin: 0 }}>MONSTER FAN</h2>
-      <div>Select any number of River cards to discard.</div>
-      {interaction.targets.map(target => (
-        <label key={target.index}>
-          <input type="checkbox" checked={selectedIndices.includes(target.index)} onChange={() => toggleIndex(target.index)} />
-          {target.name}
-        </label>
-      ))}
-      <button onClick={() => onResolve({ indices: selectedIndices })}>Confirm</button>
-    </>
-  );
-};
-
-const ItemCardChoicePrompt = ({ interaction, onResolve }) => (
-  <>
-    <h2 style={{ margin: 0 }}>{interaction.item.name}</h2>
-    <div>Choose a Tech card to draft.</div>
-    {interaction.targets.map(target => (
-      <button key={target.index} onClick={() => onResolve({ index: target.index })}>
-        {target.name}
-      </button>
-    ))}
-  </>
-);
-
-const VariableManaCostPrompt = ({ interaction, onResolve }) => {
-  const [amount, setAmount] = useState(0);
-  return (
-    <>
-      <h2 style={{ margin: 0 }}>{interaction.card.name}</h2>
-      <label>
-        Mana to spend: {amount}
-        <input type="range" min="0" max={interaction.maxMana} value={amount} onChange={event => setAmount(Number(event.target.value))} />
-      </label>
-      <button onClick={() => onResolve({ amount })}>Cast</button>
-    </>
-  );
-};
-
-const ManaBurnStatPrompt = ({ interaction, onResolve }) => (
-  <>
-    <h2 style={{ margin: 0 }}>MANA BURN</h2>
-    <div>Drain up to {interaction.amount} from one opponent stat.</div>
-    {interaction.stats.map(stat => (
-      <button key={stat} onClick={() => onResolve({ stat })}>
-        Drain {stat.toUpperCase()}
-      </button>
-    ))}
-  </>
-);
-
-const ExtinguishVitalityPrompt = ({ interaction, onResolve }) => {
-  const [amount, setAmount] = useState(1);
-  return (
-    <>
-      <h2 style={{ margin: 0 }}>EXTINGUISH LIFE</h2>
-      <div>Sacrifice Vitality to deal half that amount as Spell damage.</div>
-      <label>
-        Vitality to sacrifice: {amount}
-        <input
-          type="range"
-          min="1"
-          max={interaction.maxVitality}
-          value={amount}
-          onChange={event => setAmount(Number(event.target.value))}
-        />
-      </label>
-      <button onClick={() => onResolve({ amount })}>Cast</button>
-    </>
-  );
-};
-
-const OfferingsPrompt = ({ interaction, onResolve }) => {
-  const [resources, setResources] = useState([]);
-  const toggle = resource => setResources(previous => (
-    previous.includes(resource)
-      ? previous.filter(item => item !== resource)
-      : [...previous, resource]
-  ));
-  return (
-    <>
-      <h2 style={{ margin: 0 }}>OFFERINGS</h2>
-      <div>Choose one or more resources to pay 1 each and draw that many cards.</div>
-      {interaction.resources.map(resource => (
-        <label key={resource}>
-          <input
-            type="checkbox"
-            checked={resources.includes(resource)}
-            onChange={() => toggle(resource)}
-          />
-          {resource.toUpperCase()}
-        </label>
-      ))}
-      <button disabled={resources.length === 0} onClick={() => onResolve({ resources })}>
-        Pay and draw {resources.length}
-      </button>
-    </>
-  );
-};
-
-const ChoiceEffectPrompt = ({ interaction, onResolve }) => {
-  const [choices, setChoices] = useState([]);
-  const toggle = choice => setChoices(previous => (
-    previous.includes(choice)
-      ? previous.filter(item => item !== choice)
-      : previous.length < interaction.count ? [...previous, choice] : previous
-  ));
-  return (
-    <>
-      <h2 style={{ margin: 0 }}>{interaction.card.name}</h2>
-      <div>Choose {interaction.count} different effects.</div>
-      {interaction.choices.map(choice => (
-        <label key={choice}>
-          <input
-            type="checkbox"
-            checked={choices.includes(choice)}
-            onChange={() => toggle(choice)}
-          />
-          {choice === 'damage' ? 'Deal 2 Spell damage' : choice.toUpperCase()}
-        </label>
-      ))}
-      <button
-        disabled={choices.length !== interaction.count}
-        onClick={() => onResolve({ choices })}
-      >
-        Resolve effects
-      </button>
-    </>
-  );
-};
-
-const TyphoonAbodePrompt = ({ interaction, onResolve }) => {
-  const [slots, setSlots] = useState([]);
-  const toggle = index => setSlots(previous => (
-    previous.includes(index)
-      ? previous.filter(item => item !== index)
-      : previous.length < 2 ? [...previous, index] : previous
-  ));
-  return (
-    <>
-      <h2 style={{ margin: 0 }}>TYPHOON</h2>
-      <div>Choose one or two Abode slots to shuffle.</div>
-      {interaction.targets.map(target => (
-        <label key={target.index}>
-          <input
-            type="checkbox"
-            checked={slots.includes(target.index)}
-            onChange={() => toggle(target.index)}
-          />
-          Abode {target.index + 1}: {target.name}
-        </label>
-      ))}
-      <button disabled={slots.length < 1} onClick={() => onResolve({ shuffleSlots: slots })}>
-        Shuffle selected Abodes
-      </button>
-    </>
-  );
-};
-
-const TyphoonDiscardPrompt = ({ interaction, onResolve }) => (
-  <>
-    <h2 style={{ margin: 0 }}>TYPHOON DISCARD</h2>
-    <div>You may discard one card from the Field or an exposed Geomancy.</div>
-    {interaction.targets.map((target, targetIndex) => (
-      <button key={`${target.kind}:${target.playerId}:${target.index}`} onClick={() => onResolve({ targetIndex })}>
-        Discard {target.name}
-      </button>
-    ))}
-    <button onClick={() => onResolve({ skip: true })}>Skip discard</button>
-  </>
-);
-
-const AdrenalineChoicePrompt = ({ interaction, onResolve }) => (
-  <>
-    <h2 style={{ margin: 0 }}>ADRENALINE</h2>
-    <div>Choose one stat to increase by {interaction.damageTaken}.</div>
-    {['mana', 'resolve', 'speed'].map(stat => (
-      <button key={stat} onClick={() => onResolve({ stat })}>+{interaction.damageTaken} {stat.toUpperCase()}</button>
-    ))}
-  </>
-);
-
-const CounterAttackSearchPrompt = ({ interaction, onResolve }) => (
-  <>
-    <h2 style={{ margin: 0 }}>COUNTER ATTACK</h2>
-    <div>Choose an Attack from your Monster Heart to perform off-turn.</div>
-    {interaction.attacks.map(attack => (
-      <button key={attack.index} onClick={() => onResolve({ index: attack.index })}>{attack.name}</button>
-    ))}
-  </>
-);
-
-const TargetSelectionPrompt = ({ interaction, onResolve }) => {
-  const [selectedTargets, setSelectedTargets] = useState([]);
-  const toggleTarget = (target) => {
-    setSelectedTargets(previous => previous.some(item => JSON.stringify(item) === JSON.stringify(target))
-      ? previous.filter(item => JSON.stringify(item) !== JSON.stringify(target))
-      : [...previous, target]);
-  };
-  const isSpaceShooter = interaction.type === 'SPACE_SHOOTER_TARGETS';
-
-  return (
-    <>
-      <h2 style={{ margin: 0 }}>{isSpaceShooter ? 'SPACE SHOOTER' : 'WIND STORM'}</h2>
-      <div>{isSpaceShooter
-        ? 'Select any number of exposed Star, Moon, or Sun Abodes/Geomancies. Deal 1 Spell damage for each selected slot.'
-        : 'Select Field cards and exposed Geomancies to destroy.'}</div>
-      {interaction.targets.map(target => (
-        <label key={`${target.playerId || 'center'}:${target.index}`}>
-          <input type="checkbox" checked={selectedTargets.some(item => JSON.stringify(item) === JSON.stringify(target))} onChange={() => toggleTarget(target)} />
-          {target.name}{target.playerId ? ` (${target.playerId})` : ''}
-        </label>
-      ))}
-      <button onClick={() => onResolve(isSpaceShooter
-        ? { indices: selectedTargets.map(target => target.index) }
-        : { targets: selectedTargets })}>Confirm</button>
-    </>
-  );
-};
 
 const CombatLog = ({ combatLog, phase, isMyTurn, sendAction }) => {
   return (
@@ -1438,20 +662,17 @@ export default function App() {
               onChange={event => setTestLibrarySearch(event.target.value)}
               style={{ margin: '12px 0', padding: '8px', width: 'min(400px, 90%)' }}
             />
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center' }}>
-              {testCards.map(card => (
-                <GameCard
-                  key={card.id}
-                  card={card}
-                  testMode
-                  onClick={() => {
-                    sendAction('TEST_ADD_CARD', { cardId: card.id });
-                    setTestLibraryOpen(false);
-                  }}
-                />
-              ))}
-              {testCards.length === 0 && <span>No cards match that search.</span>}
-            </div>
+            <CardTileGrid
+              cards={testCards.map(card => ({ key: card.id, card, value: card.id }))}
+              testMode
+              minSelectable={0}
+              maxSelectable={0}
+              onCardClick={entry => {
+                sendAction('TEST_ADD_CARD', { cardId: entry.value });
+                setTestLibraryOpen(false);
+              }}
+            />
+            {testCards.length === 0 && <div>No cards match that search.</div>}
           </section>
         </div>
       )}

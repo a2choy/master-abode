@@ -1,127 +1,11 @@
-const helpers = require('./helper');
-
-const ATTACK_LOG_TEMPLATES = {
-  attack: 'Player {playerId} used {attackName}: {accuracy}{damageRoll}. Player {targetId} took {damage} attack damage; Vitality {before} → {after}{outcome}.{selfDamage}',
-  accuracy: 'd20 rolled {roll}{rollBonus}{speedFormula} − Speed {defenderSpeed} = {result} ({outcome})',
-  damageRoll: '; {roll}',
-  selfDamage: ' Player {playerId} also took {damage} self damage; Vitality {before} → {after}.'
-};
-
-const format_dice_roll = ({ expression, rolls, total }) => {
-  if (!expression || rolls.length === 0) return null;
-  const formattedRolls = rolls.map(({ raw, bonus, value }) => (
-    bonus
-      ? `${raw} ${bonus > 0 ? '+' : '-'} ${Math.abs(bonus)} bonus = ${value}`
-      : String(raw)
-  ));
-  const result = rolls.length === 1
-    ? formattedRolls[0]
-    : `[${formattedRolls.join(', ')}] = ${total}`;
-  return `${expression} rolled ${result}`;
-};
-
-const get_attack_config = card => {
-  const config = card.params?.attack;
-  if (config) return config;
-  return {
-    accuracy: {
-      hitThreshold: card.hitThreshold,
-      critThreshold: card.critThreshold,
-      attackerSpeedMultiplier: 1
-    },
-    defenseStat: 'resolve'
-  };
-};
-
-const get_attack_accuracy_details = (attacker, defender, card, services) => {
-  const config = get_attack_config(card);
-  const accuracy = config.accuracy || {};
-  const multiplier = accuracy.attackerSpeedMultiplier || 1;
-  const [roll] = services.roll_dice_for_player_with_details(
-    attacker,
-    services.accuracyDieSides
-  );
-  const attackerSpeed = services.get_stat(attacker, 'speed');
-  const defenderSpeed = services.get_stat(defender, 'speed');
-  const result = roll.value + (attackerSpeed * multiplier) - defenderSpeed;
-  const outcome = result >= accuracy.critThreshold
-    ? 'CRIT'
-    : result >= accuracy.hitThreshold
-      ? 'HIT'
-      : 'MISS';
-  const rollBonus = roll.bonus
-    ? ` ${roll.bonus > 0 ? '+' : '-'} ${Math.abs(roll.bonus)} bonus = ${roll.value}`
-    : '';
-  const speedFormula = multiplier === 1
-    ? ` + Speed ${attackerSpeed}`
-    : ` + (Speed ${attackerSpeed} × ${multiplier})`;
-
-  return {
-    outcome,
-    result,
-    rollText: ATTACK_LOG_TEMPLATES.accuracy
-      .replace('{roll}', roll.raw)
-      .replace('{rollBonus}', rollBonus)
-      .replace('{speedFormula}', speedFormula)
-      .replace('{defenderSpeed}', defenderSpeed)
-      .replace('{result}', result)
-      .replace('{outcome}', outcome)
-  };
-};
-
-const format_attack_log = ({
-  playerId,
-  attackName,
-  accuracy,
-  damageRoll = null,
-  targetId,
-  damage,
-  before,
-  after,
-  selfDamageResult = null
-}) => {
-  const selfDamage = selfDamageResult?.damageTaken
-    ? ATTACK_LOG_TEMPLATES.selfDamage
-      .replace('{playerId}', playerId)
-      .replace('{damage}', selfDamageResult.damageTaken)
-      .replace('{before}', selfDamageResult.vitalityBefore)
-      .replace('{after}', selfDamageResult.vitalityAfter)
-    : '';
-  return ATTACK_LOG_TEMPLATES.attack
-    .replace('{playerId}', playerId)
-    .replace('{attackName}', attackName)
-    .replace('{accuracy}', accuracy)
-    .replace('{damageRoll}', damageRoll ? ATTACK_LOG_TEMPLATES.damageRoll.replace('{roll}', damageRoll) : '')
-    .replace('{targetId}', targetId)
-    .replace('{damage}', damage)
-    .replace('{before}', before)
-    .replace('{after}', after)
-    .replace('{outcome}', damage > 0 && after === 0 ? ' (knocked out)' : '')
-    .replace('{selfDamage}', selfDamage);
-};
-
-const get_power_modifier = (modifier, attacker, services) => {
-  if (!modifier) return { amount: 0, rolls: [] };
-  let amount = modifier.flat || 0;
-  const rolls = [];
-  if (modifier.dice) {
-    const diceResult = services.roll_dice_expression(modifier.dice, attacker);
-    amount += diceResult.total;
-    const rollText = format_dice_roll(diceResult);
-    if (rollText) rolls.push(rollText);
-  }
-  if (modifier.addStat) amount += services.get_stat(attacker, modifier.addStat);
-  if (modifier.perPresence) {
-    amount += services.get_element_presence(attacker, modifier.perPresence.element)
-      * modifier.perPresence.amount;
-  }
-  return { amount, rolls };
-};
+// Generic non-attack card-effect resolution helpers.
+const attacks = require('./attacks');
 
 const resolve_resource_effect = (card, player, services, selectedResource = null) => {
   const params = card.params || {};
-  const hasCondition = params.conditionElement;
-  if (hasCondition && services.get_element_presence(player, hasCondition) <= 0) {
+  const conditionAlignment = params.conditionAlignment || params.conditionElement;
+  const hasCondition = conditionAlignment;
+  if (hasCondition && services.count_alignment(player, conditionAlignment) <= 0) {
     return null;
   }
 
@@ -132,9 +16,16 @@ const resolve_resource_effect = (card, player, services, selectedResource = null
 
   const resource = selectedResource || params.type || params.resource || 'mana';
   let amount = params.amount ?? 1;
-  if (params.dice) amount = services.roll_dice_expression(params.dice, player).total;
-  else if (params.scalingElement) {
-    amount = services.get_element_presence(player, params.scalingElement)
+  if (params.dice) {
+    const parsedDice = services.parse_dice_expression(params.dice);
+    amount = parsedDice.fixedValue ?? services.roll_dice_for_player(
+      player,
+      parsedDice.sides,
+      parsedDice.count
+    ).reduce((total, roll) => total + roll.value, 0);
+  }
+  else if (params.scalingAlignment || params.scalingElement) {
+    amount = services.count_alignment(player, params.scalingAlignment || params.scalingElement)
       * (params.amountPer ?? 1);
   }
 
@@ -144,8 +35,9 @@ const resolve_resource_effect = (card, player, services, selectedResource = null
 const resolve_stat_effect = (card, player, services) => {
   const params = card.params || {};
   const stats = params.stats || [params.stat || 'power'];
-  const amount = params.scalingElement
-    ? services.get_element_presence(player, params.scalingElement) * (params.amountPer ?? 1)
+  const scalingAlignment = params.scalingAlignment || params.scalingElement;
+  const amount = scalingAlignment
+    ? services.count_alignment(player, scalingAlignment) * (params.amountPer ?? 1)
     : params.amount ?? 0;
   const duration = params.duration || 'turn_calculation';
 
@@ -160,135 +52,154 @@ const resolve_stat_effect = (card, player, services) => {
   };
 };
 
-const resolve_terraform_and_align_effect = (card, services) => ({
-  elements: card.params?.elements || services.elements,
+const get_terraform_and_align_options = (card, services) => ({
+  alignments: card.params?.alignments || card.params?.elements || services.alignments,
   targets: services.get_abode_targets()
 });
 
-const resolve_shuffle_and_search_effect = (card, services) => ({
-  targets: services.get_shuffle_search_targets(card.params?.targetElement)
+const get_shuffle_and_search_targets = (card, services) => ({
+  targets: services.get_shuffle_search_targets(card.params?.targetAlignment)
 });
+
+const get_card_choices = (cards, { filter = () => true, limit = Infinity } = {}) => (
+  cards.flatMap((card, index) => (
+    index < limit && filter(card, index)
+      ? [{ index, name: card.name, card }]
+      : []
+  ))
+);
+
+const get_search_choices = (cards, options) => get_card_choices(cards, options);
+
+const take_card_choice = (cards, index, choices) => {
+  const choice = choices.find(candidate => candidate.index === index);
+  if (!Number.isInteger(index) || !choice || cards[index] !== choice.card) return null;
+  return cards.splice(index, 1)[0];
+};
+
+const take_search_choice = (cards, index, choices) => take_card_choice(cards, index, choices);
+
+const take_card_choices = (cards, indices, choices) => {
+  if (!Array.isArray(indices)
+      || new Set(indices).size !== indices.length
+      || indices.some(index => !Number.isInteger(index)
+        || !choices.some(choice => choice.index === index)
+        || cards[index] !== choices.find(choice => choice.index === index)?.card)) {
+    return null;
+  }
+  return [...indices]
+    .sort((left, right) => right - left)
+    .map(index => cards.splice(index, 1)[0]);
+};
+
+const take_search_choices = (cards, indices, choices) => take_card_choices(cards, indices, choices);
+
+const shuffle_target = (state, target, services) => {
+  if (!target
+      || !Number.isInteger(target.index)
+      || !services.is_valid_shuffle_target(state, target)) return false;
+  if (target.kind === 'abode') return services.shuffle_abode(state, target.index, target);
+  if (target.kind === 'geomancy') return services.shuffle_geomancy(state, target.index, target);
+  return false;
+};
+
+const resolve_shuffle_and_search_effect = (state, player, card, target, services) => {
+  if (!shuffle_target(state, target, services)) return false;
+  services.begin_search(state, player, card);
+  return true;
+};
+
+const change_abode_alignment = (state, abodeSlot, alignment, services) => (
+  services.can_terraform_abode(state, abodeSlot)
+  && services.is_alignment(alignment)
+  && services.set_abode_alignment(state, abodeSlot, alignment)
+);
+
+const change_monster_alignment = (player, alignment, state, services) => (
+  Boolean(player?.monster)
+  && services.is_alignment(alignment)
+  && services.change_monster_alignment(player, alignment, state)
+);
+
+const resolve_terraform_and_align_effect = (state, player, abodeSlot, alignment, services) => {
+  if (!services.can_terraform_abode(state, abodeSlot)
+      || !player?.monster
+      || !services.is_alignment(alignment)
+      || !services.can_align_monster(player, alignment, state)) return false;
+  return change_abode_alignment(state, abodeSlot, alignment, services)
+    && change_monster_alignment(player, alignment, state, services);
+};
+
+const resolve_discard_choice = (
+  state, target, currentTargets, continuation, services, declinedPlayers = []
+) => {
+  if (!target
+      || !currentTargets.some(current => (
+        current.kind === target.kind
+        && current.playerId === target.playerId
+        && current.index === target.index
+      ))) return false;
+  return services.attempt_discard(state, target, continuation, declinedPlayers);
+};
+
+const resolve_discard_and_damage_effect = (
+  state, player, card, opponentId, services, discardAlreadyResolved = false
+) => {
+  if (discardAlreadyResolved) return services.resolve_damage(state, player, card, opponentId);
+  const targets = services.get_discard_targets(state);
+  if (targets.length === 0) {
+    return services.resolve_damage(state, player, card, opponentId);
+  }
+  services.queue_discard_choice(state, player, card, targets, {
+    type: 'MANA_BOLT_DAMAGE',
+    playerId: player.id,
+    opponentId,
+    card
+  });
+  return null;
+};
 
 const resolve_healing_effect = (card, player, services) => {
   const params = card.params || {};
-  if (params.conditionElement
-      && services.get_element_presence(player, params.conditionElement) <= 0) {
+  const conditionAlignment = params.conditionAlignment || params.conditionElement;
+  if (conditionAlignment
+      && services.count_alignment(player, conditionAlignment) <= 0) {
     return null;
   }
-  if (params.dice) return services.roll_dice_expression(params.dice, player).total;
+  if (params.dice) {
+    const parsedDice = services.parse_dice_expression(params.dice);
+    return parsedDice.fixedValue ?? services.roll_dice_for_player(
+      player,
+      parsedDice.sides,
+      parsedDice.count
+    ).reduce((total, roll) => total + roll.value, 0);
+  }
   return params.flat || 0;
 };
 
-const count_unique_elements = (elements, get_element_presence) => (
-  [...new Set(elements)].filter(element => get_element_presence(element) > 0).length
+const count_unique_alignments = (alignments, count_alignment) => (
+  [...new Set(alignments)].filter(alignment => count_alignment(alignment) > 0).length
 );
 
-const apply_permanent_stat_changes = (changes, attacker, defender, state, services, timing) => {
-  (changes || [])
-    .filter(change => change.timing === timing)
-    .forEach(change => {
-      const target = change.target === 'defender' ? defender : attacker;
-      services.modify_permanent_stat(state, target, change.stat, change.amount);
-    });
-};
-
-const resolve_attack = (state, attacker, defender, card, services) => {
-  const config = get_attack_config(card);
-  attacker.tempStats = attacker.tempStats || {};
-  defender.tempStats = defender.tempStats || {};
-  const attackAccuracy = get_attack_accuracy_details(attacker, defender, card, services);
-  const accuracy = config.accuracy || {};
-  const opponentId = defender.id;
-  if (attackAccuracy.outcome === 'MISS') {
-    attacker.tempStats = {};
-    defender.tempStats = {};
-    state.combatLog.push({
-      text: format_attack_log({
-        playerId: attacker.id,
-        attackName: card.name,
-        accuracy: attackAccuracy.rollText,
-        targetId: opponentId,
-        damage: 0,
-        before: defender.stats.vitality,
-        after: defender.stats.vitality
-      }),
-      pId: attacker.id
-    });
-    return 0;
-  }
-
-  const isCritical = attackAccuracy.outcome === 'CRIT';
-  const onHit = config.onHit || {};
-  const onCrit = isCritical ? config.onCrit || {} : {};
-  const permanentChanges = onCrit.permanentStatChanges || [];
-  apply_permanent_stat_changes(
-    permanentChanges, attacker, defender, state, services, 'beforeDamage'
-  );
-
-  const attackPowerModifier = get_power_modifier(onHit.powerModifier, attacker, services);
-  const criticalPowerModifier = get_power_modifier(onCrit.powerModifier, attacker, services);
-  const damageRolls = [...attackPowerModifier.rolls, ...criticalPowerModifier.rolls];
-  const defenseStat = config.defenseStat || 'resolve';
-  let damage = services.get_stat(attacker, 'power')
-    + attackPowerModifier.amount
-    + criticalPowerModifier.amount
-    - services.get_stat(defender, defenseStat);
-
-  const damageDice = isCritical ? onCrit.damageDice : onHit.damageDice;
-  if (damageDice) {
-    const diceResult = services.roll_dice_expression(damageDice, attacker);
-    damage = diceResult.total;
-    const rollText = format_dice_roll(diceResult);
-    if (rollText) damageRolls.push(rollText);
-  } else if (isCritical && onCrit.damageMultiplier) {
-    damage *= onCrit.damageMultiplier;
-  }
-
-  damage = Math.max(0, damage);
-  const damageResult = services.resolve_damage(state, opponentId, damage, 'ATTACK', {
-    sourceId: attacker.id,
-    suppressLog: true
-  });
-  if (onCrit.healFractionOfDamage) {
-    const healing = Math.floor(damageResult.damageTaken * onCrit.healFractionOfDamage);
-    if (healing > 0) services.heal_vitality(attacker, healing, state);
-  }
-
-  const selfDamageResult = onCrit.selfDamage
-    ? services.resolve_damage(state, attacker.id, onCrit.selfDamage, 'ABILITY', {
-      sourceId: defender.id,
-      suppressLog: true
-    })
-    : null;
-  apply_permanent_stat_changes(
-    permanentChanges, attacker, defender, state, services, 'afterDamage'
-  );
-  services.clear_calculation_stats(attacker, defender);
-
-  state.combatLog.push({
-    text: format_attack_log({
-      playerId: attacker.id,
-      attackName: card.name,
-      accuracy: attackAccuracy.rollText,
-      damageRoll: damageRolls.join('; ') || null,
-      targetId: damageResult.targetId,
-      damage: damageResult.damageTaken,
-      before: damageResult.vitalityBefore,
-      after: damageResult.vitalityAfter,
-      selfDamageResult
-    }),
-    pId: attacker.id
-  });
-  return damageResult.finalAmount;
-};
-
 module.exports = {
-  get_attack_accuracy_details,
+  ...attacks,
   resolve_resource_effect,
   resolve_stat_effect,
+  get_terraform_and_align_options,
+  get_shuffle_and_search_targets,
+  change_abode_alignment,
+  change_monster_alignment,
   resolve_terraform_and_align_effect,
+  get_search_choices,
+  get_card_choices,
+  take_card_choice,
+  take_card_choices,
+  take_search_choice,
+  take_search_choices,
+  shuffle_target,
   resolve_shuffle_and_search_effect,
+  resolve_discard_choice,
+  resolve_discard_and_damage_effect,
   resolve_healing_effect,
-  count_unique_elements,
-  resolve_attack
+  count_unique_alignments
 };

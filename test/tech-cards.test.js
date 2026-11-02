@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const cardDB = require('../cards');
 const cardEngine = require('../card_engine');
 const engine = require('../engine');
-const helpers = require('../helper');
+const random = require('../random');
 const battle = require('../battle');
 
 const cloneCard = id => JSON.parse(JSON.stringify(cardDB.techs.find(card => card.id === id)));
@@ -33,9 +33,9 @@ const makeState = () => ({
 
 const resolveWithCapturedRoll = (state, card, rawRolls) => {
   const rolls = Array.isArray(rawRolls) ? rawRolls : [rawRolls];
-  helpers.begin_roll_capture('p1', { rolls: rolls.map(raw => ({ raw })) });
+  random.begin_roll_capture('p1', { rolls: rolls.map(raw => ({ raw })) });
   assert.equal(engine.begin_card_resolution(state, state.players.p1, card), true);
-  return helpers.finish_roll_capture();
+  return random.finish_roll_capture();
 };
 
 const randomInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
@@ -67,8 +67,8 @@ const getRandomAttackExpectation = (state, attacker, defender, cardId, accuracyR
   const rollValue = accuracyRoll + (attacker.stats.speed * attackerSpeedBoost) - defender.stats.speed;
   const outcome = rollValue >= critThreshold ? 'CRIT' : rollValue >= hitThreshold ? 'HIT' : 'MISS';
 
-  const forestPresence = engine.calculate_effective_element_presence(state, attacker, 'FOREST');
-  const metalPresence = engine.calculate_effective_element_presence(state, attacker, 'METAL');
+  const forestPresence = engine.count_effective_alignment(state, attacker, 'FOREST');
+  const metalPresence = engine.count_effective_alignment(state, attacker, 'METAL');
   const defenderResolveBefore = defender.stats.resolve;
   const defenderPowerBefore = defender.stats.power;
 
@@ -165,13 +165,13 @@ const resolveRandomAttackCard = (cardId) => {
   const totalRolls = [accuracyRoll, ...extraRolls];
   const expected = getRandomAttackExpectation(state, attacker, defender, cardId, accuracyRoll, extraRolls);
 
-  helpers.begin_roll_capture('p1', { rolls: totalRolls.map(raw => ({ raw })) });
+  random.begin_roll_capture('p1', { rolls: totalRolls.map(raw => ({ raw })) });
   const actualDamage = cardEngine.resolve_attack(state, attacker, defender, attackCard, {
     accuracyDieSides: 20,
-    roll_dice_for_player_with_details: helpers.roll_dice_for_player_with_details,
-    roll_dice_expression: helpers.roll_dice_expression,
+    roll_dice_for_player: random.roll_dice_for_player,
+    parse_dice_expression: random.parse_dice_expression,
     get_stat: (target, stat) => target.stats[stat] + (target.tempStats?.[stat] || 0),
-    get_element_presence: (source, element) => engine.calculate_effective_element_presence(state, source, element),
+    count_alignment: (source, element) => engine.count_effective_alignment(state, source, element),
     modify_permanent_stat: (currentState, target, stat, amount) => {
       target.stats[stat] = (target.stats[stat] || 0) + amount;
       if (currentState) currentState.players = currentState.players || {};
@@ -183,7 +183,7 @@ const resolveRandomAttackCard = (cardId) => {
       if (right) right.tempStats = {};
     }
   });
-  helpers.finish_roll_capture();
+  random.finish_roll_capture();
 
   return {
     actualDamage,
@@ -207,11 +207,11 @@ test('T001 Pure Field prevents spell damage once, then allows later damage', () 
   state.players.p2.stats.vitality = 12;
   state.players.p2.fieldZones[0] = pureField;
 
-  helpers.begin_roll_capture('p1', { rolls: [{ raw: 3 }] });
+  random.begin_roll_capture('p1', { rolls: [{ raw: 3 }] });
   assert.equal(engine.begin_card_resolution(state, state.players.p1, spell), true);
   assert.equal(state.pendingInteraction.type, 'REACTION');
   assert.equal(engine.resolve_reaction(state, 'p2', 0), true);
-  helpers.finish_roll_capture();
+  random.finish_roll_capture();
 
   assert.equal(state.players.p2.stats.vitality, 12);
   assert.equal(state.players.p2.fieldZones[0], null);
@@ -229,11 +229,11 @@ test('T001 Pure Field prevents attack damage once, then allows later damage', ()
   pureField.isFaceDown = true;
   state.players.p2.fieldZones[0] = pureField;
 
-  helpers.begin_roll_capture('p1', { rolls: [{ raw: 8 }] });
+  random.begin_roll_capture('p1', { rolls: [{ raw: 8 }] });
   assert.equal(engine.begin_card_resolution(state, state.players.p1, attack), true);
   assert.equal(state.pendingInteraction.type, 'REACTION');
   assert.equal(engine.resolve_reaction(state, 'p2', 0), true);
-  helpers.finish_roll_capture();
+  random.finish_roll_capture();
 
   assert.equal(state.players.p2.stats.vitality, 20);
   assert.equal(state.players.p2.fieldZones[0], null);
@@ -489,7 +489,7 @@ test('T008 Blade scales crit Power with Metal presence and clears its temporary 
   state.players.p2.stats.speed = 2;
   state.centerAbodes[0].baseElement = 'METAL';
 
-  assert.equal(engine.calculate_effective_element_presence(state, state.players.p1, 'METAL'), 2);
+  assert.equal(engine.count_effective_alignment(state, state.players.p1, 'METAL'), 2);
   resolveWithCapturedRoll(state, cloneCard('T008'), 10);
 
   assert.equal(state.players.p2.stats.vitality, 18);
@@ -519,7 +519,7 @@ test('T009 Drain Root scales temporary Power with Forest presence on a hit', () 
   state.players.p1.stats.power = 8;
   state.players.p1.monster = { name: 'Forest Tester', alignment: 'FOREST' };
 
-  assert.equal(engine.calculate_effective_element_presence(state, state.players.p1, 'FOREST'), 1);
+  assert.equal(engine.count_effective_alignment(state, state.players.p1, 'FOREST'), 1);
   resolveWithCapturedRoll(state, cloneCard('T009'), 7);
 
   assert.equal(state.players.p2.stats.vitality, 16);
@@ -606,11 +606,11 @@ test('T010 Bomb Trap deals spell damage and forces Slash to miss without an atta
   state.players.p1.stats.resolve = 3;
   state.players.p2.fieldZones[0] = bombTrap;
 
-  helpers.begin_roll_capture('p1', { rolls: [{ raw: 8 }] });
+  random.begin_roll_capture('p1', { rolls: [{ raw: 8 }] });
   assert.equal(engine.begin_card_resolution(state, state.players.p1, attack), true);
   assert.equal(state.pendingInteraction.type, 'REACTION');
   assert.equal(engine.resolve_reaction(state, 'p2', 0), true);
-  const rolls = helpers.finish_roll_capture();
+  const rolls = random.finish_roll_capture();
 
   assert.deepEqual(rolls.map(roll => roll.raw), [8]);
   assert.equal(rolls[0].playerId, 'p2');
@@ -646,11 +646,11 @@ test('T011 Bait Trap G damages the caster and Dispel continues to its discard ch
   state.players.p1.fieldZones[1] = fieldCard;
   state.players.p2.fieldZones[0] = baitTrap;
 
-  helpers.begin_roll_capture('p1', { rolls: [{ raw: 4 }] });
+  random.begin_roll_capture('p1', { rolls: [{ raw: 4 }] });
   assert.equal(engine.begin_card_resolution(state, state.players.p1, dispel), true);
   assert.equal(state.pendingInteraction.type, 'REACTION');
   assert.equal(engine.resolve_reaction(state, 'p2', 0), true);
-  const rolls = helpers.finish_roll_capture();
+  const rolls = random.finish_roll_capture();
 
   assert.deepEqual(rolls.map(roll => roll.raw), [4]);
   assert.equal(state.players.p1.stats.vitality, 16);
@@ -689,11 +689,11 @@ test('T012 Nazaar reflects damaging Spell damage to its caster', () => {
   state.players.p2.stats.vitality = 12;
   state.players.p2.fieldZones[0] = nazaar;
 
-  helpers.begin_roll_capture('p1', { rolls: [{ raw: 3 }] });
+  random.begin_roll_capture('p1', { rolls: [{ raw: 3 }] });
   assert.equal(engine.begin_card_resolution(state, state.players.p1, manaNeedles), true);
   assert.equal(state.pendingInteraction.type, 'REACTION');
   assert.equal(engine.resolve_reaction(state, 'p2', 0), true);
-  helpers.finish_roll_capture();
+  random.finish_roll_capture();
 
   assert.equal(state.players.p1.stats.vitality, 9);
   assert.equal(state.players.p2.stats.vitality, 12);
@@ -809,6 +809,229 @@ test('T019 Wind Chimes gains Faith for the full Metal presence count', () => {
   assert.equal(state.players.p1.stats.faith, faithBefore + 3);
 });
 
+test('T020 Gilt-Bronze Burner grants one chosen resource at a later turn start', () => {
+  const state = makeState();
+  const burner = cloneCard('T020');
+  state.players.p1.fieldZones[0] = burner;
+  const manaBefore = state.players.p1.stats.mana;
+  const faithBefore = state.players.p1.stats.faith;
+
+  assert.equal(engine.begin_card_resolution(state, state.players.p1, burner), true);
+  assert.equal(state.pendingInteraction, null);
+  assert.equal(state.players.p1.stats.mana, manaBefore);
+  assert.equal(state.players.p1.stats.faith, faithBefore);
+
+  state.players.p1.monsterHeart = [{ id: 'draw-1' }, { id: 'draw-2' }];
+  assert.equal(engine.start_battle_turn(state, state.players.p1), false);
+  assert.equal(state.pendingInteraction?.type, 'RESOURCE_CHOICE');
+  assert.equal(state.pendingInteraction?.turnStartTreasure, true);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { resource: 'faith' }), true);
+  assert.equal(state.players.p1.stats.faith, faithBefore + 1);
+  assert.equal(state.players.p1.hand.length, 2);
+});
+
+test('T020 Gilt-Bronze Burners stack and can choose different resources', () => {
+  const state = makeState();
+  state.players.p1.fieldZones[0] = cloneCard('T020');
+  state.players.p1.fieldZones[1] = cloneCard('T020');
+  state.players.p1.monsterHeart = [{ id: 'draw-1' }, { id: 'draw-2' }];
+  const manaBefore = state.players.p1.stats.mana;
+  const faithBefore = state.players.p1.stats.faith;
+
+  assert.equal(engine.start_battle_turn(state, state.players.p1), false);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { resource: 'mana' }), true);
+  assert.equal(state.pendingInteraction?.turnStartTreasure, true);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { resource: 'faith' }), true);
+  assert.equal(state.players.p1.stats.mana, manaBefore + 1);
+  assert.equal(state.players.p1.stats.faith, faithBefore + 1);
+  assert.equal(state.players.p1.hand.length, 2);
+});
+
+test('T033 Latte Stones sets the turn-start draw baseline to three without stacking', () => {
+  const state = makeState();
+  state.players.p1.fieldZones[0] = cloneCard('T033');
+  state.players.p1.fieldZones[1] = cloneCard('T033');
+  state.players.p1.monsterHeart = [
+    { id: 'draw-1' },
+    { id: 'draw-2' },
+    { id: 'draw-3' },
+    { id: 'draw-4' }
+  ];
+
+  assert.equal(engine.start_battle_turn(state, state.players.p1), true);
+  assert.equal(state.players.p1.hand.length, 3);
+});
+
+test('T033 Latte Stones applies draw penalties from the three-card baseline', () => {
+  const state = makeState();
+  state.players.p1.fieldZones[0] = cloneCard('T033');
+  state.players.p1.flags.drawPenaltyNextTurn = 1;
+  state.players.p1.monsterHeart = [
+    { id: 'draw-1' },
+    { id: 'draw-2' },
+    { id: 'draw-3' }
+  ];
+
+  assert.equal(engine.start_battle_turn(state, state.players.p1), true);
+  assert.equal(state.players.p1.hand.length, 2);
+  assert.equal(state.players.p1.flags.drawPenaltyNextTurn, 0);
+});
+
+test('T034 Crystal Terrarium chooses an alignment and contributes to effective counts', () => {
+  const state = makeState();
+  const terrarium = cloneCard('T034');
+  state.players.p1.fieldZones[0] = terrarium;
+  state.centerAbodes[0].baseElement = 'WATER';
+
+  assert.equal(engine.begin_card_resolution(state, state.players.p1, terrarium), true);
+  assert.equal(state.pendingInteraction?.type, 'TREASURE_ALIGNMENT_CHOICE');
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { alignment: 'WATER' }), true);
+  assert.equal(terrarium.chosenAlignment, 'WATER');
+  assert.equal(engine.count_effective_alignment(state, state.players.p1, 'WATER'), 2);
+});
+
+test('T035 Geoglyph modifies the next Spell damage instance after discard', () => {
+  const state = makeState();
+  const geoglyph = cloneCard('T035');
+  state.players.p1.fieldZones[0] = geoglyph;
+
+  assert.equal(engine.discard_from_field(state.players.p1, 0, state), true);
+  assert.equal(state.pendingInteraction?.type, 'GEOGlyph_DISCARD_CHOICE');
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { choice: 'increase' }), true);
+  assert.equal(engine.resolve_damage(state, 'p2', 3, 'ATTACK').finalAmount, 3);
+  assert.equal(engine.resolve_damage(state, 'p2', 3, 'SPELL').finalAmount, 5);
+  assert.equal(engine.resolve_damage(state, 'p2', 3, 'SPELL').finalAmount, 3);
+});
+
+test('T035 Geoglyph ignores non-Spell damage and supports decreasing damage', () => {
+  const state = makeState();
+  const geoglyph = cloneCard('T035');
+  state.players.p1.fieldZones[0] = geoglyph;
+
+  assert.equal(engine.discard_from_field(state.players.p1, 0, state), true);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { choice: 'decrease' }), true);
+  assert.equal(engine.resolve_damage(state, 'p2', 3, 'ATTACK').finalAmount, 3);
+  assert.equal(engine.resolve_damage(state, 'p2', 3, 'SPELL').finalAmount, 1);
+});
+
+test('T038 Goddess Slate scales Power and Resolve with current Faith', () => {
+  const state = makeState();
+  const slate = cloneCard('T038');
+  state.players.p1.fieldZones[0] = slate;
+
+  assert.equal(engine.get_stat(state.players.p1, 'power'), 10);
+  assert.equal(engine.get_stat(state.players.p1, 'resolve'), 8);
+
+  state.players.p1.stats.faith = 2;
+  assert.equal(engine.get_stat(state.players.p1, 'power'), 7);
+  assert.equal(engine.get_stat(state.players.p1, 'resolve'), 5);
+
+  state.players.p1.fieldZones[0] = null;
+  assert.equal(engine.get_stat(state.players.p1, 'power'), 5);
+  assert.equal(engine.get_stat(state.players.p1, 'resolve'), 3);
+});
+
+test('multiple Goddess Slates each add the current Faith to Power and Resolve', () => {
+  const state = makeState();
+  state.players.p1.fieldZones[0] = cloneCard('T038');
+  state.players.p1.fieldZones[1] = cloneCard('T038');
+
+  assert.equal(engine.get_stat(state.players.p1, 'power'), 15);
+  assert.equal(engine.get_stat(state.players.p1, 'resolve'), 13);
+});
+
+test('T040 Labyrinth Illusion spends Mana before Vitality and discards at zero Mana', () => {
+  const state = makeState();
+  const illusion = cloneCard('T040');
+  state.players.p2.fieldZones[0] = illusion;
+  state.players.p2.stats.mana = 2;
+  const result = engine.resolve_damage(state, 'p2', 5, 'SPELL');
+
+  assert.equal(result.manaSpent, 2);
+  assert.equal(result.finalAmount, 3);
+  assert.equal(state.players.p2.stats.vitality, 17);
+  assert.equal(state.players.p2.fieldZones[0], null);
+  assert.equal(state.players.p2.reliquary.includes(illusion), true);
+});
+
+test('T040 Labyrinth Illusion fully absorbs damage when Mana is sufficient', () => {
+  const state = makeState();
+  const illusion = cloneCard('T040');
+  state.players.p2.fieldZones[0] = illusion;
+  state.players.p2.stats.mana = 5;
+
+  const result = engine.resolve_damage(state, 'p2', 3, 'ATTACK');
+
+  assert.equal(result.manaSpent, 3);
+  assert.equal(result.finalAmount, 0);
+  assert.equal(state.players.p2.stats.vitality, 20);
+  assert.equal(state.players.p2.fieldZones[0], illusion);
+});
+
+test('T043 Hyper-Speed can negate damage on a natural 20 and is once per turn', () => {
+  const state = makeState();
+  const hyperSpeed = cloneCard('T043');
+  state.players.p2.fieldZones[0] = hyperSpeed;
+  random.begin_roll_capture('p2', { rolls: [{ raw: 20 }] });
+
+  const pending = engine.resolve_damage(state, 'p2', 4, 'SPELL');
+  assert.equal(pending.pending, true);
+  assert.equal(state.pendingInteraction?.type, 'HYPER_SPEED_CHOICE');
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { choice: 'ROLL' }), true);
+  random.finish_roll_capture();
+  assert.equal(state.players.p2.stats.vitality, 20);
+  assert.equal(hyperSpeed.lastUsedTurn, state.turnNumber);
+
+  const second = engine.resolve_damage(state, 'p2', 4, 'SPELL');
+  assert.equal(second.pending, undefined);
+  assert.equal(state.players.p2.stats.vitality, 16);
+});
+
+test('T043 Hyper-Speed allows damage after passing or failing the roll', () => {
+  const state = makeState();
+  const hyperSpeed = cloneCard('T043');
+  state.players.p2.fieldZones[0] = hyperSpeed;
+
+  engine.resolve_damage(state, 'p2', 2, 'ATTACK');
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { choice: 'PASS' }), true);
+  assert.equal(state.players.p2.stats.vitality, 18);
+
+  state.turnNumber += 1;
+  random.begin_roll_capture('p2', { rolls: [{ raw: 19 }] });
+  engine.resolve_damage(state, 'p2', 2, 'ABILITY');
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { choice: 'ROLL' }), true);
+  random.finish_roll_capture();
+  assert.equal(state.players.p2.stats.vitality, 16);
+});
+
+test('T050 Syncretism allows a Mana card cost to be paid with Faith', () => {
+  const state = makeState();
+  const syncretism = cloneCard('T050');
+  state.players.p1.fieldZones[0] = syncretism;
+  state.players.p1.stats.mana = 1;
+  state.players.p1.stats.faith = 3;
+  const card = cloneCard('T026');
+
+  assert.equal(engine.begin_card_resolution(state, state.players.p1, card), true);
+  assert.equal(state.pendingInteraction?.type, 'CARD_COST_RESOURCE_CHOICE');
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { resource: 'faith' }), true);
+  assert.equal(state.players.p1.stats.faith, 2);
+});
+
+test('T050 Syncretism allows a Faith card cost to be paid with Mana', () => {
+  const state = makeState();
+  const syncretism = cloneCard('T050');
+  state.players.p1.fieldZones[0] = syncretism;
+  state.players.p1.stats.mana = 3;
+  state.players.p1.stats.faith = 3;
+  const card = cloneCard('T052');
+
+  assert.equal(engine.begin_card_resolution(state, state.players.p1, card), true);
+  assert.equal(state.pendingInteraction?.type, 'CARD_COST_RESOURCE_CHOICE');
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { resource: 'mana' }), true);
+  assert.equal(state.players.p1.stats.mana, 0);
+});
+
 test('T021 Alchemical Transmutation changes the selected abode and monster alignment', () => {
   const state = makeState();
   const originalAlignment = 'FIRE';
@@ -899,6 +1122,8 @@ test('T024 Wish on Star shuffles away a Star Abode then searches for any Heart c
   );
   assert.equal(state.pendingInteraction?.type, 'HEART_SEARCH_CHOICE');
   assert.deepEqual(state.pendingInteraction.cards.map(card => card.name), ['Fire Monster', 'Water Monster']);
+  assert.equal(state.pendingInteraction.cards[0].card, firstCard);
+  assert.equal(state.pendingInteraction.cards[1].card, secondCard);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { cardIndex: 1 }), true);
   assert.equal(state.players.p1.hand.at(-1), secondCard);
   assert.deepEqual(state.players.p1.monsterHeart, [firstCard]);
@@ -967,14 +1192,14 @@ test('T027 Mana Bolt discards a Field card then deals 1d6 Spell damage', () => {
   state.players.p1.hand.push(handCard);
   const defenderVitality = state.players.p2.stats.vitality;
 
-  helpers.begin_roll_capture('p1', { rolls: [{ raw: 4 }] });
+  random.begin_roll_capture('p1', { rolls: [{ raw: 4 }] });
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T027')), true);
   assert.equal(state.pendingInteraction?.type, 'CARD_FIELD_DISCARD_CHOICE');
   assert.equal(state.pendingInteraction.continuation.type, 'MANA_BOLT_DAMAGE');
   assert.deepEqual(state.pendingInteraction.targets.map(target => target.name), ['Field Card']);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { targetIndex: 0 }), true);
 
-  assert.deepEqual(helpers.finish_roll_capture().map(roll => roll.raw), [4]);
+  assert.deepEqual(random.finish_roll_capture().map(roll => roll.raw), [4]);
   assert.equal(state.players.p2.fieldZones[1], null);
   assert.deepEqual(state.players.p2.reliquary, [discardedCard]);
   assert.deepEqual(state.players.p1.hand, [handCard]);
@@ -992,22 +1217,22 @@ test('T027 Mana Bolt can discard exposed Geomancy and damages even when there is
   state.centerAbodes[0].geomancyOnTop = geomancy;
   const defenderVitality = state.players.p2.stats.vitality;
 
-  helpers.begin_roll_capture('p1', { rolls: [{ raw: 5 }] });
+  random.begin_roll_capture('p1', { rolls: [{ raw: 5 }] });
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T027')), true);
   assert.equal(state.pendingInteraction?.type, 'CARD_FIELD_DISCARD_CHOICE');
   assert.equal(state.pendingInteraction.targets[0].kind, 'geomancy');
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { targetIndex: 0 }), true);
-  assert.deepEqual(helpers.finish_roll_capture().map(roll => roll.raw), [5]);
+  assert.deepEqual(random.finish_roll_capture().map(roll => roll.raw), [5]);
   assert.equal(state.centerAbodes[0].geomancyOnTop, null);
   assert.deepEqual(state.players.p2.reliquary, [geomancy]);
   assert.equal(state.players.p2.stats.vitality, defenderVitality - 5);
 
   const noTargetState = makeState();
   const noTargetVitality = noTargetState.players.p2.stats.vitality;
-  helpers.begin_roll_capture('p1', { rolls: [{ raw: 6 }] });
+  random.begin_roll_capture('p1', { rolls: [{ raw: 6 }] });
   assert.equal(engine.begin_card_resolution(noTargetState, noTargetState.players.p1, cloneCard('T027')), true);
   assert.equal(noTargetState.pendingInteraction, null);
-  assert.deepEqual(helpers.finish_roll_capture().map(roll => roll.raw), [6]);
+  assert.deepEqual(random.finish_roll_capture().map(roll => roll.raw), [6]);
   assert.equal(noTargetState.players.p2.stats.vitality, noTargetVitality - 6);
 });
 
@@ -1055,7 +1280,7 @@ test('T030 Breath Weapon deals one damage per unique Element present', () => {
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T030')), true);
 
   assert.equal(state.players.p2.stats.vitality, 16);
-  assert.equal(cardEngine.count_unique_elements(
+  assert.equal(cardEngine.count_unique_alignments(
     ['FIRE', 'FIRE', 'WATER', 'MOON'],
     element => element === 'FIRE' || element === 'MOON' ? 1 : 0
   ), 2);
@@ -1072,7 +1297,7 @@ test('T036-T037 and T057-T064 Geomancies place their configured Element on the s
 
     engine.play_geomancy(player, 0, 0, state);
 
-    assert.equal(state.centerAbodes[0].geomancyOnTop.element, card.params.element, `${id} placed the wrong Element`);
+    assert.equal(state.centerAbodes[0].geomancyOnTop.alignment, card.params.alignment, `${id} placed the wrong Alignment`);
     assert.equal(state.centerAbodes[0].geomancyOnTop.controllerId, 'p1', `${id} was assigned to the wrong player`);
     assert.equal(player.hand.length, 0, `${id} was not removed from hand`);
   }
@@ -1088,7 +1313,7 @@ test('T037 Sanctuary grants +3 Resolve while exposed, then removes the bonus whe
 
   assert.equal(sanctuaryState.players.p1.stats.resolve, p1Resolve + 3);
   assert.equal(sanctuaryState.players.p2.stats.resolve, p2Resolve + 3);
-  assert.equal(engine.calculate_effective_element_presence(sanctuaryState, sanctuaryState.players.p1, 'FIRE'), 0);
+  assert.equal(engine.count_effective_alignment(sanctuaryState, sanctuaryState.players.p1, 'FIRE'), 0);
 
   sanctuaryState.players.p1.hand.push(cloneCard('T057'));
   engine.play_geomancy(sanctuaryState.players.p1, 0, 0, sanctuaryState);
@@ -1105,9 +1330,9 @@ test('T036 Spiral Storm scales end-turn damage by Treasures', () => {
   stormState.players.p2.fieldZones[1] = { id: 'face-down-treasure', type: 'TREASURE', isFaceDown: true };
   engine.play_geomancy(stormState.players.p1, 0, 0, stormState);
 
-  battle.advanceBattleTurn(stormState);
+  battle.advance_battle_turn(stormState);
   assert.equal(stormState.players.p2.stats.vitality, 20);
-  battle.advanceBattleTurn(stormState);
+  battle.advance_battle_turn(stormState);
 
   assert.equal(stormState.players.p2.stats.vitality, 17);
 });
@@ -1275,6 +1500,13 @@ test('T041 Adrenaline offers Mana, Resolve, or Speed after taking damage', () =>
 
   resolveWithCapturedRoll(state, cloneCard('T026'), 2);
 
+  assert.equal(state.pendingInteraction?.type, 'REACTION');
+  assert.equal(engine.resolve_reaction(state, 'p2'), true);
+  assert.equal(state.players.p2.fieldZones[0]?.handlerName, 'handle_adrenaline');
+
+  resolveWithCapturedRoll(state, cloneCard('T026'), 2);
+  assert.equal(state.pendingInteraction?.type, 'REACTION');
+  assert.equal(engine.resolve_reaction(state, 'p2', 0), true);
   assert.equal(state.pendingInteraction?.type, 'ADRENALINE_CHOICE');
   assert.equal(engine.resolve_pending_interaction(state, 'p2', { stat: 'power' }), false);
   assert.equal(engine.resolve_pending_interaction(state, 'p2', { stat: 'mana' }), true);
@@ -1336,7 +1568,7 @@ test('T056 Offerings pays one selected resource per card drawn', () => {
   const faithBefore = state.players.p1.stats.faith;
 
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T056')), true);
-  assert.equal(state.pendingInteraction?.type, 'OFFERINGS_CHOICE');
+  assert.equal(state.pendingInteraction?.type, 'RESOURCE_CHOICE');
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { resources: ['mana', 'vitality'] }), true);
 
   assert.equal(state.players.p1.stats.mana, manaBefore - 1);
@@ -1365,8 +1597,8 @@ test('T055 Accumulation sets the next turn draw target to four cards', () => {
 const testedTechIds = new Set([
   'T001', 'T002', 'T003', 'T004', 'T005', 'T006',
   'T007', 'T008', 'T009', 'T010', 'T011', 'T012', 'T013', 'T014',
-  'T015', 'T016', 'T017', 'T018', 'T019', 'T021', 'T022', 'T023', 'T024',
-  'T025', 'T026', 'T027', 'T028', 'T029', 'T030', 'T031', 'T032', 'T036', 'T037',
+  'T015', 'T016', 'T017', 'T018', 'T019', 'T020', 'T021', 'T022', 'T023', 'T024',
+  'T025', 'T026', 'T027', 'T028', 'T029', 'T030', 'T031', 'T032', 'T033', 'T034', 'T035', 'T036', 'T037', 'T038', 'T040', 'T043', 'T050',
   'T039', 'T041', 'T042', 'T045', 'T046', 'T047', 'T049', 'T051', 'T052', 'T055', 'T056', 'T057', 'T058',
   'T059', 'T060', 'T061', 'T062', 'T063', 'T064'
 ]);

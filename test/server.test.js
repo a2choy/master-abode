@@ -379,44 +379,6 @@ test('ending a Battle turn sends the remaining hand to the Reliquary', async t =
   assert.equal(game.activePlayer, 'p2');
 });
 
-test('Mulligan Cube only prompts for its owner’s dice', async t => {
-  const roomCode = `mulligan-owner-${Date.now()}`;
-  const { client: p1Client } = await connectPlayer(roomCode, 'p1');
-  const { client: p2Client } = await connectPlayer(roomCode, 'p2');
-  t.after(() => {
-    p1Client.disconnect();
-    p2Client.disconnect();
-  });
-
-  const game = rooms[roomCode];
-  game.phase = 'RAISING';
-  game.activePlayer = 'p1';
-  game.players.p2.inventory.push({ id: 'I014', name: 'Mulligan Cube', type: 'Consumable' });
-
-  const opponentRoll = await sendAction(p1Client, {
-    roomCode,
-    role: 'p1',
-    action: 'WORK',
-    payload: {}
-  });
-  assert.equal(opponentRoll.success, true);
-  assert.equal(rooms[roomCode].pendingInteraction, null);
-  assert.ok(rooms[roomCode].players.p1.pendingWork);
-
-  rooms[roomCode].activePlayer = 'p2';
-  const ownerRoll = await sendAction(p2Client, {
-    roomCode,
-    role: 'p2',
-    action: 'WORK',
-    payload: {}
-  });
-  assert.equal(ownerRoll.success, true);
-  assert.equal(rooms[roomCode].pendingInteraction.type, 'MULLIGAN_ROLL');
-  assert.equal(rooms[roomCode].pendingInteraction.playerId, 'p2');
-  assert.ok(rooms[roomCode].pendingInteraction.rolls.length > 0);
-  assert.ok(rooms[roomCode].pendingInteraction.rolls.every(roll => roll.playerId === 'p2'));
-});
-
 test('actions in one room do not mutate a different room', async t => {
   const firstRoom = `battle-isolation-a-${Date.now()}`;
   const secondRoom = `battle-isolation-b-${Date.now()}`;

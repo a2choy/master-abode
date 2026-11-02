@@ -1,16 +1,18 @@
+// Battle-phase setup, turn progression, and player action handling.
 const GAME_RULES = require('./constants');
 const cardDB = require('./cards');
-const helpers = require('./helper');
+const random = require('./random');
+const decks = require('./decks');
 const engine = require('./engine');
 
-function initializeBattleBoard(state) {
+function initialize_battle_board(state) {
   state.phase = "BATTLE";
   state.turnNumber = 1;
   state.activePlayer = state.nextBattleFirstPlayer || 'p1';
   state.battleNumber += 1;
   state.pendingInteraction = null;
   state.pendingInteractionStack = [];
-  state.abodeDeck = helpers.shuffle_array(cardDB.abodes);
+  state.abodeDeck = decks.shuffle_array(cardDB.abodes);
   state.centerAbodes = state.abodeDeck.splice(0, GAME_RULES.CENTER_ABODE_COUNT).map(el => ({
     baseElement: el,
     geomancyOnTop: null,
@@ -27,7 +29,7 @@ function initializeBattleBoard(state) {
     p.flags = {};
     p.tempStats = {};
     p.bonusHeartCardId = null;
-    p.monsterHeart = helpers.shuffle_array(p.monsterHeart);
+    p.monsterHeart = decks.shuffle_array(p.monsterHeart);
     p.ready = false;
   });
   engine.update_dynamic_monster_stats(state);
@@ -45,7 +47,7 @@ function initializeBattleBoard(state) {
   }
 }
 
-function beginBattleOrderRollOff(state) {
+function begin_battle_order_roll_off(state) {
   state.phase = 'BATTLE_ORDER_SELECTION';
   state.turnNumber = 0;
   state.battleOrderChooser = null;
@@ -53,8 +55,8 @@ function beginBattleOrderRollOff(state) {
   state.battleOrderRolls = [];
   let round = 1;
   while (true) {
-    const p1Roll = helpers.roll_dice_for_player(state.players.p1, 12)[0];
-    const p2Roll = helpers.roll_dice_for_player(state.players.p2, 12)[0];
+    const p1Roll = random.roll_dice_for_player(state.players.p1, 12)[0].value;
+    const p2Roll = random.roll_dice_for_player(state.players.p2, 12)[0].value;
     state.battleOrderRolls.push({ round, p1: p1Roll, p2: p2Roll });
     state.combatLog.push({
       text: `Battle order roll ${round}: Player p1 rolled ${p1Roll}; Player p2 rolled ${p2Roll}.`,
@@ -75,19 +77,19 @@ function beginBattleOrderRollOff(state) {
   }
 }
 
-function finishBattle(state) {
+function finish_battle(state) {
   if (state.phase !== 'BATTLE' || state.pendingInteraction) return false;
-  const playerIsDefeated = playerId => state.players[playerId].stats?.vitality <= 0;
+  const player_is_defeated = playerId => state.players[playerId].stats?.vitality <= 0;
   while (state.forceEndTurn
       && !state.pendingInteraction
       && state.phase === 'BATTLE'
-      && !playerIsDefeated('p1')
-      && !playerIsDefeated('p2')) {
+      && !player_is_defeated('p1')
+      && !player_is_defeated('p2')) {
     state.forceEndTurn = false;
-    advanceBattleTurn(state);
+    advance_battle_turn(state);
   }
   if (state.pendingInteraction) return false;
-  const defeatedPlayers = ['p1', 'p2'].filter(playerIsDefeated);
+  const defeatedPlayers = ['p1', 'p2'].filter(player_is_defeated);
   if (defeatedPlayers.length !== 1) return false;
 
   const loser = defeatedPlayers[0];
@@ -136,7 +138,7 @@ function finishBattle(state) {
   return true;
 }
 
-function advanceBattleTurn(state) {
+function advance_battle_turn(state) {
   const outgoingPlayer = state.players[state.activePlayer];
   engine.resolve_turn_end_effects(state, outgoingPlayer);
   if (GAME_RULES.HAND_DISCARD_AT_TURN_END) {
@@ -148,7 +150,7 @@ function advanceBattleTurn(state) {
   state.combatLog.push({ text: `--- Turn ${state.turnNumber} ---`, pId: null, important: true });
 }
 
-function handleBattleAction(state, player, role, action, payload) {
+function handle_battle_action(state, player, role, action, payload) {
   let accepted = true;
   if (action === 'ACTIVATE_MONSTER_ABILITY') {
     accepted = engine.activate_monster_ability(state, role, payload);
@@ -158,7 +160,7 @@ function handleBattleAction(state, player, role, action, payload) {
     accepted = engine.place_card_on_field(state, player, payload.cardIndex, payload.zoneIndex, payload.faceUp);
   }
   if (action === 'DISCARD_FIELD_CARD') {
-    accepted = engine.discard_from_field(player, payload.zoneIndex);
+    accepted = engine.discard_from_field(player, payload.zoneIndex, state);
     if (accepted) state.combatLog.push({ text: `${role} discarded a field card to the Reliquary.`, pId: role });
   }
   if (action === 'DISCARD_HAND_CARD') {
@@ -204,9 +206,9 @@ function handleBattleAction(state, player, role, action, payload) {
 }
 
 module.exports = {
-  initializeBattleBoard,
-  beginBattleOrderRollOff,
-  finishBattle,
-  advanceBattleTurn,
-  handleBattleAction
+  initialize_battle_board,
+  begin_battle_order_roll_off,
+  finish_battle,
+  advance_battle_turn,
+  handle_battle_action
 };

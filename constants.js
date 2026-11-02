@@ -1,3 +1,4 @@
+// Shared game rules and limits used by the server-side game modules.
 const GAME_RULES = {
   ...require('./shared/ui-colors.json'),
   // ==========================================

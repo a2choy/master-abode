@@ -1,3 +1,4 @@
+// Game-master overrides for controlled changes to game state.
 const GAME_RULES = require('./constants');
 
 /**

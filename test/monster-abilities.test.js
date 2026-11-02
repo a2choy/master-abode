@@ -78,7 +78,24 @@ test('dynamic Monster stats and shared Element presence use exposed field cards'
   assert.equal(engine.get_stat(mara, 'resolve'), 4);
 
   state.players.p2.monster = { id: 'M011', name: 'World Turtle', alignment: 'WATER' };
-  assert.equal(engine.calculate_effective_element_presence(state, mara, 'WATER'), 5);
+  assert.equal(engine.count_effective_alignment(state, mara, 'WATER'), 5);
+});
+
+test('alignment counters distinguish exposed abodes, the full abode field, and the full field', () => {
+  const state = makeState();
+  state.centerAbodes = [
+    { baseElement: 'WATER', geomancyOnTop: null },
+    { baseElement: 'WATER', geomancyOnTop: { element: 'FIRE' } },
+    { baseElement: 'FOREST', geomancyOnTop: { element: 'WATER' } }
+  ];
+  state.players.p1.monster.alignment = 'WATER';
+  state.players.p2.monster = { id: 'M011', name: 'World Turtle', alignment: 'WATER' };
+  state.players.p1.fieldZones[0] = { name: 'Crystal Terrarium', chosenElement: 'WATER' };
+
+  assert.equal(engine.count_exposed_abode_alignments(state, 'WATER'), 1);
+  assert.equal(engine.count_abode_field_alignments(state, 'WATER'), 2);
+  assert.equal(engine.count_total_field_alignments(state, 'WATER'), 6);
+  assert.equal(engine.count_effective_alignment(state, state.players.p1, 'WATER'), 7);
 });
 
 test('Banyan, Armor, Celestial Maiden, and Wisp apply their Vitality and damage rules', () => {
@@ -153,8 +170,8 @@ test('turn-start effects and shared Element presence compose independently', () 
 
   celestial.monster = { id: 'M011', name: 'World Turtle', alignment: 'ALL' };
   state.players.p2.monster.alignment = 'FIRE';
-  assert.equal(engine.calculate_effective_element_presence(state, celestial, 'MOON'), 3);
-  assert.equal(engine.calculate_effective_element_presence(state, celestial, 'FOREST'), 3);
+  assert.equal(engine.count_effective_alignment(state, celestial, 'MOON'), 3);
+  assert.equal(engine.count_effective_alignment(state, celestial, 'FOREST'), 3);
 });
 
 test('Djinn can replace the normal turn draw with a search and two stat choices', () => {
@@ -169,6 +186,7 @@ test('Djinn can replace the normal turn draw with a search and two stat choices'
   assert.equal(djinn.hand.length, 0);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { choice: 'WISH' }), true);
   assert.equal(state.pendingInteraction.type, 'DJINN_WISH_CHOICE');
+  assert.equal(state.pendingInteraction.cards[2].card, djinn.monsterHeart[2]);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { choice: 'STATS' }), true);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { stat: 'power' }), true);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { stat: 'power' }), true);
@@ -260,6 +278,7 @@ test('Mimic can search and set at Battle Start, and Mo’ai can discard then set
   engine.initialize_battle_abilities(state);
 
   assert.equal(state.pendingInteraction.type, 'MIMIC_BATTLE_START');
+  assert.equal(state.pendingInteraction.cards[2].card, mimic.monsterHeart[2]);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { cardIndex: 2, fieldSlot: 1 }), true);
   assert.equal(mimic.fieldZones[1].name, 'Heart 2');
   assert.equal(mimic.fieldZones[1].isFaceDown, true);

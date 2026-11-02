@@ -1,3 +1,4 @@
+// HTTP and Socket.IO server that owns game rooms and routes player actions.
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -5,16 +6,17 @@ const cors = require('cors');
 
 const GAME_RULES = require('./constants');
 const cardDB = require('./cards');
-const helpers = require('./helper');
+const random = require('./random');
+const decks = require('./decks');
 const engine = require('./engine');
 const raising = require('./raising');
 const { handleGMOverride } = require('./gm');
 const {
-  initializeBattleBoard,
-  beginBattleOrderRollOff,
-  finishBattle,
-  advanceBattleTurn,
-  handleBattleAction
+  initialize_battle_board,
+  begin_battle_order_roll_off,
+  finish_battle,
+  advance_battle_turn,
+  handle_battle_action
 } = require('./battle');
 const { handleTestModeAction, canResetGame } = require('./testMode');
 
@@ -72,7 +74,7 @@ function initializeGame(testMode = false) {
     testMode,
     activePlayer: null,
     combatLog: [{ text: "Game Started. Select your Monster.", pId: null, important: true }],
-    monsterDeck: helpers.create_card_deck(cardDB.monsters, GAME_RULES.DECK_CARD_COPY_LIMIT),
+    monsterDeck: decks.create_card_deck(cardDB.monsters, GAME_RULES.DECK_CARD_COPY_LIMIT),
     allMonsters: cardDB.monsters,
     minMonsterHeartSize: GAME_RULES.MIN_MONSTER_HEART_SIZE,
     maxInventoryItems: GAME_RULES.MAX_INVENTORY_ITEMS,
@@ -201,8 +203,8 @@ function createBasePlayer(id) {
       mahoragaSpellTurn: null
     },
     effectiveStats: null,
+    rollBonuses: [],
     flags: {
-      nextRollBonus: 0, // Bonus applied to the player's next die roll.
       drawPenaltyNextTurn: 0, // Number of cards to subtract from the next turn-start draw.
       extraRaisingTurns: 0, // Number of additional Raising turns granted.
       accumulationActive: false, // Draw up to the Accumulation target hand size.
@@ -221,7 +223,7 @@ function takeDraftableCard(state, source, index) {
   if (!Array.isArray(sourceCards) || !Number.isInteger(index) || !sourceCards[index]) return null;
   const card = sourceCards.splice(index, 1)[0];
   card.isPublic = true;
-  if (source === 'river') raising.fillRiver(state);
+  if (source === 'river') raising.fill_river(state);
   return card;
 }
 
@@ -378,9 +380,9 @@ io.on('connection', (socket) => {
     }
 
     const preActionSnapshot = JSON.parse(JSON.stringify(state));
-    helpers.begin_roll_capture(role, rollReplay);
+    random.begin_roll_capture(role, rollReplay);
     const emitActionState = () => {
-      const rolls = helpers.finish_roll_capture();
+      const rolls = random.finish_roll_capture();
       if (rolls.length > 0) {
         const skippedPlayers = new Set(rollReplay?.skipPromptPlayerIds || []);
         const responderId = ['p1', 'p2'].find(playerId => (
@@ -426,19 +428,19 @@ io.on('connection', (socket) => {
         return;
       }
       if (!engine.use_item(state, player, payload.index)) {
-        helpers.finish_roll_capture();
+        random.finish_roll_capture();
         reject('That item cannot be used in the current game state.');
         emitRoomState(roomCode);
         return;
       }
-      finishBattle(state);
+      finish_battle(state);
       emitActionState();
       if (typeof acknowledge === 'function') acknowledge({ success: true });
       return;
     }
 
     if (action === 'UNDO_TURN') {
-      helpers.finish_roll_capture();
+      random.finish_roll_capture();
       if (!['p1', 'p2'].includes(role)) {
         reject('A player role is required to undo the turn.');
         return;
@@ -479,7 +481,7 @@ io.on('connection', (socket) => {
           : 'This response is not valid for the pending interaction.');
         return;
       }
-      finishBattle(state);
+      finish_battle(state);
       emitActionState();
       if (typeof acknowledge === 'function') acknowledge({ success: true });
       return;
@@ -597,41 +599,41 @@ io.on('connection', (socket) => {
       state.combatLog.push({ text: `Player ${role} selected ${player.monster.name}.`, pId: role });
       if (state.players.p1.ready && state.players.p2.ready) {
         state.players.p1.ready = false; state.players.p2.ready = false;
-        raising.startRaisingPhase(state);
+        raising.start_raising_phase(state);
         captureTurnStart(roomCode, state);
       }
     }
 
     if (state.phase === "RAISING") {
       if (action === 'WORK') {
-        raising.performWork(state, role);
+        raising.perform_work(state, role);
         accepted = Boolean(player.pendingWork);
       }
-      if (action === 'DISTRIBUTE_WORK') accepted = raising.distributeWork(state, role, payload.gold, payload.xp);
+      if (action === 'DISTRIBUTE_WORK') accepted = raising.distribute_work(state, role, payload.gold, payload.xp);
       if (action === 'REST') {
-        raising.performRest(state, role);
+        raising.perform_rest(state, role);
         accepted = true;
       }
-      if (action === 'DRAFT_RIVER') accepted = raising.draftRiver(state, role, payload.index);
-      if (action === 'BUY_ITEM') accepted = raising.buyItem(state, role, payload.index);
-      if (action === 'LEVEL_UP') accepted = raising.levelUpStat(state, role, payload.stat);
-      if (action === 'TRANSMUTE_ALIGN') accepted = raising.transmuteAlignment(state, role, payload.element);
-      if (action === 'DRAFT_DISCARD') accepted = raising.draftDiscard(state, role, payload.index);
-      if (action === 'TRANSMUTE_MONSTER') accepted = raising.transmuteMonster(state, role, payload.monsterId);
+      if (action === 'DRAFT_RIVER') accepted = raising.draft_river(state, role, payload.index);
+      if (action === 'BUY_ITEM') accepted = raising.buy_item(state, role, payload.index);
+      if (action === 'LEVEL_UP') accepted = raising.level_up_stat(state, role, payload.stat);
+      if (action === 'TRANSMUTE_ALIGN') accepted = raising.transmute_alignment(state, role, payload.element);
+      if (action === 'DRAFT_DISCARD') accepted = raising.draft_discard(state, role, payload.index);
+      if (action === 'TRANSMUTE_MONSTER') accepted = raising.transmute_monster(state, role, payload.monsterId);
     }
 
     if (state.phase === 'RAISING' && action === 'SKIP_RAISING') {
-      raising.skipRaisingPhase(state);
+      raising.skip_raising_phase(state);
       turnStartSnapshots.delete(roomCode);
     }
 
     if (action === 'END_TURN') {
       if (state.phase === 'RAISING') {
-        raising.advanceRaisingTurn(state);
+        raising.advance_raising_turn(state);
         if (state.phase === 'RAISING') captureTurnStart(roomCode, state);
         else turnStartSnapshots.delete(roomCode);
       } else if (state.phase === 'BATTLE') {
-        advanceBattleTurn(state);
+        advance_battle_turn(state);
         captureTurnStart(roomCode, state);
       } else if (state.phase === 'FREEPLAY_DRAFT') {
         state.players[role].draftedThisTurn = false;
@@ -648,9 +650,9 @@ io.on('connection', (socket) => {
       state.combatLog.push({ text: `Player ${role} locked in their Monster Heart.`, pId: role });
       if (state.players.p1.ready && state.players.p2.ready) {
         if (state.battleNumber === 0) {
-          beginBattleOrderRollOff(state);
+          begin_battle_order_roll_off(state);
         } else {
-          initializeBattleBoard(state);
+          initialize_battle_board(state);
           captureTurnStart(roomCode, state);
         }
       }
@@ -678,7 +680,7 @@ io.on('connection', (socket) => {
           const otherPlayer = role === 'p1' ? 'p2' : 'p1';
           state.nextBattleFirstPlayer = payload.goFirst ? role : otherPlayer;
           state.battleOrderChoiceComplete = true;
-          initializeBattleBoard(state);
+          initialize_battle_board(state);
           captureTurnStart(roomCode, state);
         }
       } else if (state.battleOrderChooser !== role || state.battleOrderChoiceComplete) {
@@ -736,11 +738,11 @@ io.on('connection', (socket) => {
     }
 
     if (state.phase === "BATTLE") {
-      accepted = handleBattleAction(state, player, role, action, payload);
+      accepted = handle_battle_action(state, player, role, action, payload);
     }
 
     if (!accepted) {
-      helpers.finish_roll_capture();
+      random.finish_roll_capture();
       reject('That action is not legal with the current game state.');
       emitRoomState(roomCode);
       return;
@@ -751,7 +753,7 @@ io.on('connection', (socket) => {
         raisingPlayer.battleBaseStats = JSON.parse(JSON.stringify(raisingPlayer.stats));
       });
     }
-    finishBattle(state);
+    finish_battle(state);
     emitActionState();
     if (typeof acknowledge === 'function') acknowledge({ success: true });
   };
