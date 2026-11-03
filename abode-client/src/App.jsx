@@ -13,6 +13,16 @@ const SOCKET_SERVER_URL = 'http://localhost:3001'; //local testing
 const UI_COLORS = GAME_UI_COLORS.COLORS;
 const BATTLE_HIGHLIGHTS = GAME_UI_COLORS.BATTLE_HIGHLIGHTS;
 const GM_MODE_AVAILABLE = import.meta.env.DEV;
+const ABODE_IMAGES = {
+  WATER: '/images/abodes/Abodes-1.png',
+  FOREST: '/images/abodes/Abodes-2.png',
+  FIRE: '/images/abodes/Abodes-3.png',
+  MOUNTAIN: '/images/abodes/Abodes-4.png',
+  METAL: '/images/abodes/Abodes-5.png',
+  STAR: '/images/abodes/Abodes-6.png',
+  MOON: '/images/abodes/Abodes-7.png',
+  SUN: '/images/abodes/Abodes-8.png'
+};
 
 const getTestModeRole = (state, currentRole) => {
   const playerIds = ['p1', 'p2'];
@@ -53,6 +63,7 @@ const AlignmentText = ({ type }) => {
 
 const MonsterCard = ({ monster, onSelect }) => (
   <div onClick={onSelect} style={{ border: '2px solid black', padding: '15px', cursor: 'pointer', backgroundColor: 'white', width: '160px', textAlign: 'center' }}>
+    {monster.image && <img src={monster.image} alt={monster.name} loading="lazy" style={{ width: '100%', height: '180px', objectFit: 'contain' }} />}
     <h3 style={{ margin: '0 0 10px 0' }}>{monster.name}</h3>
     <div style={{ fontSize: '12px', marginBottom: '10px' }}><AlignmentText type={monster.alignment} /></div>
     <div style={{ fontSize: '12px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px', textAlign: 'left' }}>
@@ -1101,7 +1112,10 @@ export default function App() {
               {(gameState.centerAbodes || []).map((abode, idx) => (
                 <GameCard
                   key={idx}
-                  card={abode.geomancyOnTop || { name: abode.baseElement }}
+                  card={abode.geomancyOnTop || {
+                    name: abode.baseElement,
+                    image: ABODE_IMAGES[abode.baseElement]
+                  }}
                   gmMode={gmMode}
                   testMode={testMode}
                   isTarget={Boolean(selectedBattleOptions?.abodeSlots.includes(idx))}

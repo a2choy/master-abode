@@ -11,9 +11,12 @@ const makePlayer = (id, hand = []) => ({
   fieldZones: [null, null, null],
   monsterHeart: [],
   reliquary: [],
+  draftPool: [],
   inventory: [],
   stats: { vitality: 20, maxVitality: 20, power: 5, resolve: 3, speed: 3, mana: 10, faith: 5 },
-  flags: {}
+  flags: {},
+  gold: 20,
+  xp: 0
 });
 
 const makeState = () => ({
@@ -318,6 +321,44 @@ test('Crystal Orb discounts Spell Mana but not Spell Faith costs', () => {
   assert.equal(player.stats.faith, 0);
 });
 
+test('multiple Crystal Orbs stack but never reduce a Spell Mana cost below zero', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.inventory.push(getItem('I009'), getItem('I009'));
+  player.stats.mana = 1;
+  const spell = {
+    id: 'stacked-orb-test',
+    subType: 'SPELL',
+    cost: { mana: 3 },
+    effectType: 'GAIN_RESOURCE',
+    params: { type: 'mana', amount: 0 }
+  };
+
+  assert.equal(engine.can_pay_card_cost(player, spell), true);
+  assert.equal(engine.begin_card_resolution(state, player, spell), true);
+  assert.equal(player.stats.mana, 0);
+});
+
+test('Votive Figure and Lucky Cat only modify their matching resource gains', () => {
+  const player = makePlayer('p1');
+  player.inventory.push(getItem('I010'), getItem('I011'));
+
+  assert.equal(engine.gain_xp(player, 5), 7);
+  assert.equal(engine.gain_gold(player, 5), 27);
+  assert.equal(player.xp, 7);
+  assert.equal(player.gold, 27);
+});
+
+test('multiple Votive Figures and Lucky Cats stack independently', () => {
+  const player = makePlayer('p1');
+  player.inventory.push(getItem('I010'), getItem('I010'), getItem('I011'), getItem('I011'));
+
+  assert.equal(engine.gain_xp(player, 0), 4);
+  assert.equal(engine.gain_gold(player, 0), 24);
+  assert.equal(player.xp, 4);
+  assert.equal(player.gold, 24);
+});
+
 test('Green Tea heals up to maximum Vitality and consumes itself', () => {
   const state = makeState();
   const player = state.players.p1;
@@ -352,6 +393,19 @@ test('Monster Fan discards only selected River cards, refills, and consumes itse
   assert.equal(state.riverDiscard[0].name, 'Discard');
 });
 
+test('Monster Fan consumes itself without opening a choice when the River is empty', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  state.river = [];
+  state.riverDiscard = [];
+  player.inventory.push(getItem('I002'));
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(player.inventory.length, 0);
+  assert.equal(state.pendingInteraction, undefined);
+  assert.match(state.combatLog.at(-1).text, /River was empty/);
+});
+
 test('Gourmet Meal grants an extra Raising turn and has no effect outside Raising', () => {
   const state = makeState();
   const player = state.players.p1;
@@ -359,14 +413,37 @@ test('Gourmet Meal grants an extra Raising turn and has no effect outside Raisin
   player.inventory.push(getItem('I004'));
 
   assert.equal(engine.use_item(state, player, 0), true);
-  assert.equal(player.flags.extraRaisingTurns, 1);
+  assert.deepEqual(player.actionBonuses, [{
+    id: 'GOURMET_MEAL',
+    action: 'RAISING_TURN',
+    remainingUses: 1
+  }]);
   assert.equal(player.inventory.length, 0);
 
   state.phase = 'BATTLE';
   player.inventory.push(getItem('I004'));
   assert.equal(engine.use_item(state, player, 0), true);
-  assert.equal(player.flags.extraRaisingTurns, 1);
+  assert.deepEqual(player.actionBonuses, [{
+    id: 'GOURMET_MEAL',
+    action: 'RAISING_TURN',
+    remainingUses: 1
+  }]);
   assert.equal(player.inventory.length, 0);
+});
+
+test('Gourmet Meals accumulate extra Raising turns', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  state.phase = 'RAISING';
+  player.inventory.push(getItem('I004'), getItem('I004'));
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.deepEqual(player.actionBonuses, [{
+    id: 'GOURMET_MEAL',
+    action: 'RAISING_TURN',
+    remainingUses: 2
+  }]);
 });
 
 test('Magic Mango permanently increases the chosen stat and consumes itself', () => {
@@ -379,6 +456,18 @@ test('Magic Mango permanently increases the chosen stat and consumes itself', ()
   assert.equal(player.inventory.length, 0);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { stat: 'power' }), true);
   assert.equal(player.stats.power, 6);
+});
+
+test('Magic Mango keeps its interaction open for an invalid stat choice', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.inventory.push(getItem('I005'));
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { stat: 'gold' }), false);
+  assert.equal(state.pendingInteraction.type, 'ITEM_LEVEL_UP');
+  assert.equal(player.stats.power, 5);
+  assert.equal(player.inventory.length, 0);
 });
 
 test('Offering Fruit drafts a selected discard card without using the Raising action', () => {
@@ -421,6 +510,24 @@ test('Looking Glass drafts one of the top ten River cards without using the Rais
   assert.equal(player.mainActionTaken, true);
 });
 
+test('Offering Fruit and Looking Glass consume themselves when no cards are available', () => {
+  const offeringState = makeState();
+  const offeringPlayer = offeringState.players.p1;
+  offeringState.riverDiscard = [];
+  offeringPlayer.inventory.push(getItem('I006'));
+  assert.equal(engine.use_item(offeringState, offeringPlayer, 0), true);
+  assert.equal(offeringPlayer.inventory.length, 0);
+  assert.match(offeringState.combatLog.at(-1).text, /River Discard was empty/);
+
+  const lookingState = makeState();
+  const lookingPlayer = lookingState.players.p1;
+  lookingState.riverDeck = [];
+  lookingPlayer.inventory.push(getItem('I007'));
+  assert.equal(engine.use_item(lookingState, lookingPlayer, 0), true);
+  assert.equal(lookingPlayer.inventory.length, 0);
+  assert.match(lookingState.combatLog.at(-1).text, /River Deck was empty/);
+});
+
 test('Slingstone adds damage to Attacks but not Spells', () => {
   const state = makeState();
   state.players.p1.inventory.push(getItem('I012'));
@@ -428,6 +535,15 @@ test('Slingstone adds damage to Attacks but not Spells', () => {
   assert.equal(engine.deal_damage(state, 'p2', 3, 'ATTACK', { sourceId: 'p1' }), 4);
   assert.equal(engine.deal_damage(state, 'p2', 3, 'SPELL', { sourceId: 'p1' }), 3);
   assert.equal(state.players.p2.stats.vitality, 13);
+});
+
+test('multiple Slingstones stack and do not affect damage without an Attack source', () => {
+  const state = makeState();
+  state.players.p1.inventory.push(getItem('I012'), getItem('I012'));
+
+  assert.equal(engine.deal_damage(state, 'p2', 3, 'ATTACK', { sourceId: 'p1' }), 5);
+  assert.equal(engine.deal_damage(state, 'p2', 3, 'ATTACK'), 3);
+  assert.equal(state.players.p2.stats.vitality, 12);
 });
 
 test('Funny Flower heals fully, then lowers the chosen stat and consumes itself', () => {
@@ -444,6 +560,18 @@ test('Funny Flower heals fully, then lowers the chosen stat and consumes itself'
   assert.equal(player.inventory.length, 0);
 });
 
+test('Funny Flower rejects an invalid stat choice without consuming another item', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.stats.vitality = 5;
+  player.inventory.push(getItem('I016'));
+
+  assert.equal(engine.use_item(state, player, 0), true);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { stat: 'gold' }), false);
+  assert.equal(player.stats.vitality, 20);
+  assert.equal(player.inventory.length, 0);
+  assert.equal(state.pendingInteraction.type, 'ITEM_LEVEL_DOWN');
+});
 test('multi-resource card costs pay each listed resource without allowing negative resources', () => {
   const state = makeState();
   const player = state.players.p1;
@@ -505,6 +633,16 @@ test('Ichor waits for the player to choose whether to revive at zero Vitality', 
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { useIchor: true }), true);
   assert.equal(player.stats.vitality, 10);
   assert.equal(player.inventory.length, 0);
+});
+
+test('Ichor cannot be used while the player is above zero Vitality', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.inventory.push({ id: 'I013', name: 'Ichor' });
+
+  assert.equal(engine.lose_vitality(player, 0, state), 0);
+  assert.equal(state.pendingInteraction, undefined);
+  assert.equal(player.inventory.length, 1);
 });
 
 test('declining Ichor leaves the player at zero Vitality and keeps Ichor', () => {
@@ -578,6 +716,16 @@ test('Seafood Meal does not grant its next-roll bonus if Vitality remains below 
   assert.equal(engine.use_item(state, player, 0), true);
   assert.ok(player.stats.vitality < player.stats.maxVitality);
   assert.deepEqual(player.rollBonuses, []);
+});
+
+test('Mulligan Cube is reserved for the server roll-response flow', () => {
+  const state = makeState();
+  const player = state.players.p1;
+  player.inventory.push(getItem('I014'));
+
+  assert.equal(engine.use_item(state, player, 0), false);
+  assert.equal(player.inventory.length, 1);
+  assert.equal(state.pendingInteraction, undefined);
 });
 
 test('only Treasures can be placed face up, and both allowed field states can activate for their owner', () => {

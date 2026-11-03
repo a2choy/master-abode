@@ -40,8 +40,8 @@ const createStats = ({
   const get_vitality_policy = (player, state) => {
     const isBattle = state?.phase === 'BATTLE';
     return {
-      canOverheal: isBattle && ['Banyan', 'Wisp'].includes(player.monster?.name),
-      mirrorsMana: isBattle && player.monster?.name === 'Wisp'
+      canOverheal: isBattle && ['M002', 'M018'].includes(player.monster?.id),
+      mirrorsMana: isBattle && player.monster?.id === 'M018'
     };
   };
   const sync_monster_resources_after_vitality_change = (player, state) => {
@@ -83,9 +83,13 @@ const createStats = ({
     heal_vitality(player, 1, state);
   };
 
-  const get_passive_bonus = (player, target) => (player.inventory || [])
-    .filter(item => item.effectType === 'PASSIVE_MODIFIER' && item.params?.target === target)
-    .reduce((bonus, item) => bonus + (Number(item.params?.value) || 0), 0);
+  const get_passive_modifiers = (player, target, predicate = () => true) => (player.inventory || [])
+    .filter(item => item.effectType === 'PASSIVE_MODIFIER'
+      && item.params?.target === target
+      && predicate(item.params, item))
+    .map(item => item.params);
+  const get_passive_bonus = (player, target, predicate = () => true) => get_passive_modifiers(player, target, predicate)
+    .reduce((bonus, params) => bonus + (Number(params.value) || 0), 0);
   const get_attack_damage_bonus = source => get_passive_bonus(source, 'attack_damage');
 
   const get_effective_stats = (state, playerId) => {
@@ -97,7 +101,7 @@ const createStats = ({
   };
 
   const resolve_mana_change_triggers = (target, state, manaChange) => {
-    if (state?.phase !== 'BATTLE' || target.monster?.name !== 'Wisp' || manaChange === 0) return;
+    if (state?.phase !== 'BATTLE' || target.monster?.id !== 'M018' || manaChange === 0) return;
     if (manaChange > 0) heal_vitality(target, manaChange, state);
     else lose_vitality(target, -manaChange, state);
   };
@@ -154,7 +158,7 @@ const createStats = ({
   const get_monster_alignment_count = (monster, alignment) => {
     if (!monster || !alignment) return 0;
     if (monster.alignment !== alignment && monster.alignment !== 'ALL') return 0;
-    return monster.name === 'World Turtle' ? 3 : 1;
+    return monster.id === 'M011' ? 3 : 1;
   };
   const count_total_field_alignments = (state, alignment) => (
     count_abode_field_alignments(state, alignment)
@@ -170,13 +174,16 @@ const createStats = ({
     )).length
   );
 
-  const apply_temp_stat = (target, stat, amount) => {
+  const apply_temp_stat = (target, stat, amount, source = null, duration = 'CALCULATION') => {
     target.tempStats = target.tempStats || {};
     target.tempStats[stat] = (target.tempStats[stat] || 0) + amount;
+    target.tempStatModifiers = target.tempStatModifiers || [];
+    target.tempStatModifiers.push({ stat, amount, source, duration });
   };
   const clear_temp_stats = target => {
     target.tempStats = target.tempStats || {};
     Object.keys(target.tempStats).forEach(stat => delete target.tempStats[stat]);
+    target.tempStatModifiers = [];
   };
 
   const apply_monster_stat_bonus = (player, stat, amount = 1, state = null) => {
@@ -201,7 +208,7 @@ const createStats = ({
     increase_speed, decrease_speed, get_stat, get_cross_stat_gap, get_absolute_stat_gap,
     get_vitality_policy, sync_monster_resources_after_vitality_change, queue_ichor_choice,
     lose_vitality, heal_vitality, increase_max_vitality,
-    get_passive_bonus, get_attack_damage_bonus, get_treasure_stat_bonus, get_effective_stats,
+    get_passive_modifiers, get_passive_bonus, get_attack_damage_bonus, get_treasure_stat_bonus, get_effective_stats,
     resolve_mana_change_triggers, gain_mana, spend_mana, gain_faith, spend_faith,
     gain_gold, spend_gold, gain_xp, spend_xp,
     get_active_alignment, get_monster_alignment_count, count_exposed_abode_alignments,

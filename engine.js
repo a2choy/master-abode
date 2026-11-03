@@ -38,6 +38,7 @@ const {
   heal_vitality,
   increase_max_vitality,
   sync_monster_resources_after_vitality_change,
+  get_passive_modifiers,
   get_passive_bonus,
   get_attack_damage_bonus,
   get_treasure_stat_bonus,
@@ -74,7 +75,7 @@ const monsterEffects = createMonsterEffects({
 const {
   update_dynamic_monster_stats,
   queue_monster_stat_choice,
-  queue_new_water_alignment_choices,
+  resolve_alignment_created_triggers,
   change_alignment_with_ability,
   activate_monster_ability
 } = monsterEffects;
@@ -131,6 +132,12 @@ const spellEffects = createSpellEffects({
 const { resolve_scaled_spell_damage } = spellEffects;
 
 const GAME_ALIGNMENTS = ["WATER", "FOREST", "FIRE", "MOUNTAIN", "METAL", "STAR", "MOON", "SUN"];
+const get_alignment_counts = state => Object.fromEntries(
+  GAME_ALIGNMENTS.map(alignment => [
+    alignment,
+    count_total_field_alignments(state, alignment)
+  ])
+);
 
 // ==========================================
 // DECK & DRAW UTILITIES
@@ -185,12 +192,12 @@ const remove_top_geomancy = (state, abodeSlot) => {
   const abode = state.centerAbodes[abodeSlot];
   if (!abode?.geomancyOnTop) return null;
 
-  const waterBefore = count_total_field_alignments(state, 'WATER');
+  const priorCounts = get_alignment_counts(state);
   const removed = abode.geomancyOnTop;
   const owner = state.players[removed.controllerId];
   owner?.reliquary.push(removed);
   abode.geomancyOnTop = abode.coveredGeomancies?.pop() || null;
-  queue_new_water_alignment_choices(state, waterBefore);
+  resolve_alignment_created_triggers(state, priorCounts);
   update_dynamic_monster_stats(state);
   return removed;
 };
@@ -198,14 +205,14 @@ const remove_top_geomancy = (state, abodeSlot) => {
 const shuffle_abode = (state, abodeSlot) => {
   const abode = state.centerAbodes?.[abodeSlot];
   if (!abode || abode.geomancyOnTop || !abode.baseElement) return false;
-  const waterBefore = count_total_field_alignments(state, 'WATER');
+  const priorCounts = get_alignment_counts(state);
   state.abodeDeck = state.abodeDeck || [];
   state.abodeDeck.push(abode.baseElement);
   state.abodeDeck = shuffle_array(state.abodeDeck);
   const replacement = state.abodeDeck.pop();
   if (replacement === undefined) return false;
   abode.baseElement = replacement;
-  queue_new_water_alignment_choices(state, waterBefore);
+  resolve_alignment_created_triggers(state, priorCounts);
   update_dynamic_monster_stats(state);
   return true;
 };
@@ -216,11 +223,11 @@ const shuffle_top_geomancy_into_heart = (state, abodeSlot) => {
   const ownerId = geomancy?.ownerId || geomancy?.controllerId;
   const owner = state.players?.[ownerId];
   if (!geomancy || !owner) return false;
-  const waterBefore = count_total_field_alignments(state, 'WATER');
+  const priorCounts = get_alignment_counts(state);
   abode.geomancyOnTop = abode.coveredGeomancies?.pop() || null;
   owner.monsterHeart.push(geomancy);
   owner.monsterHeart = shuffle_array(owner.monsterHeart);
-  queue_new_water_alignment_choices(state, waterBefore);
+  resolve_alignment_created_triggers(state, priorCounts);
   update_dynamic_monster_stats(state);
   return true;
 };
@@ -327,7 +334,7 @@ const initialize_battle_abilities = state => {
   });
   ['p1', 'p2'].forEach(playerId => {
     const player = state.players[playerId];
-    if (player.monster?.name === 'Mimic' && player.monsterHeart.length > 0) {
+    if (player.monster?.id === 'M015' && player.monsterHeart.length > 0) {
       queue_pending_interaction(state, 'MIMIC_BATTLE_START', playerId, {
         cards: cardEngine.get_search_choices(player.monsterHeart),
         fieldSlots: player.fieldZones.flatMap((card, index) => card ? [] : [index])
@@ -342,7 +349,7 @@ const initialize_battle_abilities = state => {
 
 const resolve_automobile_overload = (target, state) => {
   if (state?.phase !== 'BATTLE'
-      || target.monster?.name !== 'Automobile'
+      || target.monster?.id !== 'M020'
       || target.stats.mana < GAME_RULES.AUTOMOBILE_MAX_DRAW_LIMIT) return false;
   const lostMana = target.stats.mana;
   target.stats.mana = 0;
@@ -472,7 +479,7 @@ const activate_field_card = (state, playerId, fieldSlot) => {
 };
 
 const play_geomancy = (player, cardIndex, abodeSlot, state) => {
-  const waterBefore = count_total_field_alignments(state, 'WATER');
+  const priorCounts = get_alignment_counts(state);
   const geomancy = player.hand.splice(cardIndex, 1)[0];
   const abode = state.centerAbodes[abodeSlot];
   abode.coveredGeomancies = abode.coveredGeomancies || [];
@@ -480,7 +487,7 @@ const play_geomancy = (player, cardIndex, abodeSlot, state) => {
   geomancy.alignment = geomancy.params?.alignment || geomancy.params?.element;
   geomancy.controllerId = player.id;
   state.centerAbodes[abodeSlot].geomancyOnTop = geomancy;
-  queue_new_water_alignment_choices(state, waterBefore);
+  resolve_alignment_created_triggers(state, priorCounts);
   update_dynamic_monster_stats(state);
 };
 
@@ -499,10 +506,10 @@ const discard_geomancy = (state, playerId, abodeSlot) => {
 
 const change_monster_alignment = (player, newAlignment, state = null) => {
   if (!player?.monster) return false;
-  const waterBefore = state ? count_total_field_alignments(state, 'WATER') : 0;
+  const priorCounts = state ? get_alignment_counts(state) : null;
   player.monster.alignment = newAlignment;
   if (state) {
-    queue_new_water_alignment_choices(state, waterBefore);
+    resolve_alignment_created_triggers(state, priorCounts);
     update_dynamic_monster_stats(state);
   }
   return true;
@@ -511,10 +518,10 @@ const change_monster_alignment = (player, newAlignment, state = null) => {
 const set_abode_alignment = (state, abodeSlot, alignment, exposedCard = false) => {
   const abode = state.centerAbodes?.[abodeSlot];
   if (!abode || !GAME_ALIGNMENTS.includes(alignment)) return false;
-  const waterBefore = count_total_field_alignments(state, 'WATER');
+  const priorCounts = get_alignment_counts(state);
   if (exposedCard && abode.geomancyOnTop) abode.geomancyOnTop.element = alignment;
   else abode.baseElement = alignment;
-  queue_new_water_alignment_choices(state, waterBefore);
+  resolve_alignment_created_triggers(state, priorCounts);
   update_dynamic_monster_stats(state);
   return true;
 };
@@ -541,11 +548,11 @@ const get_effective_cost = (player, baseCost, resourceType, discountScaling, car
   }
 
   if (cardSubType === 'SPELL') {
-    const spellCostModifier = (player.inventory || [])
-      .filter(item => item.effectType === 'PASSIVE_MODIFIER'
-        && item.params?.target === 'spell_cost'
-        && item.params?.resource === resourceType)
-      .reduce((total, item) => total + (Number(item.params?.value) || 0), 0);
+    const spellCostModifier = get_passive_bonus(
+      player,
+      'spell_cost',
+      params => params.resource === resourceType
+    );
     discount -= spellCostModifier;
   }
 
@@ -750,7 +757,7 @@ const continue_after_discard = (state, continuation, discarded) => {
 const attempt_effect_discard = (state, target, continuation, declinedPlayers = []) => {
   const laddyPlayerId = ['p1', 'p2'].find(playerId => (
     !declinedPlayers.includes(playerId)
-      && state.players[playerId].monster?.name === 'Laddy'
+      && state.players[playerId].monster?.id === 'M019'
       && state.players[playerId].stats.vitality >= 2
   ));
   if (laddyPlayerId) {
@@ -1033,7 +1040,7 @@ const begin_attack_ability = (state, player, card, options) => {
   if (options.attackAbilityResolved || card.subType !== 'ATTACK') return false;
   const opponentId = player.id === 'p1' ? 'p2' : 'p1';
 
-  if (player.monster?.name === 'Horangi') {
+  if (player.monster?.id === 'M007') {
     const targets = get_field_discard_targets(state);
     if (targets.length > 0) {
       set_pending_interaction(state, 'HORANGI_DISCARD_CHOICE', player.id, {
@@ -1045,7 +1052,7 @@ const begin_attack_ability = (state, player, card, options) => {
     }
   }
 
-  if (player.monster?.name === 'Sea Creature') {
+  if (player.monster?.id === 'M016') {
     const targets = (state.centerAbodes || []).map((abode, index) => ({
       index,
       name: get_active_alignment(abode)
@@ -1071,7 +1078,7 @@ const continue_card_resolution = (state, player, card, options = {}) => {
     resumeStackDepth: options.resumeStackDepth ?? (state.pendingInteractionStack?.length || 0)
   };
   if (card.subType === 'SPELL'
-      && player.monster?.name === 'Mahoraga'
+      && player.monster?.id === 'M004'
       && player.abilityCounters?.mahoragaSpellTurn !== state.turnNumber) {
     player.abilityCounters = player.abilityCounters || {};
     player.abilityCounters.mahoragaSpellTurn = state.turnNumber;
@@ -1137,7 +1144,7 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
   }
 
   if (card.subType === 'ATTACK'
-      && opponent.monster?.name === 'Mushroomin'
+      && opponent.monster?.id === 'M017'
       && !options.toxicSporesResolved) {
     set_pending_interaction(state, 'MUSHROOMIN_TOXIC_SPORES', opponentId, {
       attackerId: player.id,
@@ -1266,22 +1273,41 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
     case "MODIFY_DRAW":
       if (card.params?.targetPhase === 'next_turn_start'
           && Number.isInteger(card.params?.targetHandSize)) {
-        player.flags = player.flags || {};
-        player.flags.accumulationActive = true;
+          player.drawModifiers = player.drawModifiers || [];
+          player.drawModifiers.push({
+            id: card.id,
+            target: 'TURN_START_DRAW',
+            operation: 'SET_HAND_TARGET',
+            value: card.params.targetHandSize,
+            remainingUses: 1
+          });
       }
       break;
 
     case "DRAW_PENALTY":
       // Properly accumulates penalties (e.g., Psychic Damage stacking)
       resolvedValue = card.params?.amount || 1;
-      opponent.flags = opponent.flags || {};
-      opponent.flags.drawPenaltyNextTurn = (opponent.flags.drawPenaltyNextTurn || 0) + resolvedValue;
+      opponent.drawModifiers = opponent.drawModifiers || [];
+      opponent.drawModifiers.push({
+        id: card.id,
+        target: 'TURN_START_DRAW',
+        operation: 'SUBTRACT',
+        value: resolvedValue,
+        remainingUses: 1
+      });
       break;
 
     case "DEBUFF_OPPONENT": {
-      opponent.flags = opponent.flags || {};
-      opponent.flags.drawPenaltyNextTurn = (opponent.flags.drawPenaltyNextTurn || 0)
-        + (card.params?.drawReduction || 0);
+      opponent.drawModifiers = opponent.drawModifiers || [];
+      if (card.params?.drawReduction) {
+        opponent.drawModifiers.push({
+          id: card.id,
+          target: 'TURN_START_DRAW',
+          operation: 'SUBTRACT',
+          value: card.params.drawReduction,
+          remainingUses: 1
+        });
+      }
       opponent.flags.spellDamageAtTurnStart = opponent.flags.spellDamageAtTurnStart || [];
       opponent.flags.spellDamageAtTurnStart.push({
         sourcePlayerId: player.id,
@@ -2148,8 +2174,20 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
-      state.combatLog.push({ text: `${playerId} increased ${payload.stat} with a Monster Ability.`, pId: playerId });
-      if (interaction.resume?.type === 'RESUME_ATTACK_EFFECT') {
+      if (interaction.remaining > 1) {
+        set_pending_interaction(state, 'MONSTER_STAT_CHOICE', playerId, {
+          message: interaction.message,
+          stats: interaction.stats,
+          remaining: interaction.remaining - 1,
+          source: interaction.source
+        });
+      } else {
+        state.combatLog.push({
+          text: `${playerId} increased ${payload.stat} with ${interaction.source || 'a Monster Ability'}.`,
+          pId: playerId
+        });
+      }
+      if (interaction.resume?.type === 'RESUME_ATTACK_EFFECT' && interaction.remaining <= 1) {
         const resume = interaction.resume;
         resolve_card_effect(state, state.players[resume.playerId], resume.card, null, resume.options || {});
       }
@@ -2338,7 +2376,14 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         }
       } else if (payload.choice === 'DRAW_PENALTY') {
         const attacker = state.players[interaction.attackerId];
-        attacker.flags.drawPenaltyNextTurn = (attacker.flags.drawPenaltyNextTurn || 0) + 1;
+        attacker.drawModifiers = attacker.drawModifiers || [];
+        attacker.drawModifiers.push({
+          id: interaction.card?.id || 'MUSHROOMIN_TOXIC_SPORES',
+          target: 'TURN_START_DRAW',
+          operation: 'SUBTRACT',
+          value: 1,
+          remainingUses: 1
+        });
       } else if (payload.choice === 'DAMAGE') {
         const parsedDice = parse_dice_expression('1d4');
         const damage = roll_dice_for_player(player, parsedDice.sides, parsedDice.count)
@@ -2581,6 +2626,7 @@ module.exports = {
   get_monster_alignment_count, count_exposed_abode_alignments,
   count_abode_field_alignments, count_total_field_alignments,
   get_absolute_stat_gap, get_cross_stat_gap, get_treasure_stat_bonus, get_effective_stats,
+  get_passive_modifiers,
   update_dynamic_monster_stats,
   mill_cards, discard_from_hand, set_card_face_down,
   discard_from_field, get_battle_card_options, place_card_on_field, can_activate_field_card, activate_field_card,

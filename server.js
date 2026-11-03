@@ -10,6 +10,12 @@ const random = require('./random');
 const decks = require('./decks');
 const engine = require('./engine');
 const raising = require('./raising');
+const {
+  MULLIGAN_ITEM_ID,
+  get_mulligan_eligible_player,
+  create_mulligan_interaction,
+  is_valid_mulligan_roll
+} = require('./mulligan');
 const { handleGMOverride } = require('./gm');
 const {
   initialize_battle_board,
@@ -204,11 +210,10 @@ function createBasePlayer(id) {
     },
     effectiveStats: null,
     rollBonuses: [],
+    drawModifiers: [],
+    actionBonuses: [],
+    tempStatModifiers: [],
     flags: {
-      drawPenaltyNextTurn: 0, // Number of cards to subtract from the next turn-start draw.
-      extraRaisingTurns: 0, // Number of additional Raising turns granted.
-      accumulationActive: false, // Draw up to the Accumulation target hand size.
-      latteStonesActive: false // Draw up to the Latte Stones target hand size.
     },
     pendingWork: null
   };
@@ -344,8 +349,7 @@ io.on('connection', (socket) => {
       }
 
       const rerollIndex = payload.rollIndex;
-      if (rerollIndex !== null
-          && (!Number.isInteger(rerollIndex) || !interaction.rolls.some(roll => roll.index === rerollIndex))) {
+      if (!is_valid_mulligan_roll(interaction, rerollIndex)) {
         reject('Choose one of the dice shown in the Mulligan prompt, or keep the roll.');
         return;
       }
@@ -357,7 +361,7 @@ io.on('connection', (socket) => {
         skipPromptPlayerIds.push(role);
       } else {
         const owner = restoredState.players[role];
-        const cubeIndex = owner.inventory.findIndex(item => item.id === 'I014');
+        const cubeIndex = owner.inventory.findIndex(item => item.id === MULLIGAN_ITEM_ID);
         if (cubeIndex === -1) {
           reject('This player no longer has a Mulligan Cube.');
           return;
@@ -384,23 +388,15 @@ io.on('connection', (socket) => {
     const emitActionState = () => {
       const rolls = random.finish_roll_capture();
       if (rolls.length > 0) {
-        const skippedPlayers = new Set(rollReplay?.skipPromptPlayerIds || []);
-        const responderId = ['p1', 'p2'].find(playerId => (
-          !skippedPlayers.has(playerId)
-          && rolls.some(roll => roll.playerId === playerId)
-          && state.players[playerId].inventory.some(item => item.id === 'I014')
-        ));
+        const responderId = get_mulligan_eligible_player(
+          state,
+          rolls,
+          rollReplay?.skipPromptPlayerIds || []
+        );
         if (responderId) {
-          const eligibleRolls = rolls
-            .filter(roll => roll.playerId === responderId)
-            .map(({ index, sides, value, bonus = 0, playerId }) => ({ index, sides, value, bonus, playerId }));
           const replaySnapshot = JSON.parse(JSON.stringify(preActionSnapshot));
           rooms[roomCode] = JSON.parse(JSON.stringify(preActionSnapshot));
-          rooms[roomCode].pendingInteraction = {
-            type: 'MULLIGAN_ROLL',
-            playerId: responderId,
-            rolls: eligibleRolls
-          };
+          rooms[roomCode].pendingInteraction = create_mulligan_interaction(responderId, rolls);
           diceReplaySnapshots.set(roomCode, {
             snapshot: replaySnapshot,
             request,

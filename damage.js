@@ -63,15 +63,15 @@ const createDamage = ({
 
   const apply_damage_reduction = (target, type, amount) => {
     let reducedAmount = amount;
-    if (target.monster?.name === 'Armor' && reducedAmount >= 2) reducedAmount -= 1;
+    if (target.monster?.id === 'M010' && reducedAmount >= 2) reducedAmount -= 1;
     if (type === 'ATTACK'
-        && target.monster?.name === 'Celestial Maiden'
+        && target.monster?.id === 'M021'
         && reducedAmount > 0) reducedAmount = 1;
     return reducedAmount;
   };
 
   const resolve_damage_taken_triggers = (state, target, type, damageTaken) => {
-    if (damageTaken > 0 && type === 'SPELL' && target.monster?.name === 'Salamander') {
+    if (damageTaken > 0 && type === 'SPELL' && target.monster?.id === 'M013') {
       queueMonsterStatChoice(state, target.id, 'Salamander gained +1 to a chosen stat after taking Spell damage.');
     }
     if (damageTaken <= 0 || !target?.fieldZones) return;

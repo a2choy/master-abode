@@ -18,16 +18,16 @@ const createMonsterEffects = ({
 
       const previousBonuses = player.dynamicMonsterStatBonuses || {};
       const nextBonuses = { power: 0, resolve: 0, speed: 0 };
-      const monsterName = player.monster?.name;
+      const monsterId = player.monster?.id;
 
-      if (state.phase === 'BATTLE' && monsterName === 'Mara') {
+      if (state.phase === 'BATTLE' && monsterId === 'M003') {
         const opponentId = playerId === 'p1' ? 'p2' : 'p1';
         nextBonuses.speed = Math.abs(player.stats.faith - (state.players[opponentId]?.stats?.faith || 0));
-      } else if (state.phase === 'BATTLE' && monsterName === 'Garuda') {
+      } else if (state.phase === 'BATTLE' && monsterId === 'M009') {
         nextBonuses.speed = ['STAR', 'MOON', 'SUN'].reduce((count, alignment) => (
           count + countTotalFieldAlignments(state, alignment)
         ), 0);
-      } else if (state.phase === 'BATTLE' && monsterName === 'Sylph') {
+      } else if (state.phase === 'BATTLE' && monsterId === 'M012') {
         const matchingAbodes = countAbodeFieldAlignments(state, player.monster.alignment);
         nextBonuses.power = matchingAbodes;
         nextBonuses.resolve = matchingAbodes;
@@ -59,17 +59,35 @@ const createMonsterEffects = ({
     });
   };
 
-  const queue_new_water_alignment_choices = (state, priorCount) => {
+  const resolve_alignment_created_triggers = (state, priorCounts) => {
     if (state.phase !== 'BATTLE') return;
-    const newAlignments = Math.max(0, countTotalFieldAlignments(state, 'WATER') - priorCount);
-    if (newAlignments === 0) return;
-    const choices = ['p1', 'p2']
-      .filter(playerId => state.players[playerId].monster?.name === 'Ayuyu')
-      .map(playerId => ({ playerId, remaining: newAlignments }));
-    if (choices.length === 0) return;
-    queuePendingInteraction(state, 'WATER_STAT_CHOICE', choices[0].playerId, {
-      message: 'Ayuyu gained +1 to a chosen stat because a Water alignment was created.',
-      choices
+    const alignmentsCreated = alignments.map(alignment => ({
+      alignment,
+      amount: Math.max(
+        0,
+        countTotalFieldAlignments(state, alignment) - (priorCounts[alignment] || 0)
+      )
+    })).filter(entry => entry.amount > 0);
+
+    alignmentsCreated.forEach(({ alignment, amount }) => {
+      ['p1', 'p2'].forEach(playerId => {
+        const monster = state.players[playerId].monster;
+        (monster?.triggers || [])
+          .filter(trigger => (
+            trigger.event === 'ALIGNMENT_CREATED'
+            && trigger.alignment === alignment
+          ))
+          .forEach(trigger => {
+            if (trigger.effect !== 'STAT_CHOICE') return;
+            const remaining = amount * (Number(trigger.amount) || 1);
+            queuePendingInteraction(state, 'MONSTER_STAT_CHOICE', playerId, {
+              message: `${monster.name} gained ${remaining} stat increase(s) because a ${alignment} alignment was created.`,
+              stats: bonusStats,
+              remaining,
+              source: monster.id
+            });
+          });
+      });
     });
   };
 
@@ -78,10 +96,13 @@ const createMonsterEffects = ({
     if (state.phase !== 'BATTLE'
         || !player
         || !alignments.includes(alignment)
-        || player.monster?.name !== 'Sleyeme') return false;
-    const waterBefore = countTotalFieldAlignments(state, 'WATER');
+        || player.monster?.id !== 'M001') return false;
+    const priorCounts = Object.fromEntries(alignments.map(currentAlignment => [
+      currentAlignment,
+      countTotalFieldAlignments(state, currentAlignment)
+    ]));
     player.monster.alignment = alignment;
-    queue_new_water_alignment_choices(state, waterBefore);
+    resolve_alignment_created_triggers(state, priorCounts);
     state.combatLog.push({ text: `Player ${playerId} changed Sleyeme’s Alignment to ${alignment}.`, pId: playerId });
     return true;
   };
@@ -93,11 +114,11 @@ const createMonsterEffects = ({
         || state.pendingInteraction
         || !player?.monster) return false;
 
-    if (player.monster.name === 'Sleyeme' && payload.ability === 'CHANGE_ALIGNMENT') {
+    if (player.monster.id === 'M001' && payload.ability === 'CHANGE_ALIGNMENT') {
       return change_alignment_with_ability(state, playerId, payload.alignment || payload.element);
     }
 
-    if (player.monster.name === 'Deva' && payload.ability === 'TERRAFORM') {
+    if (player.monster.id === 'M005' && payload.ability === 'TERRAFORM') {
       if (player.stats.faith < 2 || !state.centerAbodes?.length) return false;
       setPendingInteraction(state, 'DEVA_TERRAFORM', playerId, {
         targets: state.centerAbodes.map((abode, index) => ({
@@ -119,7 +140,7 @@ const createMonsterEffects = ({
   return {
     update_dynamic_monster_stats,
     queue_monster_stat_choice,
-    queue_new_water_alignment_choices,
+    resolve_alignment_created_triggers,
     change_alignment_with_ability,
     activate_monster_ability
   };

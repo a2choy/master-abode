@@ -90,6 +90,7 @@ const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightCo
           <img
             src={card.image}
             alt={card.name || 'Card'}
+            loading="lazy"
             style={{ width: '100%', height: '100%', objectFit: 'contain' }}
           />
           {costColor && displayedCost !== null && (
@@ -133,7 +134,7 @@ const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightCo
         >
           <div style={{ width: '100%', height: '150px', flexShrink: 0, border: '1px dashed #999', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', color: '#777', fontSize: '12px' }}>
             {card.image
-              ? <img src={card.image} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+              ? <img src={card.image} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
               : 'CARD ART'}
           </div>
           <strong style={{ fontSize: '22px', lineHeight: 1.15 }}>{card.name}</strong>

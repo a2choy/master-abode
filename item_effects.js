@@ -53,7 +53,14 @@ const create_item_effects = ({ healVitality, parseDiceExpression, rollDiceForPla
       }
       case 'I004':
         if (state.phase === 'RAISING') {
-          player.flags.extraRaisingTurns = (player.flags.extraRaisingTurns || 0) + 1;
+          player.actionBonuses = player.actionBonuses || [];
+          const extraTurn = player.actionBonuses.find(bonus => bonus.action === 'RAISING_TURN');
+          if (extraTurn) extraTurn.remainingUses += 1;
+          else player.actionBonuses.push({
+            id: 'GOURMET_MEAL',
+            action: 'RAISING_TURN',
+            remainingUses: 1
+          });
           state.combatLog.push({ text: `Player ${player.id} will take an extra Raising turn.`, pId: player.id });
         } else {
           state.combatLog.push({

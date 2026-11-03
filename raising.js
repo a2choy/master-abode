@@ -68,8 +68,12 @@ const start_raising_phase = (state) => {
 
 const advance_raising_turn = (state) => {
   const endingPlayer = state.players[state.activePlayer];
-  if (endingPlayer.flags.extraRaisingTurns > 0) {
-    endingPlayer.flags.extraRaisingTurns -= 1;
+  const extraTurn = (endingPlayer.actionBonuses || []).find(bonus => (
+    bonus.action === 'RAISING_TURN' && bonus.remainingUses > 0
+  ));
+  if (extraTurn) {
+    extraTurn.remainingUses -= 1;
+    endingPlayer.actionBonuses = endingPlayer.actionBonuses.filter(bonus => bonus.remainingUses > 0);
     endingPlayer.draftedThisTurn = false;
     endingPlayer.mainActionTaken = false;
     state.combatLog.push({ text: `Player ${endingPlayer.id} took an extra Raising turn.`, pId: endingPlayer.id, important: true });
@@ -128,7 +132,10 @@ const perform_work = (state, playerId) => {
   const d1 = d1Roll.value;
   const d2 = d2Roll.value;
   const rolledFatigue = random.roll_dice(player, GAME_RULES.DICE_WORK_FATIGUE);
-  const fatigue = player.inventory.some(item => item.id === 'I008') ? 1 : rolledFatigue;
+  const fatigueModifier = engine.get_passive_modifiers(player, 'work_fatigue')[0];
+  const fatigue = fatigueModifier?.operation === 'SET_RESULT'
+    ? fatigueModifier.value
+    : rolledFatigue + (Number(fatigueModifier?.value) || 0);
   
   const isHealthy = (player.stats.maxVitality - player.stats.vitality) <= GAME_RULES.WORK_D12_NEAR_MAX_HP_THRESHOLD;
   const hpBonus = isHealthy ? GAME_RULES.WORK_D12_NEAR_MAX_HP_BONUS : 0;

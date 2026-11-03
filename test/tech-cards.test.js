@@ -865,7 +865,13 @@ test('T033 Latte Stones sets the turn-start draw baseline to three without stack
 test('T033 Latte Stones applies draw penalties from the three-card baseline', () => {
   const state = makeState();
   state.players.p1.fieldZones[0] = cloneCard('T033');
-  state.players.p1.flags.drawPenaltyNextTurn = 1;
+  state.players.p1.drawModifiers = [{
+    id: 'TEST_PENALTY',
+    target: 'TURN_START_DRAW',
+    operation: 'SUBTRACT',
+    value: 1,
+    remainingUses: 1
+  }];
   state.players.p1.monsterHeart = [
     { id: 'draw-1' },
     { id: 'draw-2' },
@@ -874,7 +880,7 @@ test('T033 Latte Stones applies draw penalties from the three-card baseline', ()
 
   assert.equal(engine.start_battle_turn(state, state.players.p1), true);
   assert.equal(state.players.p1.hand.length, 2);
-  assert.equal(state.players.p1.flags.drawPenaltyNextTurn, 0);
+  assert.deepEqual(state.players.p1.drawModifiers, []);
 });
 
 test('T034 Crystal Terrarium chooses an alignment and contributes to effective counts', () => {
@@ -1246,7 +1252,12 @@ test('T028 Psychic Damage stacks its next-turn damage and draw reduction', () =>
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T028')), true);
 
   assert.equal(state.players.p2.stats.power, 5);
-  assert.equal(state.players.p2.flags.drawPenaltyNextTurn, 2);
+  assert.equal(
+    state.players.p2.drawModifiers
+      .filter(modifier => modifier.operation === 'SUBTRACT')
+      .reduce((total, modifier) => total + modifier.value, 0),
+    2
+  );
   assert.equal(state.players.p2.flags.spellDamageAtTurnStart.length, 2);
   assert.equal(engine.start_battle_turn(state, state.players.p2), true);
   assert.equal(state.players.p2.stats.vitality, 16);
@@ -1587,11 +1598,95 @@ test('T055 Accumulation sets the next turn draw target to four cards', () => {
   ];
 
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T055')), true);
-  assert.equal(state.players.p1.flags.accumulationActive, true);
+  assert.deepEqual(state.players.p1.drawModifiers, [{
+    id: 'T055',
+    target: 'TURN_START_DRAW',
+    operation: 'SET_HAND_TARGET',
+    value: 4,
+    remainingUses: 1
+  }]);
 
   assert.equal(engine.draw_at_turn_start(state, state.players.p1), 3);
   assert.equal(state.players.p1.hand.length, 4);
-  assert.equal(state.players.p1.flags.accumulationActive, false);
+  assert.deepEqual(state.players.p1.drawModifiers, []);
+});
+
+test('T044 Necromancy x10 deals Spell damage equal to Reliquary size', () => {
+  const state = makeState();
+  const reliquaryCards = [{ name: 'Card 1' }, { name: 'Card 2' }, { name: 'Card 3' }];
+  state.players.p1.reliquary = reliquaryCards;
+  state.players.p2.stats.vitality = 10;
+
+  assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T044')), true);
+
+  assert.equal(state.players.p1.stats.mana, 3);
+  assert.equal(state.players.p2.stats.vitality, 7);
+  assert.deepEqual(state.players.p1.reliquary, reliquaryCards);
+});
+
+test('T048 Wind Storm discards selected field cards and deals one damage per discard', () => {
+  const state = makeState();
+  const fieldCard = { id: 'wind-target', name: 'Wind Target' };
+  state.players.p2.stats.vitality = 10;
+  state.players.p2.fieldZones[1] = fieldCard;
+
+  assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T048')), true);
+  assert.equal(state.pendingInteraction.type, 'WIND_STORM_TARGETS');
+  assert.deepEqual(state.pendingInteraction.targets, [{
+    playerId: 'p2',
+    index: 1,
+    name: 'Wind Target'
+  }]);
+
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', {
+    targets: [{ playerId: 'p2', index: 1 }]
+  }), true);
+
+  assert.equal(state.players.p2.stats.vitality, 9);
+  assert.equal(state.players.p2.fieldZones[1], null);
+  assert.deepEqual(state.players.p2.reliquary, [fieldCard]);
+});
+
+test('T053 Counter Attack searches Monster Heart for an Attack and resumes the original attack', () => {
+  const state = makeState();
+  const counterAttack = cloneCard('T053');
+  const storedAttack = cloneCard('T002');
+  counterAttack.isFaceDown = true;
+  storedAttack.name = 'Stored Slash';
+  state.players.p2.fieldZones[0] = counterAttack;
+  state.players.p2.monsterHeart = [storedAttack];
+
+  assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T002')), true);
+  assert.equal(state.pendingInteraction.type, 'REACTION');
+  assert.deepEqual(state.pendingInteraction.counters.map(counter => counter.handlerName), ['handle_counter_attack']);
+
+  assert.equal(engine.resolve_reaction(state, 'p2', 0), true);
+  assert.equal(state.pendingInteraction.type, 'COUNTER_ATTACK_SEARCH');
+  assert.deepEqual(state.pendingInteraction.attacks.map(card => card.name), ['Stored Slash']);
+
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { index: 0 }), true);
+  assert.equal(state.pendingInteraction, null);
+  assert.equal(state.players.p2.fieldZones[0], null);
+  assert.deepEqual(state.players.p2.reliquary, [counterAttack, storedAttack]);
+});
+
+test('T054 Abjuration Field pays double the Spell cost and negates the Spell', () => {
+  const state = makeState();
+  const abjurationField = cloneCard('T054');
+  abjurationField.isFaceDown = true;
+  state.players.p2.stats.mana = 2;
+  state.players.p2.stats.vitality = 10;
+  state.players.p2.fieldZones[0] = abjurationField;
+
+  assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T026')), true);
+  assert.equal(state.pendingInteraction.type, 'REACTION');
+  assert.equal(engine.resolve_reaction(state, 'p2', 0), true);
+
+  assert.equal(state.players.p1.stats.mana, 9);
+  assert.equal(state.players.p2.stats.mana, 0);
+  assert.equal(state.players.p2.stats.vitality, 10);
+  assert.equal(state.players.p2.fieldZones[0], null);
+  assert.deepEqual(state.players.p2.reliquary, [abjurationField]);
 });
 
 const testedTechIds = new Set([
@@ -1599,7 +1694,7 @@ const testedTechIds = new Set([
   'T007', 'T008', 'T009', 'T010', 'T011', 'T012', 'T013', 'T014',
   'T015', 'T016', 'T017', 'T018', 'T019', 'T020', 'T021', 'T022', 'T023', 'T024',
   'T025', 'T026', 'T027', 'T028', 'T029', 'T030', 'T031', 'T032', 'T033', 'T034', 'T035', 'T036', 'T037', 'T038', 'T040', 'T043', 'T050',
-  'T039', 'T041', 'T042', 'T045', 'T046', 'T047', 'T049', 'T051', 'T052', 'T055', 'T056', 'T057', 'T058',
+  'T039', 'T041', 'T042', 'T044', 'T045', 'T046', 'T047', 'T048', 'T049', 'T051', 'T052', 'T053', 'T054', 'T055', 'T056', 'T057', 'T058',
   'T059', 'T060', 'T061', 'T062', 'T063', 'T064'
 ]);
 

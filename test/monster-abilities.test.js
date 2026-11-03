@@ -233,13 +233,43 @@ test('Mahoraga deals its first-Spell damage before the spell can be interrupted'
 test('Deva Terraform creates a Water presence and triggers Ayuyu', () => {
   const state = makeState();
   state.players.p1.monster = { id: 'M005', name: 'Deva', alignment: 'METAL' };
-  state.players.p2.monster = { id: 'M006', name: 'Ayuyu', alignment: 'WATER' };
+  state.players.p2.monster = {
+    id: 'M006',
+    name: 'Ayuyu',
+    alignment: 'WATER',
+    triggers: [{ event: 'ALIGNMENT_CREATED', alignment: 'WATER', effect: 'STAT_CHOICE', amount: 1 }]
+  };
 
   assert.equal(engine.activate_monster_ability(state, 'p1', { ability: 'TERRAFORM' }), true);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { abodeSlot: 0, element: 'WATER' }), true);
   assert.equal(state.players.p1.stats.faith, 0);
   assert.equal(state.centerAbodes[0].baseElement, 'WATER');
-  assert.equal(state.pendingInteraction.type, 'WATER_STAT_CHOICE');
+  assert.equal(state.pendingInteraction.type, 'MONSTER_STAT_CHOICE');
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { stat: 'resolve' }), true);
+  assert.equal(state.players.p2.stats.resolve, 4);
+});
+
+test('alignment-created triggers are data-driven across Sleyeme and Abode changes', () => {
+  const state = makeState();
+  state.players.p1.monster = { id: 'M001', name: 'Sleyeme', alignment: 'FIRE' };
+  state.players.p2.monster = {
+    id: 'M006',
+    name: 'Ayuyu',
+    alignment: 'FOREST',
+    triggers: [{ event: 'ALIGNMENT_CREATED', alignment: 'WATER', effect: 'STAT_CHOICE', amount: 1 }]
+  };
+
+  assert.equal(engine.activate_monster_ability(state, 'p1', {
+    ability: 'CHANGE_ALIGNMENT',
+    alignment: 'WATER'
+  }), true);
+  assert.equal(state.pendingInteraction.type, 'MONSTER_STAT_CHOICE');
+  assert.equal(state.pendingInteraction.remaining, 1);
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { stat: 'power' }), true);
+  assert.equal(state.players.p2.stats.power, 6);
+
+  assert.equal(engine.set_abode_alignment(state, 0, 'WATER'), true);
+  assert.equal(state.pendingInteraction.type, 'MONSTER_STAT_CHOICE');
   assert.equal(engine.resolve_pending_interaction(state, 'p2', { stat: 'resolve' }), true);
   assert.equal(state.players.p2.stats.resolve, 4);
 });
@@ -324,6 +354,341 @@ test('Sea Creature changes Water before attack resolution and Mushroomin trigger
   engine.resolve_card_effect(state, state.players.p1, missedAttack);
   assert.equal(state.pendingInteraction.type, 'MUSHROOMIN_TOXIC_SPORES');
   assert.equal(engine.resolve_pending_interaction(state, 'p2', { choice: 'DRAW_PENALTY' }), true);
-  assert.equal(state.players.p1.flags.drawPenaltyNextTurn, 1);
+  assert.deepEqual(state.players.p1.drawModifiers, [{
+    id: 'MUSHROOMIN_TOXIC_SPORES',
+    target: 'TURN_START_DRAW',
+    operation: 'SUBTRACT',
+    value: 1,
+    remainingUses: 1
+  }]);
   assert.equal(state.players.p2.stats.vitality, 18);
+});
+
+test('Sleyeme can change alignment only during its own turn and rejects invalid alignments', () => {
+  const state = makeState();
+  state.players.p1.monster = { id: 'M001', name: 'Sleyeme', alignment: 'FIRE' };
+
+  assert.equal(engine.activate_monster_ability(state, 'p1', {
+    ability: 'CHANGE_ALIGNMENT',
+    alignment: 'INVALID'
+  }), false);
+  assert.equal(state.players.p1.monster.alignment, 'FIRE');
+
+  state.activePlayer = 'p2';
+  assert.equal(engine.activate_monster_ability(state, 'p1', {
+    ability: 'CHANGE_ALIGNMENT',
+    alignment: 'WATER'
+  }), false);
+  assert.equal(state.players.p1.monster.alignment, 'FIRE');
+
+  state.activePlayer = 'p1';
+  assert.equal(engine.activate_monster_ability(state, 'p1', {
+    ability: 'CHANGE_ALIGNMENT',
+    alignment: 'WATER'
+  }), true);
+  assert.equal(state.players.p1.monster.alignment, 'WATER');
+});
+
+test('Ayuyu receives one stat choice for every newly created matching alignment', () => {
+  const state = makeState();
+  state.players.p1.monster = { id: 'M001', name: 'Sleyeme', alignment: 'FIRE' };
+  state.players.p2.monster = {
+    id: 'M006',
+    name: 'Ayuyu',
+    alignment: 'FOREST',
+    triggers: [{ event: 'ALIGNMENT_CREATED', alignment: 'WATER', effect: 'STAT_CHOICE', amount: 1 }]
+  };
+
+  assert.equal(engine.activate_monster_ability(state, 'p1', {
+    ability: 'CHANGE_ALIGNMENT',
+    alignment: 'WATER'
+  }), true);
+  assert.equal(state.pendingInteraction.remaining, 1);
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { stat: 'power' }), true);
+
+  assert.equal(engine.set_abode_alignment(state, 0, 'WATER'), true);
+  assert.equal(state.pendingInteraction.remaining, 1);
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { stat: 'resolve' }), true);
+  assert.equal(state.players.p2.stats.power, 6);
+  assert.equal(state.players.p2.stats.resolve, 4);
+});
+
+test('Mahoraga triggers again on a new turn but not on a second Spell in the same turn', () => {
+  const state = makeState();
+  const mahoraga = state.players.p1;
+  mahoraga.monster = { id: 'M004', name: 'Mahoraga', alignment: 'MOUNTAIN' };
+  engine.initialize_battle_abilities(state);
+  const spell = { name: 'Utility Spell', subType: 'SPELL', effectType: 'HEAL', params: { flat: 0 } };
+
+  engine.begin_card_resolution(state, mahoraga, spell);
+  assert.equal(state.players.p2.stats.vitality, 19);
+  engine.begin_card_resolution(state, mahoraga, spell);
+  assert.equal(state.players.p2.stats.vitality, 19);
+
+  state.turnNumber += 1;
+  state.pendingInteraction = null;
+  engine.begin_card_resolution(state, mahoraga, spell);
+  assert.equal(state.players.p2.stats.vitality, 18);
+});
+
+test('Mo’ai cannot activate on consecutive turns or after five Battle activations', () => {
+  const state = makeState();
+  const moai = state.players.p1;
+  moai.monster = { id: 'M014', name: "Mo'ai", alignment: 'MOUNTAIN' };
+  moai.reliquary = Array.from({ length: 6 }, (_, index) => ({ name: `Card ${index}` }));
+  moai.fieldZones[0] = { name: 'Field card' };
+
+  engine.initialize_battle_abilities(state);
+  assert.equal(engine.activate_monster_ability(state, 'p1', { ability: 'MOAI' }), true);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { targetIndex: 0 }), true);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { cardIndex: 0, fieldSlot: 0 }), true);
+  assert.equal(engine.activate_monster_ability(state, 'p1', { ability: 'MOAI' }), false);
+
+  state.turnNumber += 1;
+  assert.equal(engine.activate_monster_ability(state, 'p1', { ability: 'MOAI' }), false);
+  state.turnNumber += 1;
+  assert.equal(engine.activate_monster_ability(state, 'p1', { ability: 'MOAI' }), true);
+  state.pendingInteraction = null;
+  moai.abilityCounters.moaiActivations = 5;
+  assert.equal(engine.activate_monster_ability(state, 'p1', { ability: 'MOAI' }), false);
+});
+
+test('Mushroomin Toxic Spores can deal damage and does not resolve an invalid choice', () => {
+  const state = makeState();
+  state.players.p1.monster = { id: 'M007', name: 'Horangi', alignment: 'FOREST' };
+  state.players.p2.monster = { id: 'M017', name: 'Mushroomin', alignment: 'FOREST' };
+  const attack = {
+    name: 'Targeted Attack',
+    subType: 'ATTACK',
+    effectType: 'ATTACK',
+    hitThreshold: 1,
+    critThreshold: 100,
+    params: {}
+  };
+
+  engine.resolve_card_effect(state, state.players.p1, attack);
+  assert.equal(state.pendingInteraction.type, 'MUSHROOMIN_TOXIC_SPORES');
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { choice: 'INVALID' }), false);
+  assert.equal(state.pendingInteraction.type, 'MUSHROOMIN_TOXIC_SPORES');
+  const vitalityBefore = state.players.p1.stats.vitality;
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { choice: 'DAMAGE' }), true);
+  assert.ok(state.players.p1.stats.vitality <= vitalityBefore - 1);
+  assert.ok(state.players.p1.stats.vitality >= vitalityBefore - 4);
+});
+
+test('Laddy cannot prevent an effect discard without 2 Vitality and can decline it', () => {
+  const state = makeState();
+  state.players.p1.monster = { id: 'M007', name: 'Horangi', alignment: 'FOREST' };
+  state.players.p2.monster = { id: 'M019', name: 'Laddy', alignment: 'MOUNTAIN' };
+  state.players.p2.fieldZones[0] = { name: 'Protected card' };
+  state.players.p2.stats.vitality = 1;
+  const attack = {
+    name: 'Declared Attack',
+    subType: 'ATTACK',
+    effectType: 'ATTACK',
+    hitThreshold: 1,
+    critThreshold: 100,
+    params: {}
+  };
+
+  engine.begin_card_resolution(state, state.players.p1, attack);
+  engine.resolve_pending_interaction(state, 'p1', { targetIndex: 0 });
+  assert.equal(state.pendingInteraction, null);
+  assert.equal(state.players.p2.fieldZones[0], null);
+
+  const declineState = makeState();
+  declineState.players.p1.monster = { id: 'M007', name: 'Horangi', alignment: 'FOREST' };
+  declineState.players.p2.monster = { id: 'M019', name: 'Laddy', alignment: 'MOUNTAIN' };
+  declineState.players.p2.fieldZones[0] = { name: 'Discarded card' };
+  const declineAttack = { ...attack, name: 'Declined Attack' };
+  engine.begin_card_resolution(declineState, declineState.players.p1, declineAttack);
+  engine.resolve_pending_interaction(declineState, 'p1', { targetIndex: 0 });
+  assert.equal(declineState.pendingInteraction.type, 'LADDY_DISCARD_CHOICE');
+  assert.equal(engine.resolve_pending_interaction(declineState, 'p2', { prevent: false }), true);
+  assert.equal(declineState.players.p2.fieldZones[0], null);
+});
+
+test('Automobile overloads exactly when a draw reaches seven Mana', () => {
+  const state = makeState();
+  const automobile = state.players.p1;
+  automobile.monster = { id: 'M020', name: 'Automobile', alignment: 'METAL' };
+  automobile.stats.mana = 5;
+  automobile.monsterHeart = [{ name: 'First' }, { name: 'Second' }, { name: 'Third' }];
+
+  assert.equal(engine.draw_cards(state, automobile, 3), 2);
+  assert.equal(automobile.hand.length, 2);
+  assert.equal(automobile.stats.mana, 0);
+  assert.equal(automobile.stats.vitality, 13);
+  assert.equal(state.forceEndTurn, true);
+});
+
+test('Celestial Maiden does not reduce direct Vitality loss to one damage', () => {
+  const state = makeState();
+  const celestial = state.players.p2;
+  celestial.monster = { id: 'M021', name: 'Celestial Maiden', alignment: 'ALL' };
+
+  assert.equal(engine.lose_vitality(celestial, 5, state), 5);
+  assert.equal(celestial.stats.vitality, 15);
+});
+
+test('Sleyeme can change alignment repeatedly during the same turn', () => {
+  const state = makeState();
+  state.players.p1.monster = { id: 'M001', name: 'Sleyeme', alignment: 'FIRE' };
+
+  for (const alignment of ['WATER', 'MOON', 'SUN', 'FOREST']) {
+    assert.equal(engine.activate_monster_ability(state, 'p1', {
+      ability: 'CHANGE_ALIGNMENT',
+      alignment
+    }), true);
+    assert.equal(state.players.p1.monster.alignment, alignment);
+  }
+});
+
+test('multiple Ayuyu players each receive a stat choice from one Water alignment', () => {
+  const state = makeState();
+  const ayuyuTrigger = {
+    event: 'ALIGNMENT_CREATED',
+    alignment: 'WATER',
+    effect: 'STAT_CHOICE',
+    amount: 1
+  };
+  state.players.p1.monster = { id: 'M006', name: 'Ayuyu', alignment: 'FOREST', triggers: [ayuyuTrigger] };
+  state.players.p2.monster = { id: 'M006', name: 'Ayuyu', alignment: 'FIRE', triggers: [ayuyuTrigger] };
+
+  assert.equal(engine.set_abode_alignment(state, 0, 'WATER'), true);
+  assert.equal(state.pendingInteraction.type, 'MONSTER_STAT_CHOICE');
+  assert.equal(state.pendingInteraction.playerId, 'p1');
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { stat: 'power' }), true);
+  assert.equal(state.pendingInteraction.type, 'MONSTER_STAT_CHOICE');
+  assert.equal(state.pendingInteraction.playerId, 'p2');
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { stat: 'resolve' }), true);
+  assert.equal(state.players.p1.stats.power, 6);
+  assert.equal(state.players.p2.stats.resolve, 4);
+});
+
+test('Ayuyu keeps a queued alignment trigger valid if the alignment changes before resolution', () => {
+  const state = makeState();
+  const ayuyu = state.players.p2;
+  ayuyu.monster = {
+    id: 'M006',
+    name: 'Ayuyu',
+    alignment: 'FOREST',
+    triggers: [{ event: 'ALIGNMENT_CREATED', alignment: 'WATER', effect: 'STAT_CHOICE', amount: 1 }]
+  };
+
+  assert.equal(engine.set_abode_alignment(state, 0, 'WATER'), true);
+  state.centerAbodes[0].baseElement = 'FIRE';
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', { stat: 'speed' }), true);
+  assert.equal(ayuyu.stats.speed, 4);
+});
+
+test('Mo’ai can activate from an opponent response window', () => {
+  const state = makeState();
+  state.players.p1.monster = { id: 'M001', name: 'Sleyeme', alignment: 'FIRE' };
+  const moai = state.players.p2;
+  moai.monster = { id: 'M014', name: "Mo'ai", alignment: 'MOUNTAIN' };
+  moai.fieldZones[0] = { name: 'Moai field card' };
+  moai.reliquary = [{ name: 'Reliquary card' }];
+
+  const attack = {
+    name: 'Response Attack',
+    subType: 'ATTACK',
+    effectType: 'ATTACK',
+    hitThreshold: 100,
+    critThreshold: 200,
+    params: {}
+  };
+  engine.begin_card_resolution(state, state.players.p1, attack);
+  assert.equal(state.pendingInteraction.type, 'REACTION');
+  assert.equal(state.pendingInteraction.playerId, 'p2');
+  assert.equal(state.pendingInteraction.moaiAvailable, true);
+  assert.equal(engine.activate_moai_from_reaction(state, 'p2'), true);
+  assert.equal(state.pendingInteraction.type, 'MOAI_DISCARD_CHOICE');
+});
+
+test('Mo’ai rejects activation when it has no valid discard or Reliquary target', () => {
+  const noDiscardState = makeState();
+  noDiscardState.players.p1.monster = { id: 'M014', name: "Mo'ai", alignment: 'MOUNTAIN' };
+  noDiscardState.players.p1.reliquary = [{ name: 'Card' }];
+  noDiscardState.centerAbodes = [];
+  assert.equal(engine.activate_monster_ability(noDiscardState, 'p1', { ability: 'MOAI' }), false);
+
+  const noReliquaryState = makeState();
+  noReliquaryState.players.p1.monster = { id: 'M014', name: "Mo'ai", alignment: 'MOUNTAIN' };
+  noReliquaryState.centerAbodes = [];
+  assert.equal(engine.activate_monster_ability(noReliquaryState, 'p1', { ability: 'MOAI' }), false);
+});
+
+test('Sea Creature proceeds without a terraform prompt when no exposed target exists', () => {
+  const state = makeState();
+  state.centerAbodes = [];
+  state.players.p1.monster = { id: 'M016', name: 'Sea Creature', alignment: 'WATER' };
+  const attack = {
+    name: 'No Target Attack',
+    subType: 'ATTACK',
+    effectType: 'ATTACK',
+    hitThreshold: 100,
+    critThreshold: 200,
+    params: {}
+  };
+
+  assert.equal(engine.begin_card_resolution(state, state.players.p1, attack), true);
+  assert.notEqual(state.pendingInteraction?.type, 'SEA_CREATURE_TERRAFORM');
+});
+
+test('Mushroomin can choose the discard Toxic Spores option before a successful Attack', () => {
+  const state = makeState();
+  state.players.p1.monster = { id: 'M001', name: 'Sleyeme', alignment: 'FIRE' };
+  state.players.p1.fieldZones[0] = { name: 'Attacker field card' };
+  state.players.p2.monster = { id: 'M017', name: 'Mushroomin', alignment: 'FOREST' };
+  const attack = {
+    name: 'Spores Attack',
+    subType: 'ATTACK',
+    effectType: 'ATTACK',
+    hitThreshold: 1,
+    critThreshold: 100,
+    params: {}
+  };
+
+  engine.resolve_card_effect(state, state.players.p1, attack);
+  assert.equal(state.pendingInteraction.type, 'MUSHROOMIN_TOXIC_SPORES');
+  assert.equal(engine.resolve_pending_interaction(state, 'p2', {
+    choice: 'DISCARD',
+    targetIndex: 0
+  }), true);
+  assert.equal(state.players.p1.fieldZones[0], null);
+});
+
+test('Automobile reshuffles before drawing and non-draw Mana gain can overload it', () => {
+  const state = makeState();
+  const automobile = state.players.p1;
+  automobile.monster = { id: 'M020', name: 'Automobile', alignment: 'METAL' };
+  automobile.stats.mana = 0;
+  automobile.monsterHeart = [];
+  automobile.reliquary = [{ name: 'Reshuffled card' }];
+
+  assert.equal(engine.draw_cards(state, automobile, 1), 1);
+  assert.equal(automobile.hand.length, 1);
+  assert.equal(automobile.stats.vitality, 19);
+  assert.equal(automobile.stats.mana, 1);
+
+  automobile.stats.mana = 6;
+  automobile.stats.vitality = 20;
+  state.forceEndTurn = false;
+  engine.gain_mana(automobile, 1, state);
+  assert.equal(automobile.stats.mana, 0);
+  assert.equal(automobile.stats.vitality, 13);
+  assert.equal(state.forceEndTurn, true);
+});
+
+test('Celestial Maiden turn-start healing is capped at each Monster’s maximum Vitality', () => {
+  const state = makeState();
+  const celestial = state.players.p1;
+  celestial.monster = { id: 'M021', name: 'Celestial Maiden', alignment: 'ALL' };
+  celestial.stats.vitality = celestial.stats.maxVitality;
+  state.players.p2.stats.vitality = state.players.p2.stats.maxVitality;
+
+  assert.equal(engine.start_battle_turn(state, state.players.p2), true);
+  assert.equal(celestial.stats.vitality, celestial.stats.maxVitality);
+  assert.equal(state.players.p2.stats.vitality, state.players.p2.stats.maxVitality);
 });

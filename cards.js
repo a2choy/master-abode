@@ -42,7 +42,8 @@ const cards = {
       name: "Ayuyu",
       alignment: "WATER",
       stats: { power: 7, resolve: 6, vitality: 14, maxVitality: 14, mana: 0, faith: 0, speed: 3 },
-      ability: "GO FISH: Whenever a new Water alignment is created, Ayuyu gains +1 to a stat of your choice. Each new alignment triggers separately."
+      ability: "GO FISH: Whenever a new Water alignment is created, Ayuyu gains +1 to a stat of your choice. Each new alignment triggers separately.",
+      triggers: [{ event: "ALIGNMENT_CREATED", alignment: "WATER", effect: "STAT_CHOICE", amount: 1 }]
     },
     {
       id: "M007",
@@ -159,7 +160,7 @@ const cards = {
     { id: "I005", name: "Magic Mango", type: "Consumable", cost: "20G", effectType: "LEVEL_UP" },
     { id: "I006", name: "Offering Fruit", type: "Consumable", cost: "24G", effectType: "CUSTOM_HANDLER", handlerName: "handle_offering_fruit" },
     { id: "I007", name: "Looking Glass", type: "Consumable", cost: "28G", effectType: "CUSTOM_HANDLER", handlerName: "handle_looking_glass" },
-    { id: "I008", name: "Diamond Pickaxe", type: "Passive", cost: "28G", effectType: "PASSIVE_MODIFIER", params: { target: "work_fatigue", value: 1 } },
+    { id: "I008", name: "Diamond Pickaxe", type: "Passive", cost: "28G", effectType: "PASSIVE_MODIFIER", params: { target: "work_fatigue", operation: "SET_RESULT", value: 1 } },
     { id: "I009", name: "Crystal Orb", type: "Passive", cost: "38G", effectType: "PASSIVE_MODIFIER", params: { target: "spell_cost", resource: "mana", value: -1 } },
     { id: "I010", name: "Votive Figure", type: "Passive", cost: "18G", effectType: "PASSIVE_MODIFIER", params: { target: "xp_gain", value: 2 } },
     { id: "I011", name: "Lucky Cat", type: "Passive", cost: "16G", effectType: "PASSIVE_MODIFIER", params: { target: "gold_gain", value: 2 } },
@@ -555,5 +556,26 @@ const cards = {
     }
   ]
 };
+
+const imagePath = (category, prefix, id) => (
+  `/images/${category}/${prefix}-${String(Number(id.slice(1))).padStart(2, "0")}.png`
+);
+
+cards.abodeImages = Object.fromEntries(cards.abodes.map((alignment, index) => [
+  alignment,
+  `/images/abodes/Abodes-${index + 1}.png`
+]));
+
+cards.items.forEach(item => {
+  item.image = imagePath("items", "Items", item.id);
+});
+
+cards.monsters.forEach(monster => {
+  monster.image = imagePath("monsters", "Monsters", monster.id);
+});
+
+cards.techs.forEach(tech => {
+  tech.image = imagePath("techs", "Techs", tech.id);
+});
 
 module.exports = cards;

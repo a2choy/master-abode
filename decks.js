@@ -46,7 +46,7 @@ const createDeckOperations = ({
   };
 
   const resolve_card_draw_triggers = (state, player) => {
-    if (state.phase === 'BATTLE' && player.monster?.name === 'Automobile') {
+    if (state.phase === 'BATTLE' && player.monster?.id === 'M020') {
       gainMana(player, 1, state);
       return Boolean(state.forceEndTurn);
     }
@@ -76,7 +76,11 @@ const createDeckOperations = ({
   ));
 
   const has_turn_start_draw_baseline = player => (
-    Boolean(player.flags?.latteStonesActive)
+    (player.drawModifiers || []).some(modifier => (
+      modifier.target === 'TURN_START_DRAW'
+      && modifier.operation === 'SET_BASELINE'
+      && modifier.remainingUses !== 0
+    ))
     || (player.fieldZones || []).some(card => (
       card && !card.isFaceDown && isTreasure(card)
       && card.effectType === 'TURN_START_DRAW_BASELINE'
@@ -88,16 +92,26 @@ const createDeckOperations = ({
       GAME_RULES.BATTLE_STARTING_DRAW_COUNT,
       has_turn_start_draw_baseline(player) ? 3 : 0
     );
-    if (player.flags?.accumulationActive) {
-      const needed = Math.max(0, GAME_RULES.ACCUMULATION_DRAW_HAND_TARGET - player.hand.length);
+    const drawModifiers = player.drawModifiers || [];
+    const handTargetModifier = drawModifiers.find(modifier => (
+      modifier.target === 'TURN_START_DRAW'
+      && modifier.operation === 'SET_HAND_TARGET'
+      && modifier.remainingUses > 0
+    ));
+    if (handTargetModifier) {
+      const needed = Math.max(0, handTargetModifier.value - player.hand.length);
       drawCount = needed;
-      player.flags.accumulationActive = false;
+      handTargetModifier.remainingUses -= 1;
     }
 
-    if (player.flags?.drawPenaltyNextTurn) {
-      drawCount = Math.max(0, drawCount - player.flags.drawPenaltyNextTurn);
-      player.flags.drawPenaltyNextTurn = 0;
-    }
+    const penalties = drawModifiers.filter(modifier => (
+      modifier.target === 'TURN_START_DRAW'
+      && modifier.operation === 'SUBTRACT'
+      && modifier.remainingUses > 0
+    ));
+    drawCount = Math.max(0, drawCount - penalties.reduce((total, modifier) => total + modifier.value, 0));
+    penalties.forEach(modifier => { modifier.remainingUses -= 1; });
+    player.drawModifiers = drawModifiers.filter(modifier => modifier.remainingUses !== 0);
     return drawCount;
   };
 
@@ -138,13 +152,13 @@ const createDeckOperations = ({
   };
 
   const resolve_turn_start_monster_triggers = state => {
-    if (['p1', 'p2'].some(playerId => state.players[playerId].monster?.name === 'Celestial Maiden')) {
+    if (['p1', 'p2'].some(playerId => state.players[playerId].monster?.id === 'M021')) {
       ['p1', 'p2'].forEach(playerId => healVitality(state.players[playerId], 1, state));
     }
   };
 
   const queue_turn_start_draw_replacement = (state, player) => {
-    if (player.monster?.name === 'Djinn'
+    if (player.monster?.id === 'M008'
         && (player.abilityCounters?.djinnWishesUsed || 0) < GAME_RULES.DJINN_MAX_WISHES_PER_BATTLE) {
       player.abilityCounters = player.abilityCounters || { djinnWishesUsed: 0 };
       queuePendingInteraction(state, 'DJINN_DRAW_CHOICE', player.id, {
