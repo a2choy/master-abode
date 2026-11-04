@@ -1,10 +1,63 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const { server, rooms, emitRoomState, playerStateView } = require('../server');
+const {
+  server,
+  rooms,
+  emitRoomState,
+  playerStateView,
+  initializeGame
+} = require('../server');
 const { io: connectClient } = require('socket.io-client');
+const GAME_RULES = require('../constants');
+const cardDB = require('../cards');
+const { shuffle_array } = require('../decks');
 
 let serverUrl;
+
+test('face-down card-back shuffling produces different first images across 20 shuffles', () => {
+  const faceDownCardBackImages = [
+    '/images/facedown/cardback_map_1.webp',
+    '/images/facedown/cardback_map_2.webp',
+    '/images/facedown/cardback_map_3.webp',
+    '/images/facedown/cardback_map_4.webp'
+  ];
+  const firstImages = Array.from({ length: 20 }, () => (
+    shuffle_array(faceDownCardBackImages)[0]
+  ));
+
+  assert.ok(new Set(firstImages).size > 1);
+});
+
+test('players receive distinct randomized face-down card-back images', () => {
+  const validImages = new Set([
+    '/images/facedown/cardback_map_1.webp',
+    '/images/facedown/cardback_map_2.webp',
+    '/images/facedown/cardback_map_3.webp',
+    '/images/facedown/cardback_map_4.webp'
+  ]);
+  const state = initializeGame();
+
+  assert.ok(validImages.has(state.players.p1.faceDownCardBackImage));
+  assert.ok(validImages.has(state.players.p2.faceDownCardBackImage));
+  assert.notEqual(state.players.p1.faceDownCardBackImage, state.players.p2.faceDownCardBackImage);
+});
+
+test('players can change their face-down card-back color', async t => {
+  const roomCode = `card-back-selection-${Date.now()}`;
+  const { client: p1Client } = await connectPlayer(roomCode, 'p1');
+  t.after(() => p1Client.disconnect());
+
+  const response = await sendAction(p1Client, {
+    roomCode,
+    role: 'p1',
+    action: 'SET_CARD_BACK',
+    payload: { color: 'FACEDOWN_PURPLE' }
+  });
+
+  assert.deepEqual(response, { success: true });
+  assert.equal(rooms[roomCode].players.p1.faceDownCardBackImage, '/images/facedown/cardback_map_3.webp');
+});
 
 test.before(async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -33,6 +86,51 @@ const setOfferedMonsterForTest = (game, playerId, monsterId) => {
   assert.ok(monster, `Expected Monster ${monsterId} in the game data`);
   game.players[playerId].monsterOptions[0] = JSON.parse(JSON.stringify(monster));
 };
+
+test('Monster selection deals unique options and prevents duplicate selections across 20 games', () => {
+  assert.equal(GAME_RULES.MONSTER_CARD_COPY_LIMIT, 1);
+  for (let run = 0; run < 20; run += 1) {
+    const game = initializeGame();
+    const dealtMonsters = [
+      ...game.players.p1.monsterOptions,
+      ...game.players.p2.monsterOptions
+    ];
+    const dealtIds = dealtMonsters.map(monster => monster.id);
+
+    assert.equal(game.monsterDeck.length, cardDB.monsters.length - (
+      2 * GAME_RULES.RAISING_INITIAL_MONSTERS_DEALT
+    ));
+    assert.equal(
+      new Set(dealtIds).size,
+      dealtIds.length,
+      `Duplicate Monster option dealt on run ${run + 1}`
+    );
+    assert.equal(
+      new Set(game.monsterDeck.map(monster => monster.id)).size,
+      game.monsterDeck.length,
+      `Duplicate Monster remains in deck on run ${run + 1}`
+    );
+    assert.equal(
+      new Set([...dealtIds, ...game.monsterDeck.map(monster => monster.id)]).size,
+      cardDB.monsters.length,
+      `Monster deck is missing or duplicating an identity on run ${run + 1}`
+    );
+
+    const p1Choice = game.players.p1.monsterOptions[
+      Math.floor(Math.random() * game.players.p1.monsterOptions.length)
+    ];
+    const p2Choice = game.players.p2.monsterOptions[
+      Math.floor(Math.random() * game.players.p2.monsterOptions.length)
+    ];
+    game.players.p1.monster = p1Choice;
+    game.players.p2.monster = p2Choice;
+    assert.notEqual(
+      game.players.p1.monster.id,
+      game.players.p2.monster.id,
+      `Duplicate Monster selected on run ${run + 1}`
+    );
+  }
+});
 
 test('test room exposes private state and supports turn-aware card injection and Abode editing', async t => {
   const { client } = await connectPlayer('test', 'p1');

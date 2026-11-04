@@ -1,5 +1,6 @@
 // Consumable item rules and item-driven pending interactions.
 const cardEngine = require('./card_engine');
+const { push_log } = require('./logs');
 
 const create_item_effects = ({ healVitality, parseDiceExpression, rollDiceForPlayer }) => {
   const begin_item_interaction = (state, player, item, type, details = {}) => {
@@ -24,7 +25,7 @@ const create_item_effects = ({ healVitality, parseDiceExpression, rollDiceForPla
       case 'I002':
         if (state.river.length === 0) {
           player.inventory.splice(itemIndex, 1);
-          state.combatLog.push({ text: `Player ${player.id} used Monster Fan, but the River was empty.`, pId: player.id });
+          push_log(state, 'itemEmptyRiver', { playerId: player.id, itemName: 'Monster Fan', source: 'River' }, player.id);
           return true;
         }
         begin_item_interaction(state, player, item, 'ITEM_MONSTER_FAN', {
@@ -44,10 +45,7 @@ const create_item_effects = ({ healVitality, parseDiceExpression, rollDiceForPla
             amount: 3,
             remainingUses: 1
           });
-          state.combatLog.push({
-            text: `Player ${player.id} healed to maximum Vitality and gained +3 to each die on their next roll/check.`,
-            pId: player.id
-          });
+          push_log(state, 'seafoodMealBonus', { playerId: player.id }, player.id);
         }
         break;
       }
@@ -61,12 +59,9 @@ const create_item_effects = ({ healVitality, parseDiceExpression, rollDiceForPla
             action: 'RAISING_TURN',
             remainingUses: 1
           });
-          state.combatLog.push({ text: `Player ${player.id} will take an extra Raising turn.`, pId: player.id });
+          push_log(state, 'extraRaisingTurn', { playerId: player.id }, player.id);
         } else {
-          state.combatLog.push({
-            text: `Player ${player.id} used Gourmet Meal outside the Raising phase; it had no effect.`,
-            pId: player.id
-          });
+          push_log(state, 'gourmetMealNoEffect', { playerId: player.id }, player.id);
         }
         break;
       case 'I005':
@@ -75,7 +70,7 @@ const create_item_effects = ({ healVitality, parseDiceExpression, rollDiceForPla
       case 'I006':
         if (state.riverDiscard.length === 0) {
           player.inventory.splice(itemIndex, 1);
-          state.combatLog.push({ text: `Player ${player.id} used Offering Fruit, but the River Discard was empty.`, pId: player.id });
+          push_log(state, 'itemEmptyRiver', { playerId: player.id, itemName: 'Offering Fruit', source: 'River Discard' }, player.id);
           return true;
         }
         begin_item_interaction(state, player, item, 'ITEM_OFFERING_FRUIT', {
@@ -87,7 +82,7 @@ const create_item_effects = ({ healVitality, parseDiceExpression, rollDiceForPla
         const targets = cardEngine.get_search_choices(state.riverDeck, { limit: 10 });
         if (targets.length === 0) {
           player.inventory.splice(itemIndex, 1);
-          state.combatLog.push({ text: `Player ${player.id} used Looking Glass, but the River Deck was empty.`, pId: player.id });
+          push_log(state, 'itemEmptyRiver', { playerId: player.id, itemName: 'Looking Glass', source: 'River Deck' }, player.id);
           return true;
         }
         begin_item_interaction(state, player, item, 'ITEM_LOOKING_GLASS', { itemIndex, targets });
@@ -100,12 +95,12 @@ const create_item_effects = ({ healVitality, parseDiceExpression, rollDiceForPla
         begin_item_interaction(state, player, item, 'ITEM_LEVEL_DOWN', { itemIndex });
         return true;
       default:
-        state.combatLog.push({ text: `${item.name} does not have a usable effect yet.`, pId: player.id });
+        push_log(state, 'itemNoUsableEffect', { itemName: item.name }, player.id);
         return false;
     }
 
     player.inventory.splice(itemIndex, 1);
-    state.combatLog.push({ text: `Player ${player.id} used ${item.name}.`, pId: player.id });
+    push_log(state, 'itemUsed', { playerId: player.id, itemName: item.name }, player.id);
     return true;
   };
 

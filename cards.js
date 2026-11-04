@@ -175,7 +175,7 @@ const cards = {
     {
       id: "T001", name: "Pure Field", subType: "COUNTER",
       effectType: "CUSTOM_HANDLER", handlerName: "handle_pure_field",
-      logTemplate: "{playerName} activated Pure Field, reducing incoming damage to 0!"
+      logKey: "T001",
     },
     {
       id: "T002", name: "Slash", subType: "ATTACK",
@@ -184,7 +184,7 @@ const cards = {
         defenseStat: "resolve",
         onCrit: { damageMultiplier: 2 }
       } },
-      logTemplate: "{playerName} used Slash on {targetName}!"
+      logKey: "T002",
     },
     {
       id: "T003", name: "Impact", subType: "ATTACK",
@@ -193,7 +193,7 @@ const cards = {
         defenseStat: "resolve",
         onCrit: { powerModifier: { flat: 2, dice: "1d12" } }
       } },
-      logTemplate: "{playerName} swung with Impact against {targetName}!"
+      logKey: "T003",
     },
     {
       id: "T004", name: "Jab", subType: "ATTACK",
@@ -207,7 +207,7 @@ const cards = {
           ]
         }
       } },
-      logTemplate: "{playerName} threw a quick Jab at {targetName}."
+      logKey: "T004",
     },
     {
       id: "T005", name: "Besiege", subType: "ATTACK",
@@ -220,7 +220,7 @@ const cards = {
           ]
         }
       } },
-      logTemplate: "{playerName} attempts to Besiege {targetName}'s defenses!"
+      logKey: "T005",
     },
     {
       id: "T006", name: "Overwhelm", subType: "ATTACK",
@@ -233,7 +233,7 @@ const cards = {
           ]
         }
       } },
-      logTemplate: "{playerName} tries to Overwhelm {targetName}!"
+      logKey: "T006",
     },
     {
       id: "T007", name: "Stinger", subType: "ATTACK",
@@ -243,7 +243,7 @@ const cards = {
         onHit: { damageDice: "1d4" },
         onCrit: { damageDice: "2d4" }
       } },
-      logTemplate: "{playerName} strikes with Stinger, piercing {targetName}'s defenses!"
+      logKey: "T007",
     },
     {
       id: "T008", name: "Blade", subType: "ATTACK",
@@ -255,7 +255,7 @@ const cards = {
           powerModifier: { perAlignment: { alignment: "METAL", amount: 1 } }
         }
       } },
-      logTemplate: "{playerName} lunges with Blade at {targetName}!"
+      logKey: "T008",
     },
     {
       id: "T009", name: "Drain Root", subType: "ATTACK",
@@ -267,210 +267,210 @@ const cards = {
         },
         onCrit: { healFractionOfDamage: 0.5 }
       } },
-      logTemplate: "{playerName} used Drain Root on {targetName}!"
+      logKey: "T009",
     },
     {
       id: "T010", name: "Bomb Trap", subType: "COUNTER",
       effectType: "CUSTOM_HANDLER", handlerName: "handle_bomb_trap",
-      logTemplate: "{playerName}'s Bomb Trap detonated on {targetName}!"
+      logKey: "T010",
     },
     {
       id: "T011", name: "Bait Trap G", subType: "COUNTER",
       effectType: "CUSTOM_HANDLER", handlerName: "handle_bait_trap",
-      logTemplate: "{targetName} triggered {playerName}'s Bait Trap G!"
+      logKey: "T011",
     },
     {
       id: "T012", name: "Nazaar", subType: "COUNTER",
       effectType: "CUSTOM_HANDLER", handlerName: "handle_nazaar",
-      logTemplate: "{playerName}'s Nazaar reflected the spell back at {targetName}!"
+      logKey: "T012",
     },
     {
       id: "T013", name: "Dispel", subType: "INSTANT", cost: null,
       effectType: "DISCARD_FIELD", params: { targetType: "any", count: 1 },
-      logTemplate: "{playerName} cast Dispel, removing a card from the field."
+      logKey: "T013",
     },
     {
       id: "T014", name: "Ritual", subType: "INSTANT", cost: null,
       effectType: "GAIN_RESOURCE", params: { choices: ["mana", "faith"], amount: 1 },
-      logTemplate: "{playerName} performed a Ritual to gain resources."
+      logKey: "T014",
     },
     {
       id: "T015", name: "Mana Shell", subType: "INSTANT", cost: null,
       effectType: "GAIN_RESOURCE", params: { type: "mana", scalingAlignment: "WATER", amountPer: 1 },
-      logTemplate: "{playerName} used Mana Shell, drawing energy from the waters."
+      logKey: "T015",
     },
     {
       id: "T016", name: "Rite of Forest", subType: "INSTANT", cost: null,
       effectType: "MODIFY_STAT", params: { stat: "speed", scalingAlignment: "FOREST", amountPer: 1, duration: "permanent" },
-      logTemplate: "{playerName} performed the Rite of Forest."
+      logKey: "T016",
     },
     {
       id: "T017", name: "Burning Fight", subType: "INSTANT", cost: null,
       effectType: "MODIFY_STAT", params: { stat: "power", scalingAlignment: "FIRE", amountPer: 1, duration: "permanent" },
-      logTemplate: "{playerName}'s power grew from the Burning Fight!"
+      logKey: "T017",
     },
     {
       id: "T018", name: "Fresh Air", subType: "INSTANT", cost: null,
       effectType: "MODIFY_STAT", params: { stat: "resolve", scalingAlignment: "MOUNTAIN", amountPer: 1, duration: "permanent" },
-      logTemplate: "{playerName} took a breath of Fresh Air, raising stats!"
+      logKey: "T018",
     },
     {
       id: "T019", name: "Wind Chimes", subType: "INSTANT", cost: null,
       effectType: "GAIN_RESOURCE", params: { type: "faith", scalingAlignment: "METAL", amountPer: 1 },
-      logTemplate: "{playerName}'s Wind Chimes harmonized with the field!"
+      logKey: "T019",
     },
     {
       id: "T020", name: "Gilt-Bronze Burner", subType: "TREASURE", cost: null,
       effectType: "TURN_START_RESOURCE_CHOICE", params: { choices: ["mana", "faith"], amount: 1 },
-      logTemplate: "{playerName}'s Gilt-Bronze Burner granted a resource."
+      logKey: "T020",
     },
     {
       id: "T021", name: "Alchemical Transmutation", subType: "SPELL", cost: { mana: 1 },
       effectType: "TERRAFORM_AND_ALIGN", params: { excludeExposedGeomancy: true },
-      logTemplate: "{playerName} performed Alchemical Transmutation!"
+      logKey: "T021",
     },
     {
       id: "T022", name: "Moon Gaze", subType: "INSTANT", cost: null,
       effectType: "GAIN_RESOURCE", params: { type: "mana", dice: "1d4", conditionAlignment: "MOON" },
-      logTemplate: "{playerName} gazed at the Moon and drew {value} Mana."
+      logKey: "T022",
     },
     {
       id: "T023", name: "Photosynthesis", subType: "INSTANT", cost: null,
       effectType: "HEAL", params: { dice: "1d4", conditionAlignment: "SUN" },
-      logTemplate: "{playerName} used Photosynthesis to heal {value} Vitality."
+      logKey: "T023",
     },
     {
       id: "T024", name: "Wish on Star", subType: "INSTANT", cost: null,
       effectType: "SHUFFLE_AND_SEARCH", params: { targetAlignment: "STAR" },
-      logTemplate: "{playerName} made a Wish on a Star!"
+      logKey: "T024",
     },
     {
       id: "T025", name: "Raise Power Level", subType: "INSTANT", cost: null,
       effectType: "MODIFY_STAT", params: { choices: ["power", "resolve"], amount: 1, duration: "permanent" },
-      logTemplate: "{playerName} raised their power level!"
+      logKey: "T025",
     },
     {
       id: "T026", name: "Mana Needles", subType: "SPELL", cost: { mana: 1 },
       effectType: "DEAL_SPELL_DAMAGE", params: { dice: "1d4" },
-      logTemplate: "{playerName} cast Mana Needles, dealing {value} Spell Damage to {targetName}!"
+      logKey: "T026",
     },
     {
       id: "T027", name: "Mana Bolt", subType: "SPELL", cost: { mana: 3 },
       effectType: "DISCARD_AND_DAMAGE", params: { discardCount: 1, dice: "1d6" },
-      logTemplate: "{playerName} cast Mana Bolt, discarding a card and dealing {value} damage!"
+      logKey: "T027",
     },
     {
       id: "T028", name: "Psychic Damage", subType: "SPELL", cost: { mana: 2 },
       effectType: "DEBUFF_OPPONENT", params: { drawReduction: 1, delayedSpellDamage: 2 },
-      logTemplate: "{playerName} inflicted Psychic Damage on {targetName}!"
+      logKey: "T028",
     },
     {
       id: "T029", name: "Ocular Beam", subType: "SPELL", cost: { mana: 3 },
       effectType: "DEAL_SPELL_DAMAGE", params: { scaling: "stat_gap", stat: "mana" },
-      logTemplate: "{playerName} fired an Ocular Beam for {value} Spell Damage!"
+      logKey: "T029",
     },
     {
       id: "T030", name: "Breath Weapon", subType: "SPELL", cost: { mana: 4 },
       effectType: "DEAL_SPELL_DAMAGE", params: { scaling: "unique_alignments" },
-      logTemplate: "{playerName} unleashed a Breath Weapon for {value} Spell Damage!"
+      logKey: "T030",
     },
     {
       id: "T031", name: "Space Shooter", subType: "SPELL", cost: { mana: 2 },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_space_shooter",
-      logTemplate: "{playerName} fired the Space Shooter for {value} Spell Damage!"
+      logKey: "T031",
     },
     {
       id: "T032", name: "Mana Burn?", subType: "SPELL", cost: { mana: "variable" },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_mana_burn",
-      logTemplate: "{playerName} cast Mana Burn, draining {value} resources from {targetName}!"
+      logKey: "T032",
     },
     {
       id: "T033", name: "Latte Stones", subType: "TREASURE", cost: null,
       effectType: "TURN_START_DRAW_BASELINE", params: { targetDrawCount: 3 },
-      logTemplate: "{playerName}'s Latte Stones set the turn-start draw to 3 cards."
+      logKey: "T033",
     },
     {
       id: "T034", name: "Crystal Terrarium", subType: "TREASURE", cost: null,
       effectType: "TREASURE_ALIGNMENT_CHOICE",
-      logTemplate: "{playerName}'s Crystal Terrarium counts as its chosen alignment."
+      logKey: "T034",
     },
     {
       id: "T035", name: "Geoglyph", subType: "TREASURE", cost: null,
       effectType: "TREASURE_DISCARD_SPELL_MODIFIER",
       params: { amount: 2 },
-      logTemplate: "{playerName}'s Geoglyph prepared a Spell damage adjustment."
+      logKey: "T035",
     },
     {
       id: "T038", name: "Goddess Slate", subType: "TREASURE", cost: null,
       effectType: "PASSIVE_STAT_SCALING",
       params: { stats: ["power", "resolve"], sourceStat: "faith", amountPer: 1 },
-      logTemplate: "{playerName}'s Goddess Slate empowers Power and Resolve with Faith."
+      logKey: "T038",
     },
     {
       id: "T040", name: "Labyrinth Illusion", subType: "TREASURE", cost: null,
       effectType: "DAMAGE_TO_MANA",
-      logTemplate: "{playerName}'s Labyrinth Illusion redirected damage to Mana."
+      logKey: "T040",
     },
     {
       id: "T043", name: "Hyper-Speed", subType: "TREASURE", cost: null,
       effectType: "D20_DAMAGE_PREVENTION",
-      logTemplate: "{playerName}'s Hyper-Speed attempted to negate damage."
+      logKey: "T043",
     },
     {
       id: "T050", name: "Syncretism", subType: "TREASURE", cost: null,
       effectType: "ALTERNATE_RESOURCE_PAYMENT",
       params: { manaMayUseFaith: true, faithMayUseMana: true },
-      logTemplate: "{playerName}'s Syncretism enabled alternate resource payment."
+      logKey: "T050",
     },
     {
       id: "T036", name: "Spiral Storm", subType: "GEOMANCY", cost: null,
       effectType: "GEOMANCY", params: { endTurnDamageScaling: "face_up_treasures" },
-      logTemplate: "{playerName} conjured a Spiral Storm!"
+      logKey: "T036",
     },
     {
       id: "T037", name: "Sanctuary", subType: "GEOMANCY", cost: null,
       effectType: "GEOMANCY", params: { exposedGlobalStatBuff: { stat: "resolve", amount: 3 } },
-      logTemplate: "{playerName} established a Sanctuary!"
+      logKey: "T037",
     },
     {
       id: "T039", name: "Brick Breaker", subType: "SPELL", cost: { mana: 1 },
       effectType: "CHOICE_EFFECT", params: { choices: ["discard", "draw", "damage"], count: 2 },
-      logTemplate: "{playerName} used Brick Breaker!"
+      logKey: "T039",
     },
     {
       id: "T041", name: "Adrenaline", subType: "COUNTER",
       effectType: "CUSTOM_HANDLER", handlerName: "handle_adrenaline",
-      logTemplate: "{playerName} countered with a burst of Adrenaline!"
+      logKey: "T041",
     },
     {
       id: "T042", name: "Super Combination", subType: "SPELL", cost: { mana: 2 },
       effectType: "MODIFY_STAT", params: { stats: ["power", "speed"], amount: 3, duration: "turn_calculation" },
-      logTemplate: "{playerName} powered up with Super Combination!"
+      logKey: "T042",
     },
     {
       id: "T044", name: "Necromancy x10", subType: "SPELL", cost: { mana: 10, discountScaling: "reliquary_size" },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_necromancy",
-      logTemplate: "{playerName} cast Necromancy x10, dealing {value} Spell Damage!"
+      logKey: "T044",
     },
     {
       id: "T045", name: "Extinguish Life", subType: "SPELL", cost: { mana: 4 },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_extinguish_life",
-      logTemplate: "{playerName} sacrificed Vitality to Extinguish Life for {value} Spell Damage!"
+      logKey: "T045",
     },
     {
       id: "T046", name: "Fire Ball", subType: "SPELL", cost: { mana: 1 },
       effectType: "DEAL_SPELL_DAMAGE", params: { scaling: "alignment_count", alignment: "FIRE" },
-      logTemplate: "{playerName} hurled a Fire Ball for {value} Spell Damage!"
+      logKey: "T046",
     },
     {
       id: "T047", name: "Thunder Storm", subType: "SPELL", cost: { mana: 4 },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_thunder_storm", params: { alignments: ["WATER", "MOUNTAIN", "METAL"] },
-      logTemplate: "{playerName} summoned a Thunder Storm, striking for {value} damage!"
+      logKey: "T047",
     },
     {
       id: "T048", name: "Wind Storm", subType: "SPELL", cost: { mana: 3 },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_wind_storm",
-      logTemplate: "{playerName} summoned a Wind Storm, dealing {value} damage!"
+      logKey: "T048",
     },
     {
       id: "T049", name: "Raptor Dive", subType: "ATTACK",
@@ -482,77 +482,77 @@ const cards = {
           selfDamage: 1
         }
       } },
-      logTemplate: "{playerName} executed a Raptor Dive on {targetName}!"
+      logKey: "T049",
     },
     {
       id: "T051", name: "Typhoon", subType: "SPELL", cost: { faith: 1 },
       effectType: "SHUFFLE_AND_DISCARD", params: { shuffleTarget: "abodes", shuffleMax: 2, discardMax: 1 },
-      logTemplate: "{playerName} summoned a Typhoon!"
+      logKey: "T051",
     },
     {
       id: "T052", name: "Venus's Light", subType: "SPELL", cost: { faith: 3 },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_venus_light",
-      logTemplate: "{playerName} channeled Venus's Light for 5 damage and milled both decks!"
+      logKey: "T052",
     },
     {
       id: "T053", name: "Counter Attack", subType: "COUNTER",
       effectType: "CUSTOM_HANDLER", handlerName: "handle_counter_attack",
-      logTemplate: "{playerName} initiated a Counter Attack!"
+      logKey: "T053",
     },
     {
       id: "T054", name: "Abjuration Field", subType: "COUNTER",
       effectType: "CUSTOM_HANDLER", handlerName: "handle_abjuration_field",
-      logTemplate: "{playerName}'s Abjuration Field negated the spell!"
+      logKey: "T054",
     },
     {
       id: "T055", name: "Accumulation", subType: "SPELL", cost: { mana: 4 },
       effectType: "MODIFY_DRAW", params: { targetPhase: "next_turn_start", targetHandSize: 4 },
-      logTemplate: "{playerName} cast Accumulation to prepare for next turn."
+      logKey: "T055",
     },
     {
       id: "T056", name: "Offerings", subType: "SPELL", cost: null,
       effectType: "CUSTOM_HANDLER", handlerName: "handle_offerings",
-      logTemplate: "{playerName} made Offerings and drew {value} cards!"
+      logKey: "T056",
     },
     {
       id: "T057", name: "Geomancy of Water", subType: "GEOMANCY", cost: null,
       effectType: "GEOMANCY", params: { alignment: "WATER" },
-      logTemplate: "{playerName} activated Geomancy of Water."
+      logKey: "T057",
     },
     {
       id: "T058", name: "Geomancy of Forest", subType: "GEOMANCY", cost: null,
       effectType: "GEOMANCY", params: { alignment: "FOREST" },
-      logTemplate: "{playerName} activated Geomancy of Forest."
+      logKey: "T058",
     },
     {
       id: "T059", name: "Geomancy of Fire", subType: "GEOMANCY", cost: null,
       effectType: "GEOMANCY", params: { alignment: "FIRE" },
-      logTemplate: "{playerName} activated Geomancy of Fire."
+      logKey: "T059",
     },
     {
       id: "T060", name: "Geomancy of Mountain", subType: "GEOMANCY", cost: null,
       effectType: "GEOMANCY", params: { alignment: "MOUNTAIN" },
-      logTemplate: "{playerName} activated Geomancy of Mountain."
+      logKey: "T060",
     },
     {
       id: "T061", name: "Geomancy of Metal", subType: "GEOMANCY", cost: null,
       effectType: "GEOMANCY", params: { alignment: "METAL" },
-      logTemplate: "{playerName} activated Geomancy of Metal."
+      logKey: "T061",
     },
     {
       id: "T062", name: "Geomancy of Star", subType: "GEOMANCY", cost: null,
       effectType: "GEOMANCY", params: { alignment: "STAR" },
-      logTemplate: "{playerName} activated Geomancy of Star."
+      logKey: "T062",
     },
     {
       id: "T063", name: "Geomancy of Moon", subType: "GEOMANCY", cost: null,
       effectType: "GEOMANCY", params: { alignment: "MOON" },
-      logTemplate: "{playerName} activated Geomancy of Moon."
+      logKey: "T063",
     },
     {
       id: "T064", name: "Geomancy of Sun", subType: "GEOMANCY", cost: null,
       effectType: "GEOMANCY", params: { alignment: "SUN" },
-      logTemplate: "{playerName} activated Geomancy of Sun."
+      logKey: "T064",
     }
   ]
 };

@@ -4,6 +4,7 @@ const cardDB = require('./cards');
 const random = require('./random');
 const decks = require('./decks');
 const engine = require('./engine');
+const { push_log } = require('./logs');
 
 const build_river_deck = (state) => {
   state.riverDeck = decks.create_card_deck(cardDB.techs);
@@ -59,11 +60,11 @@ const start_raising_phase = (state) => {
   build_river_deck(state);
   fill_river(state);
   deal_initial_draft_pools(state);
-  state.itemDeck = decks.shuffle_array(cardDB.items.map(item => JSON.parse(JSON.stringify(item))));
+  state.itemDeck = decks.create_card_deck(cardDB.items, GAME_RULES.ITEM_CARD_COPY_LIMIT);
   state.itemDiscard = [];
   state.itemMarket = state.itemDeck.splice(0, GAME_RULES.RAISING_MARKET_SIZE);
   
-  state.combatLog.push({ text: "Raising Phase Begun. Spring, Round 1.", pId: null, important: true });
+  push_log(state, 'raisingStarted', {}, null, true);
 };
 
 const advance_raising_turn = (state) => {
@@ -76,7 +77,7 @@ const advance_raising_turn = (state) => {
     endingPlayer.actionBonuses = endingPlayer.actionBonuses.filter(bonus => bonus.remainingUses > 0);
     endingPlayer.draftedThisTurn = false;
     endingPlayer.mainActionTaken = false;
-    state.combatLog.push({ text: `Player ${endingPlayer.id} took an extra Raising turn.`, pId: endingPlayer.id, important: true });
+    push_log(state, 'extraRaisingTurn', { playerId: endingPlayer.id }, endingPlayer.id, true);
     return;
   }
 
@@ -91,7 +92,7 @@ const advance_raising_turn = (state) => {
   if (state.currentRound > GAME_RULES.RAISING_ROUNDS_PER_SEASON) {
     if (state.currentSeason >= GAME_RULES.RAISING_SEASONS_COUNT) {
       state.phase = "DECK_BUILDING";
-      state.combatLog.push({ text: "Winter ended. Construct your Monster Hearts.", pId: null, important: true });
+      push_log(state, 'winterEnded', {}, null, true);
     } else {
       state.currentSeason += 1;
       state.currentRound = 1;
@@ -106,11 +107,11 @@ const advance_raising_turn = (state) => {
         if (fragranceCount > 0) {
           engine.heal_vitality(player, fragranceCount * 8);
           engine.gain_xp(player, fragranceCount * 8);
-          state.combatLog.push({ text: `Player ${playerId}'s Fragrance healed ${fragranceCount * 8} Vitality and granted ${fragranceCount * 8} XP.`, pId: playerId });
+          push_log(state, 'fragrance', { playerId, amount: fragranceCount * 8 }, playerId);
         }
       });
       
-      state.combatLog.push({ text: `Season advanced to ${state.currentSeason}. River refreshed.`, pId: null, important: true });
+      push_log(state, 'seasonAdvanced', { season: state.currentSeason }, null, true);
     }
   }
 };
@@ -122,7 +123,7 @@ const skip_raising_phase = (state) => {
     state.players[playerId].ready = false;
     state.players[playerId].pendingWork = null;
   });
-  state.combatLog.push({ text: 'Raising Phase skipped. Construct your Monster Hearts.', pId: null, important: true });
+  push_log(state, 'raisingSkipped', {}, null, true);
 };
 
 const perform_work = (state, playerId) => {
@@ -131,7 +132,7 @@ const perform_work = (state, playerId) => {
   const [d1Roll, d2Roll] = random.roll_work_dice(player, GAME_RULES.DICE_WORK_REWARDS);
   const d1 = d1Roll.value;
   const d2 = d2Roll.value;
-  const rolledFatigue = random.roll_dice(player, GAME_RULES.DICE_WORK_FATIGUE);
+  const rolledFatigue = random.roll_dice(GAME_RULES.DICE_WORK_FATIGUE);
   const fatigueModifier = engine.get_passive_modifiers(player, 'work_fatigue')[0];
   const fatigue = fatigueModifier?.operation === 'SET_RESULT'
     ? fatigueModifier.value
@@ -147,7 +148,7 @@ const perform_work = (state, playerId) => {
 
   player.pendingWork = { totalReward, fatigue, d1, d2, hpBonus };
   player.mainActionTaken = true;
-  state.combatLog.push({ text: `Player ${playerId} rolled for work: ${d1} & ${d2}. Waiting for distribution.`, pId: playerId });
+  push_log(state, 'workRolled', { playerId, first: d1, second: d2 }, playerId);
   return true;
 };
 
@@ -155,26 +156,43 @@ const distribute_work = (state, playerId, goldAllocated, xpAllocated) => {
   const player = state.players[playerId];
   if (!player.pendingWork) return false;
 
-  const g = parseInt(goldAllocated, 10) || 0;
-  const x = parseInt(xpAllocated, 10) || 0;
+  const g = Number.isInteger(goldAllocated) ? goldAllocated : Number.NaN;
+  const x = Number.isInteger(xpAllocated) ? xpAllocated : Number.NaN;
 
-  if (g + x !== player.pendingWork.totalReward || g < 0 || x < 0) return false;
+  if (!Number.isInteger(g)
+      || !Number.isInteger(x)
+      || g + x !== player.pendingWork.totalReward
+      || g < 0
+      || x < 0) return false;
 
+  const goldBefore = player.gold;
+  const xpBefore = player.xp;
   engine.gain_gold(player, g);
   engine.gain_gold(player, 0);
   engine.gain_xp(player, x);
   engine.gain_xp(player, 0);
+  const goldGained = player.gold - goldBefore;
+  const xpGained = player.xp - xpBefore;
+  const xpBonus = xpGained - x;
+  const wellRestedBonus = player.pendingWork.hpBonus * 2;
   engine.lose_vitality(player, player.pendingWork.fatigue, state);
   player.mainActionTaken = true;
   
-  state.combatLog.push({ text: `Player ${playerId} took -${player.pendingWork.fatigue} HP and gained ${g}G / ${x}XP.`, pId: playerId });
+  push_log(state, 'workCompleted', {
+    playerId,
+    fatigue: player.pendingWork.fatigue,
+    gold: goldGained,
+    xp: xpGained,
+    xpBonus,
+    wellRestedBonus
+  }, playerId);
   player.pendingWork = null;
 
   // Zero HP Forced Rest Penalty
   if (player.stats.vitality === 0) {
     const healAmount = random.roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0].value;
     engine.heal_vitality(player, healAmount);
-    state.combatLog.push({ text: `Player ${playerId} collapsed from exhaustion! Forced to rest for +${healAmount} HP and lost a turn!`, pId: playerId, important: true });
+    push_log(state, 'forcedRest', { playerId, healAmount }, playerId, true);
   }
   
   return true;
@@ -187,7 +205,7 @@ const perform_rest = (state, playerId) => {
   
   engine.heal_vitality(player, healAmount);
   player.mainActionTaken = true;
-  state.combatLog.push({ text: `Player ${playerId} rested for +${healAmount} HP.`, pId: playerId });
+  push_log(state, 'rested', { playerId, healAmount }, playerId);
   return true;
 };
 
@@ -195,7 +213,7 @@ const draft_river = (state, playerId, cardIndex) => {
   const player = state.players[playerId];
   if (state.phase !== 'RAISING' || state.activePlayer !== playerId) return false;
   if (player.draftedThisTurn || player.mainActionTaken) {
-    state.combatLog.push({ text: `Player ${playerId} has already taken their main Raising action this turn.`, pId: playerId });
+    push_log(state, 'mainRaisingActionTaken', { playerId }, playerId);
     return false;
   }
   if (!Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= state.river.length) return false;
@@ -208,7 +226,7 @@ const draft_river = (state, playerId, cardIndex) => {
   
   fill_river(state);
   
-  state.combatLog.push({ text: `Player ${playerId} drafted ${card.name} from the River.`, pId: playerId });
+  push_log(state, 'draftedRiver', { playerId, cardName: card.name }, playerId);
   return true;
 };
 
@@ -218,18 +236,18 @@ const buy_item = (state, playerId, itemIndex) => {
   if (!item) return false;
 
   if (player.inventory.length >= GAME_RULES.MAX_INVENTORY_ITEMS) {
-    state.combatLog.push({ text: `Player ${playerId} cannot hold more than ${GAME_RULES.MAX_INVENTORY_ITEMS} items.`, pId: playerId });
+    push_log(state, 'inventoryFull', { playerId, maxItems: GAME_RULES.MAX_INVENTORY_ITEMS }, playerId);
     return false;
   }
 
   const cost = Number.parseInt(item.cost, 10);
   if (!Number.isFinite(cost) || cost < 0) {
-    state.combatLog.push({ text: `${item.name} has an invalid purchase cost.`, pId: playerId });
+    push_log(state, 'invalidPurchaseCost', { itemName: item.name }, playerId);
     return false;
   }
 
   if (player.gold < cost) {
-    state.combatLog.push({ text: `Player ${playerId} cannot afford ${item.name} (${item.cost}).`, pId: playerId });
+    push_log(state, 'cannotAfford', { playerId, itemName: item.name, cost: item.cost }, playerId);
     return false;
   }
 
@@ -238,7 +256,7 @@ const buy_item = (state, playerId, itemIndex) => {
   state.itemMarket.splice(itemIndex, 1);
   fill_item_market(state);
 
-  state.combatLog.push({ text: `Player ${playerId} bought ${item.name} for ${item.cost}.`, pId: playerId });
+  push_log(state, 'boughtItem', { playerId, itemName: item.name, cost: item.cost }, playerId);
   return true;
 };
 
@@ -249,7 +267,7 @@ const level_up_stat = (state, playerId, stat) => {
   engine.spend_xp(player, GAME_RULES.XP_COST_LEVEL_UP);
   if (stat === 'maxVitality') engine.increase_max_vitality(player, 1);
   else player.stats[stat] += 1;
-  state.combatLog.push({ text: `Player ${playerId} leveled up ${stat.toUpperCase()}.`, pId: playerId });
+  push_log(state, 'leveledUp', { playerId, stat }, playerId);
   return true;
 };
 
@@ -259,7 +277,7 @@ const transmute_alignment = (state, playerId, newElement) => {
       || !['FIRE', 'WATER', 'FOREST', 'MOUNTAIN', 'STAR', 'MOON', 'SUN', 'METAL'].includes(newElement)) return false;
   engine.spend_xp(player, GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT);
   engine.change_monster_alignment(player, newElement);
-  state.combatLog.push({ text: `Player ${playerId} transmuted alignment to ${newElement}.`, pId: playerId });
+  push_log(state, 'transmutedAlignment', { playerId, alignment: newElement }, playerId);
   return true;
 };
 
@@ -267,7 +285,7 @@ const draft_discard = (state, playerId, cardIndex) => {
   const player = state.players[playerId];
   if (state.phase !== 'RAISING' || state.activePlayer !== playerId) return false;
   if (player.draftedThisTurn || player.mainActionTaken) {
-    state.combatLog.push({ text: `Player ${playerId} has already taken their main Raising action this turn.`, pId: playerId });
+    push_log(state, 'mainRaisingActionTaken', { playerId }, playerId);
     return false;
   }
   if (player.xp < GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD
@@ -280,7 +298,7 @@ const draft_discard = (state, playerId, cardIndex) => {
   player.draftPool.push(card);
   player.draftedThisTurn = true;
   player.mainActionTaken = true;
-  state.combatLog.push({ text: `Player ${playerId} drafted ${card.name} from Discard.`, pId: playerId });
+  push_log(state, 'draftedDiscard', { playerId, cardName: card.name }, playerId);
   return true;
 };
 
@@ -304,7 +322,7 @@ const transmute_monster = (state, playerId, monsterId) => {
         maxVitality: player.stats.maxVitality - player.monster.stats.maxVitality
       };
 
-      player.monster = newMonster;
+      player.monster = JSON.parse(JSON.stringify(newMonster));
       player.stats = JSON.parse(JSON.stringify(newMonster.stats));
       
       // Transfer bonuses to new base
@@ -316,7 +334,7 @@ const transmute_monster = (state, playerId, monsterId) => {
       player.stats.maxVitality += bonuses.maxVitality;
       engine.heal_vitality(player, bonuses.maxVitality);
 
-      state.combatLog.push({ text: `Player ${playerId} transmuted into ${player.monster.name}!`, pId: playerId, important: true });
+      push_log(state, 'transmutedMonster', { playerId, monsterName: player.monster.name }, playerId, true);
       return true;
     }
   }

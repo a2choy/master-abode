@@ -23,7 +23,10 @@ const withFixedWorkRolls = callback => {
   const originalRoll = random.roll_dice;
   const originalRollForPlayer = random.roll_dice_for_player;
   const originalRollWorkDice = random.roll_work_dice;
-  random.roll_dice = () => 4;
+  random.roll_dice = sides => {
+    assert.equal(sides, GAME_RULES.DICE_WORK_FATIGUE);
+    return 4;
+  };
   random.roll_dice_for_player = () => [{ raw: 1, bonus: 0, value: 1 }];
   random.roll_work_dice = () => [
     { raw: 3, bonus: 0, value: 3 },
@@ -42,6 +45,78 @@ const makeWorkState = () => ({
   phase: 'RAISING',
   combatLog: [],
   players: { p1: makePlayer('p1'), p2: makePlayer('p2') }
+});
+
+test('only one Raising main action is allowed per turn, while bonus actions remain available', () => {
+  const actions = [
+    { name: 'Work', run: state => raising.perform_work(state, 'p1') },
+    { name: 'Rest', run: state => raising.perform_rest(state, 'p1') },
+    {
+      name: 'River draft',
+      run: state => raising.draft_river(state, 'p1', 0)
+    },
+    {
+      name: 'Discard draft',
+      run: state => raising.draft_discard(state, 'p1', 0)
+    }
+  ];
+
+  actions.forEach(firstAction => {
+    actions.forEach(secondAction => {
+      const state = makeWorkState();
+      state.activePlayer = 'p1';
+      state.river = [{ id: 'river-card', name: 'River Card' }];
+      state.riverDeck = [];
+      state.riverDiscard = [{ id: 'discard-card', name: 'Discard Card' }];
+      state.players.p1.xp = GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD;
+      withFixedWorkRolls(() => {
+        assert.equal(firstAction.run(state), true, `${firstAction.name} should succeed`);
+        if (firstAction.name === 'Work') {
+          assert.equal(
+            raising.distribute_work(state, 'p1', 0, state.players.p1.pendingWork.totalReward),
+            true
+          );
+        }
+        assert.equal(secondAction.run(state), false, `${secondAction.name} should be rejected`);
+      });
+    });
+  });
+
+  const bonusState = makeWorkState();
+  bonusState.activePlayer = 'p1';
+  bonusState.players.p1.xp = GAME_RULES.XP_COST_LEVEL_UP;
+  assert.equal(raising.perform_rest(bonusState, 'p1'), true);
+  assert.equal(raising.level_up_stat(bonusState, 'p1', 'power'), true);
+  assert.equal(bonusState.players.p1.stats.power, 4);
+});
+
+test('Raising Tech card pools never contain more than the configured copies', () => {
+  const state = {
+    phase: 'DECK_BUILDING',
+    river: [],
+    riverDeck: [],
+    riverDiscard: [],
+    itemMarket: [],
+    itemDeck: [],
+    itemDiscard: [],
+    combatLog: [],
+    players: { p1: makePlayer('p1'), p2: makePlayer('p2') }
+  };
+
+  raising.start_raising_phase(state);
+  const allTechCards = [
+    ...state.riverDeck,
+    ...state.river,
+    ...state.riverDiscard,
+    ...state.players.p1.draftPool,
+    ...state.players.p2.draftPool
+  ];
+  const counts = new Map();
+  allTechCards.forEach(card => counts.set(card.id, (counts.get(card.id) || 0) + 1));
+
+  assert.equal(allTechCards.length, cardDB.techs.length * GAME_RULES.DECK_CARD_COPY_LIMIT);
+  assert.equal(counts.size, cardDB.techs.length);
+  counts.forEach(count => assert.equal(count, GAME_RULES.DECK_CARD_COPY_LIMIT));
 });
 
 test('season changes refresh the Market and recycle its discard when needed', () => {
@@ -97,6 +172,11 @@ test('Lucky Cat and Votive Figure apply their bonus once for each Work die', () 
     assert.equal(raising.distribute_work(votiveFigureState, 'p1', reward - 1, 1), true);
   });
   assert.equal(votiveFigurePlayer.xp, 30 + 1 + 4);
+  assert.equal(votiveFigurePlayer.stats.vitality, 4);
+  assert.match(
+    votiveFigureState.combatLog.at(-1).text,
+    /gained 6G \/ 5XP \(\+4 XP passive bonus\)/
+  );
 });
 
 test('full Vitality applies the near-max Work bonus once for each of the two dice', () => {
@@ -107,7 +187,10 @@ test('full Vitality applies the near-max Work bonus once for each of the two dic
     assert.equal(raising.perform_work(fullHealthState, 'p1'), true);
     assert.equal(fullHealthPlayer.pendingWork.hpBonus, 2);
     assert.equal(fullHealthPlayer.pendingWork.totalReward, 3 + 4 + 2 * 2);
+    assert.equal(raising.distribute_work(fullHealthState, 'p1', 0, fullHealthPlayer.pendingWork.totalReward), true);
   });
+  assert.equal(fullHealthPlayer.stats.vitality, 6);
+  assert.match(fullHealthState.combatLog.at(-1).text, /\(\+4 Work reward from Well Rested\)/);
 
   const belowThresholdState = makeWorkState();
   const belowThresholdPlayer = belowThresholdState.players.p1;
@@ -183,5 +266,16 @@ test('monster transmutation rejects a monster already selected by either player'
   assert.equal(state.players.p1.xp, 30);
   assert.equal(raising.transmute_monster(state, 'p1', unused.id), true);
   assert.equal(state.players.p1.monster.id, unused.id);
-  assert.equal(state.players.p1.xp, 0);
+  state.players.p1.monster.alignment = 'MOON';
+  assert.equal(cardDB.monsters.find(monster => monster.id === unused.id).alignment, unused.alignment);
+});
+
+test('Work distribution rejects malformed numeric payloads', () => {
+  const state = makeWorkState();
+  const player = state.players.p1;
+  player.pendingWork = { totalReward: 5, fatigue: 1, hpBonus: 0 };
+
+  assert.equal(raising.distribute_work(state, 'p1', '4abc', 1), false);
+  assert.equal(raising.distribute_work(state, 'p1', 4, '1abc'), false);
+  assert.equal(player.pendingWork.totalReward, 5);
 });

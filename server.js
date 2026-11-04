@@ -12,6 +12,7 @@ const engine = require('./engine');
 const raising = require('./raising');
 const {
   MULLIGAN_ITEM_ID,
+  get_mulligan_rolls,
   get_mulligan_eligible_player,
   create_mulligan_interaction,
   is_valid_mulligan_roll
@@ -25,7 +26,21 @@ const {
   handle_battle_action
 } = require('./battle');
 const { handleTestModeAction, canResetGame } = require('./testMode');
+const { push_log } = require('./logs');
 
+const DEFAULT_ROOM_CODE = 'room code';
+const FACE_DOWN_CARD_BACK_IMAGES = [
+  '/images/facedown/cardback_map_1.webp',
+  '/images/facedown/cardback_map_2.webp',
+  '/images/facedown/cardback_map_3.webp',
+  '/images/facedown/cardback_map_4.webp'
+];
+const FACE_DOWN_CARD_BACK_OPTIONS = {
+  FACEDOWN_TEAL: FACE_DOWN_CARD_BACK_IMAGES[0],
+  FACEDOWN_PINK: FACE_DOWN_CARD_BACK_IMAGES[1],
+  FACEDOWN_PURPLE: FACE_DOWN_CARD_BACK_IMAGES[2],
+  FACEDOWN_LIGHT_GREEN: FACE_DOWN_CARD_BACK_IMAGES[3]
+};
 const raisingMainActions = new Set(['WORK', 'REST', 'DRAFT_RIVER', 'DRAFT_DISCARD']);
 
 const app = express();
@@ -75,12 +90,16 @@ function detachSocketFromRoom(socket) {
 
 
 function initializeGame(testMode = false) {
+  const faceDownCardBackImages = decks.shuffle_array(FACE_DOWN_CARD_BACK_IMAGES);
+  const players = { p1: createBasePlayer('p1'), p2: createBasePlayer('p2') };
+  players.p1.faceDownCardBackImage = faceDownCardBackImages[0];
+  players.p2.faceDownCardBackImage = faceDownCardBackImages[1];
   const state = {
     phase: "MONSTER_SELECTION",
     testMode,
     activePlayer: null,
     combatLog: [{ text: "Game Started. Select your Monster.", pId: null, important: true }],
-    monsterDeck: decks.create_card_deck(cardDB.monsters, GAME_RULES.DECK_CARD_COPY_LIMIT),
+    monsterDeck: decks.create_card_deck(cardDB.monsters, GAME_RULES.MONSTER_CARD_COPY_LIMIT),
     allMonsters: cardDB.monsters,
     minMonsterHeartSize: GAME_RULES.MIN_MONSTER_HEART_SIZE,
     maxInventoryItems: GAME_RULES.MAX_INVENTORY_ITEMS,
@@ -89,7 +108,7 @@ function initializeGame(testMode = false) {
     battleNumber: 0,
     freeplay: false,
     pendingInteractionStack: [],
-    players: { p1: createBasePlayer('p1'), p2: createBasePlayer('p2') }
+    players
   };
   state.players.p1.monsterOptions = state.monsterDeck.splice(0, GAME_RULES.RAISING_INITIAL_MONSTERS_DEALT);
   state.players.p2.monsterOptions = state.monsterDeck.splice(0, GAME_RULES.RAISING_INITIAL_MONSTERS_DEALT);
@@ -102,7 +121,6 @@ function playerStateView(state, playerId) {
   const opponentId = playerId === 'p1' ? 'p2' : 'p1';
   const opponent = view.players[opponentId];
   const hideCards = cards => cards.map(() => ({ hidden: true }));
-
   if (!testMode) {
     opponent.hand = hideCards(opponent.hand);
     opponent.monsterHeart = hideCards(opponent.monsterHeart);
@@ -181,6 +199,8 @@ function getValidatedDeckSubmission(player, payload, minimumSize) {
 function createBasePlayer(id) {
   return {
     id,
+    faceDownCardBackImage: null,
+    mulliganAvailable: false,
     ready: false,
     monster: null,
     stats: null,
@@ -232,12 +252,40 @@ function takeDraftableCard(state, source, index) {
   return card;
 }
 
+function getTechCardsInState(state) {
+  const cards = [
+    ...(state.riverDeck || []),
+    ...(state.river || []),
+    ...(state.riverDiscard || [])
+  ];
+  ['p1', 'p2'].forEach(playerId => {
+    const player = state.players[playerId];
+    cards.push(
+      ...(player.draftPool || []),
+      ...(player.sideboard || []),
+      ...(player.hand || []),
+      ...(player.fieldZones || []),
+      ...(player.monsterHeart || []),
+      ...(player.reliquary || [])
+    );
+  });
+  return cards.filter(card => card?.id && cardDB.techs.some(tech => tech.id === card.id));
+}
+
+function canAddTechCard(state, card) {
+  if (!card?.id || !cardDB.techs.some(tech => tech.id === card.id)) return true;
+  const copies = getTechCardsInState(state).filter(existing => existing.id === card.id).length;
+  return copies < GAME_RULES.DECK_CARD_COPY_LIMIT;
+}
+
 io.on('connection', (socket) => {
   socket.on('join_room', (request = {}) => {
     const { roomCode: requestedRoomCode, role } = request;
-    const roomCode = typeof requestedRoomCode === 'string' ? requestedRoomCode.trim() : '';
-    if (!roomCode || !['p1', 'p2'].includes(role)) {
-      socket.emit('join_error', { message: 'Enter a room code and choose Player 1 or Player 2.' });
+    const roomCode = typeof requestedRoomCode === 'string'
+      ? requestedRoomCode.trim() || DEFAULT_ROOM_CODE
+      : DEFAULT_ROOM_CODE;
+    if (!['p1', 'p2'].includes(role)) {
+      socket.emit('join_error', { message: 'Choose Player 1 or Player 2.' });
       return;
     }
     if (socket.data.roomCode !== roomCode || socket.data.role !== role) {
@@ -299,6 +347,18 @@ io.on('connection', (socket) => {
     }
     const player = state.players[role];
 
+    if (action === 'SET_CARD_BACK') {
+      const cardBackImage = FACE_DOWN_CARD_BACK_OPTIONS[payload.color];
+      if (!cardBackImage || !GAME_RULES.COLORS[payload.color]) {
+        reject('That face-down card color is not available.');
+        return;
+      }
+      player.faceDownCardBackImage = cardBackImage;
+      emitRoomState(roomCode);
+      if (typeof acknowledge === 'function') acknowledge({ success: true });
+      return;
+    }
+
     if (handleTestModeAction({
       state,
       roomCode,
@@ -306,7 +366,8 @@ io.on('connection', (socket) => {
       action,
       payload,
       acknowledge,
-      emitRoomState
+      emitRoomState,
+      canAddCard: card => canAddTechCard(state, card)
     })) return;
 
     if (action === 'GM_ACTION') {
@@ -395,8 +456,7 @@ io.on('connection', (socket) => {
         );
         if (responderId) {
           const replaySnapshot = JSON.parse(JSON.stringify(preActionSnapshot));
-          rooms[roomCode] = JSON.parse(JSON.stringify(preActionSnapshot));
-          rooms[roomCode].pendingInteraction = create_mulligan_interaction(responderId, rolls);
+          state.players[responderId].mulliganAvailable = true;
           diceReplaySnapshots.set(roomCode, {
             snapshot: replaySnapshot,
             request,
@@ -421,6 +481,22 @@ io.on('connection', (socket) => {
       }
       if (!Number.isInteger(payload.index) || !player.inventory[payload.index]) {
         reject('Choose an item currently in your inventory.');
+        return;
+      }
+      if (player.inventory[payload.index].id === MULLIGAN_ITEM_ID) {
+        const replay = diceReplaySnapshots.get(roomCode);
+        const rolls = replay ? get_mulligan_rolls(replay.rolls, role) : [];
+        if (!replay || rolls.length === 0 || !player.mulliganAvailable) {
+          random.finish_roll_capture();
+          reject('Mulligan Cube can only be used after you roll a die.');
+          emitRoomState(roomCode);
+          return;
+        }
+        player.mulliganAvailable = false;
+        state.pendingInteraction = create_mulligan_interaction(role, replay.rolls);
+        random.finish_roll_capture();
+        emitRoomState(roomCode);
+        if (typeof acknowledge === 'function') acknowledge({ success: true });
         return;
       }
       if (!engine.use_item(state, player, payload.index)) {
@@ -576,6 +652,14 @@ io.on('connection', (socket) => {
       reject('Choose one of the monsters offered to this player.');
       return;
     }
+    if (action === 'SELECT_MONSTER') {
+      const selectedMonster = player.monsterOptions[payload.index];
+      const opponentId = role === 'p1' ? 'p2' : 'p1';
+      if (state.players[opponentId].monster?.id === selectedMonster.id) {
+        reject('That Monster has already been selected by the other player.');
+        return;
+      }
+    }
     if (state.phase === 'RAISING' && player.pendingWork && action !== 'DISTRIBUTE_WORK') {
       reject('Distribute the pending Work reward before taking another action.');
       return;
@@ -592,7 +676,7 @@ io.on('connection', (socket) => {
       player.monster = player.monsterOptions[payload.index];
       player.stats = JSON.parse(JSON.stringify(player.monster.stats));
       player.ready = true;
-      state.combatLog.push({ text: `Player ${role} selected ${player.monster.name}.`, pId: role });
+      push_log(state, 'monsterSelected', { playerId: role, monsterName: player.monster.name }, role);
       if (state.players.p1.ready && state.players.p2.ready) {
         state.players.p1.ready = false; state.players.p2.ready = false;
         raising.start_raising_phase(state);
@@ -634,7 +718,7 @@ io.on('connection', (socket) => {
       } else if (state.phase === 'FREEPLAY_DRAFT') {
         state.players[role].draftedThisTurn = false;
         state.activePlayer = role === 'p1' ? 'p2' : 'p1';
-        state.combatLog.push({ text: `Player ${role} ended their freeplay drafting turn.`, pId: role });
+        push_log(state, 'freeplayTurnEnded', { playerId: role }, role);
       }
     }
 
@@ -643,7 +727,7 @@ io.on('connection', (socket) => {
       player.sideboard = deckSubmission.sideboard;
       player.selectedHeartIds = deckSubmission.heart.map(card => card.instanceId);
       player.ready = true;
-      state.combatLog.push({ text: `Player ${role} locked in their Monster Heart.`, pId: role });
+      push_log(state, 'heartLocked', { playerId: role }, role);
       if (state.players.p1.ready && state.players.p2.ready) {
         if (state.battleNumber === 0) {
           begin_battle_order_roll_off(state);
@@ -662,7 +746,7 @@ io.on('connection', (socket) => {
         player.draftPool.push(card);
         player.bonusHeartCardId = card.instanceId;
         state.bonusDraftComplete = true;
-        state.combatLog.push({ text: `Player ${role} drafted ${card.name} as their Battle-loser bonus card.`, pId: role, important: true });
+        push_log(state, 'bonusCardDrafted', { playerId: role, cardName: card.name }, role, true);
       }
     }
 
@@ -685,7 +769,10 @@ io.on('connection', (socket) => {
         const otherPlayer = role === 'p1' ? 'p2' : 'p1';
         state.nextBattleFirstPlayer = payload.goFirst ? role : otherPlayer;
         state.battleOrderChoiceComplete = true;
-        state.combatLog.push({ text: `Player ${role} chose Player ${state.nextBattleFirstPlayer} to go first next Battle.`, pId: role });
+        push_log(state, 'nextBattleOrderChosen', {
+          playerId: role,
+          firstPlayer: state.nextBattleFirstPlayer
+        }, role);
       }
     }
 
@@ -699,7 +786,7 @@ io.on('connection', (socket) => {
         } else {
           player.draftPool.push(card);
           player.draftedThisTurn = true;
-          state.combatLog.push({ text: `Player ${role} added ${card.name} to their freeplay draft pool.`, pId: role });
+          push_log(state, 'freeplayCardDrafted', { playerId: role, cardName: card.name }, role);
         }
       }
     }
@@ -714,7 +801,7 @@ io.on('connection', (socket) => {
         state.nextBattleFirstPlayer = role;
         state.players.p1.ready = false;
         state.players.p2.ready = false;
-        state.combatLog.push({ text: `Player ${role} finished freeplay drafting. Build your Hearts for the next Battle.`, pId: role, important: true });
+        push_log(state, 'freeplayFinished', { playerId: role }, role, true);
       }
     }
 
@@ -729,7 +816,11 @@ io.on('connection', (socket) => {
         state.players.p2.ready = false;
         state.players.p1.draftedThisTurn = false;
         state.players.p2.draftedThisTurn = false;
-        state.combatLog.push({ text: `Player ${role} continued into freeplay. The match score is now locked at ${state.matchWins.p1}-${state.matchWins.p2}.`, pId: role, important: true });
+        push_log(state, 'freeplayContinued', {
+          playerId: role,
+          p1Wins: state.matchWins.p1,
+          p2Wins: state.matchWins.p2
+        }, role, true);
       }
     }
 
@@ -770,5 +861,7 @@ module.exports = {
   roomPlayers,
   initializeGame,
   emitRoomState,
-  playerStateView
+  playerStateView,
+  getTechCardsInState,
+  canAddTechCard
 };

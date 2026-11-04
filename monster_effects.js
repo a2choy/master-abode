@@ -1,4 +1,6 @@
 // Dynamic Monster stat modifiers derived from battle state and alignments.
+const { push_log } = require('./logs');
+
 const createMonsterEffects = ({
   countTotalFieldAlignments,
   countAbodeFieldAlignments,
@@ -103,7 +105,7 @@ const createMonsterEffects = ({
     ]));
     player.monster.alignment = alignment;
     resolve_alignment_created_triggers(state, priorCounts);
-    state.combatLog.push({ text: `Player ${playerId} changed Sleyeme’s Alignment to ${alignment}.`, pId: playerId });
+    push_log(state, 'sleyemeAlignment', { playerId, alignment }, playerId);
     return true;
   };
 

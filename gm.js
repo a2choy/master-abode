@@ -1,5 +1,6 @@
 // Game-master overrides for controlled changes to game state.
 const GAME_RULES = require('./constants');
+const { push_log } = require('./logs');
 
 /**
  * Resolves a string path (e.g., "players.p1.hand") to the actual array in the state object.
@@ -26,7 +27,7 @@ const handleGMOverride = (state, payload, sourceLabel = 'GM') => {
     } else {
       return false;
     }
-    state.combatLog.push(`[${sourceLabel}] Player ${targetPlayerId}'s ${stat} forcefully set to ${value}.`);
+    push_log(state, 'gmStatOverride', { sourceLabel, playerId: targetPlayerId, stat, value });
     return true;
   }
 
@@ -69,7 +70,7 @@ const handleGMOverride = (state, payload, sourceLabel = 'GM') => {
     if (targetIndex !== undefined && targetIndex !== null) targetArray.splice(targetIndex, 0, card);
     else targetArray.push(card);
 
-    state.combatLog.push({ text: `[${sourceLabel}] Moved card ${card.name} from ${sourcePath} to ${targetPath}.` });
+    push_log(state, 'gmMovedCard', { sourceLabel, cardName: card.name, sourcePath, targetPath });
     return true;
   }
   return false;

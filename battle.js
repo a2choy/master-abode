@@ -4,6 +4,7 @@ const cardDB = require('./cards');
 const random = require('./random');
 const decks = require('./decks');
 const engine = require('./engine');
+const { push_log } = require('./logs');
 
 function initialize_battle_board(state) {
   state.phase = "BATTLE";
@@ -12,7 +13,7 @@ function initialize_battle_board(state) {
   state.battleNumber += 1;
   state.pendingInteraction = null;
   state.pendingInteractionStack = [];
-  state.abodeDeck = decks.shuffle_array(cardDB.abodes);
+  state.abodeDeck = decks.create_card_deck(cardDB.abodes, GAME_RULES.ABODE_CARD_COPY_LIMIT);
   state.centerAbodes = state.abodeDeck.splice(0, GAME_RULES.CENTER_ABODE_COUNT).map(el => ({
     baseElement: el,
     geomancyOnTop: null,
@@ -41,9 +42,9 @@ function initialize_battle_board(state) {
   state.bonusDraftComplete = false;
   state.battleOrderChoiceComplete = false;
   state.deckBuildingMode = null;
-  state.combatLog.push({ text: `Battle ${state.battleNumber} initialized. Player ${firstPlayer} goes first.`, pId: null, important: true });
+  push_log(state, 'battleInitialized', { battleNumber: state.battleNumber, firstPlayer }, null, true);
   if (GAME_RULES.BATTLE_FIRST_TURN_DAMAGE_IMMUNITY) {
-    state.combatLog.push({ text: "Monsters are immune to damage on Turn 1.", pId: null, important: true });
+    push_log(state, 'turnOneImmunity', {}, null, true);
   }
 }
 
@@ -58,21 +59,13 @@ function begin_battle_order_roll_off(state) {
     const p1Roll = random.roll_dice_for_player(state.players.p1, 12)[0].value;
     const p2Roll = random.roll_dice_for_player(state.players.p2, 12)[0].value;
     state.battleOrderRolls.push({ round, p1: p1Roll, p2: p2Roll });
-    state.combatLog.push({
-      text: `Battle order roll ${round}: Player p1 rolled ${p1Roll}; Player p2 rolled ${p2Roll}.`,
-      pId: null,
-      important: true
-    });
+    push_log(state, 'battleOrderRoll', { round, p1Roll, p2Roll }, null, true);
     if (p1Roll !== p2Roll) {
       state.battleOrderChooser = p1Roll > p2Roll ? 'p1' : 'p2';
-      state.combatLog.push({
-        text: `Player ${state.battleOrderChooser} won the roll-off and chooses who goes first.`,
-        pId: null,
-        important: true
-      });
+      push_log(state, 'battleOrderWinner', { playerId: state.battleOrderChooser }, null, true);
       return;
     }
-    state.combatLog.push({ text: 'Battle order roll tied; rolling again.', pId: null, important: true });
+    push_log(state, 'battleOrderTie', {}, null, true);
     round += 1;
   }
 }
@@ -95,7 +88,7 @@ function finish_battle(state) {
   const loser = defeatedPlayers[0];
   const winner = loser === 'p1' ? 'p2' : 'p1';
   state.lastBattleWinner = winner;
-  state.combatLog.push({ text: `Player ${winner} won Battle ${state.battleNumber}.`, pId: winner, important: true });
+  push_log(state, 'battleWon', { playerId: winner, battleNumber: state.battleNumber }, winner, true);
   state.players.p1.ready = false;
   state.players.p2.ready = false;
 
@@ -105,7 +98,11 @@ function finish_battle(state) {
       state.matchWinner = winner;
       state.activePlayer = winner;
       state.phase = 'MATCH_COMPLETE';
-      state.combatLog.push({ text: `Player ${winner} won the match ${state.matchWins.p1}-${state.matchWins.p2}.`, pId: winner, important: true });
+      push_log(state, 'matchWon', {
+        playerId: winner,
+        p1Wins: state.matchWins.p1,
+        p2Wins: state.matchWins.p2
+      }, winner, true);
       return true;
     }
 
@@ -118,11 +115,7 @@ function finish_battle(state) {
     state.bonusDraftComplete = false;
     state.battleOrderChoiceComplete = false;
     state.nextBattleFirstPlayer = null;
-    state.combatLog.push({
-      text: `Player ${loser} may draft one bonus card and choose who goes first in the next Battle.`,
-      pId: loser,
-      important: true
-    });
+    push_log(state, 'battleLoserDraft', { playerId: loser }, loser, true);
     return true;
   }
 
@@ -130,11 +123,7 @@ function finish_battle(state) {
   state.activePlayer = state.matchWinner;
   state.players.p1.draftedThisTurn = false;
   state.players.p2.draftedThisTurn = false;
-  state.combatLog.push({
-    text: `Freeplay drafting begins. Player ${state.matchWinner} has the first turn and may finish drafting on their turn.`,
-    pId: null,
-    important: true
-  });
+  push_log(state, 'freeplayStarted', { playerId: state.matchWinner }, null, true);
   return true;
 }
 
@@ -147,7 +136,7 @@ function advance_battle_turn(state) {
   state.activePlayer = state.activePlayer === 'p1' ? 'p2' : 'p1';
   state.turnNumber += 1;
   engine.start_battle_turn(state, state.players[state.activePlayer]);
-  state.combatLog.push({ text: `--- Turn ${state.turnNumber} ---`, pId: null, important: true });
+  push_log(state, 'turnAdvanced', { turnNumber: state.turnNumber }, null, true);
 }
 
 function handle_battle_action(state, player, role, action, payload) {
@@ -161,11 +150,11 @@ function handle_battle_action(state, player, role, action, payload) {
   }
   if (action === 'DISCARD_FIELD_CARD') {
     accepted = engine.discard_from_field(player, payload.zoneIndex, state);
-    if (accepted) state.combatLog.push({ text: `${role} discarded a field card to the Reliquary.`, pId: role });
+    if (accepted) push_log(state, 'cardDiscardedFromField', { playerId: role }, role);
   }
   if (action === 'DISCARD_HAND_CARD') {
     accepted = engine.discard_from_hand(player, payload.cardIndex);
-    if (accepted) state.combatLog.push({ text: `${role} discarded a card from hand to the Reliquary.`, pId: role });
+    if (accepted) push_log(state, 'cardDiscardedFromHand', { playerId: role }, role);
   }
   if (action === 'DISCARD_GEOMANCY') {
     accepted = engine.discard_geomancy(state, role, payload.abodeSlot);
@@ -178,7 +167,11 @@ function handle_battle_action(state, player, role, action, payload) {
     const options = engine.get_battle_card_options(state, role, payload.cardIndex);
     if (options.canPlayGeomancy && options.abodeSlots.includes(payload.abodeSlot) && geomancy?.subType === 'GEOMANCY') {
       engine.play_geomancy(player, payload.cardIndex, payload.abodeSlot, state);
-      state.combatLog.push({ text: `${role} played ${geomancy.name} on Abode ${payload.abodeSlot + 1}.`, pId: role });
+      push_log(state, 'geomancyPlayed', {
+        playerId: role,
+        cardName: geomancy.name,
+        abodeNumber: payload.abodeSlot + 1
+      }, role);
     } else {
       accepted = false;
     }
@@ -197,7 +190,7 @@ function handle_battle_action(state, player, role, action, payload) {
           player.hand.splice(payload.cardIndex, 0, card);
         }
       }
-      if (accepted) state.combatLog.push({ text: `Player ${role} played ${card.name}.`, pId: role });
+      if (accepted) push_log(state, 'cardPlayed', { playerId: role, cardName: card.name }, role);
     } else {
       accepted = false;
     }

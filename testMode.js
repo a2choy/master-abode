@@ -3,6 +3,7 @@ const cardDB = require('./cards');
 const engine = require('./engine');
 const { handleGMOverride } = require('./gm');
 const raising = require('./raising');
+const { push_log } = require('./logs');
 
 function handleTestModeAction({
   state,
@@ -11,7 +12,8 @@ function handleTestModeAction({
   action,
   payload,
   acknowledge,
-  emitRoomState
+  emitRoomState,
+  canAddCard = () => true
 }) {
   const reject = message => {
     if (typeof acknowledge === 'function') acknowledge({ success: false, message });
@@ -34,12 +36,16 @@ function handleTestModeAction({
       reject('Choose a playable card from the test card library.');
       return true;
     }
+    if (!canAddCard(card)) {
+      reject('That Tech card already has the maximum number of copies in the game.');
+      return true;
+    }
     const testCard = JSON.parse(JSON.stringify(card));
     testCard.instanceId = `test_${card.id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     testCard.isFaceDown = false;
     testCard.setByPlayerId = role;
     state.players[role].hand.push(testCard);
-    state.combatLog.push({ text: `Player ${role} added ${testCard.name} from the test library to their hand.`, pId: role });
+    push_log(state, 'testCardAdded', { playerId: role, cardName: testCard.name }, role);
     emitRoomState(roomCode);
     acknowledgeSuccess();
     return true;
@@ -77,7 +83,7 @@ function handleTestModeAction({
       reject('Choose a valid Abode and Element.');
       return true;
     }
-    state.combatLog.push({ text: `[TEST] Set Abode ${abodeSlot + 1} to ${element}.`, pId: role });
+    push_log(state, 'testAbodeSet', { slot: abodeSlot + 1, element }, role);
     emitRoomState(roomCode);
     acknowledgeSuccess();
     return true;
@@ -123,7 +129,7 @@ function handleTestModeAction({
     const [item] = source.splice(sourceIndex, 1);
     target.push(item);
     const direction = targetPath === 'itemDiscard' ? 'removed from' : 'added to';
-    state.combatLog.push({ text: `[TEST] ${item.name} ${direction} Player ${role}’s inventory.`, pId: role });
+    push_log(state, 'testItemMoved', { itemName: item.name, direction, playerId: role }, role);
     emitRoomState(roomCode);
     acknowledgeSuccess();
     return true;

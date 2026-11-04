@@ -5,6 +5,7 @@ import GAME_UI_COLORS from '../../shared/ui-colors.json';
 
 const UI_COLORS = GAME_UI_COLORS.COLORS;
 const BATTLE_HIGHLIGHTS = GAME_UI_COLORS.BATTLE_HIGHLIGHTS;
+const FACE_DOWN_IMAGE = '/images/facedown/cardback_map_1.webp';
 
 const formatCardCost = (cost) => {
   if (typeof cost === 'string' || typeof cost === 'number') return cost;
@@ -22,7 +23,7 @@ const formatCardCost = (cost) => {
   return parts.length ? parts.join(', ') : 'Special cost';
 };
 
-const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightColor, gmMode, testMode, costColor }) => {
+const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, isSelected, isTarget, highlightColor, gmMode, testMode, costColor }) => {
   const [preview, setPreview] = useState(null);
   const hoverTimer = useRef(null);
   const cardIsFaceDown = Boolean(isFaceDown || card?.isFaceDown);
@@ -30,7 +31,7 @@ const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightCo
   const displayedType = card?.type || card?.subType;
   const displayedEffect = card?.description || card?.effectText || card?.logTemplate;
   const baseStyle = {
-    width: '90px', height: '130px', 
+    width: '90px', height: '130px',
     border: isSelected ? '3px solid black' : isTarget ? '2px dashed black' : (gmMode ? '1px solid red' : '1px solid black'),
     display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', 
     textAlign: 'center', padding: '5px', boxSizing: 'border-box', cursor: onClick ? 'pointer' : 'default', 
@@ -66,7 +67,11 @@ const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightCo
   }, []);
 
   if (cardIsFaceDown && !gmMode && !testMode) {
-    return <div onClick={onClick} style={{...baseStyle, backgroundColor: '#222', color: 'white'}}>FACE DOWN</div>;
+    return (
+      <div onClick={onClick} style={{ ...baseStyle, padding: 0, backgroundColor: '#222' }}>
+        <img src={faceDownImage} alt="Face-down card" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      </div>
+    );
   }
 
   return (
@@ -80,24 +85,20 @@ const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightCo
         tabIndex={card && !cardIsFaceDown ? 0 : undefined}
         style={{
           ...baseStyle,
+          padding: 0,
           ...(cardIsFaceDown && testMode ? { backgroundColor: '#e5e7eb', border: '2px solid #9ca3af', color: '#4b5563' } : {})
         }}
       >
-      {cardIsFaceDown && testMode && <div style={{position:'absolute', top:0, fontSize:'8px', color:'#6b7280'}}>FACE DOWN</div>}
-      {cardIsFaceDown && gmMode && !testMode && <div style={{position:'absolute', top:0, fontSize:'8px', color:'red'}}>*HIDDEN*</div>}
-      {card?.image ? (
+      {cardIsFaceDown ? (
+        <img src={faceDownImage} alt="Face-down card" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      ) : card?.image ? (
         <>
           <img
             src={card.image}
             alt={card.name || 'Card'}
             loading="lazy"
-            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
-          {costColor && displayedCost !== null && (
-            <strong style={{ position: 'absolute', bottom: '2px', padding: '2px 4px', background: 'white', color: costColor }}>
-              {displayedCost}
-            </strong>
-          )}
         </>
       ) : (
         <>
@@ -132,15 +133,18 @@ const GameCard = ({ card, isFaceDown, onClick, isSelected, isTarget, highlightCo
             pointerEvents: 'none'
           }}
         >
-          <div style={{ width: '100%', height: '150px', flexShrink: 0, border: '1px dashed #999', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', color: '#777', fontSize: '12px' }}>
-            {card.image
-              ? <img src={card.image} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-              : 'CARD ART'}
-          </div>
-          <strong style={{ fontSize: '22px', lineHeight: 1.15 }}>{card.name}</strong>
-          {displayedType && <div style={{ fontSize: '16px' }}>{displayedType}</div>}
-          {displayedCost !== null && <div style={{ fontSize: '18px', fontWeight: 'bold' }}>{displayedCost}</div>}
-          {displayedEffect && <div style={{ fontSize: '16px', lineHeight: 1.4 }}>{displayedEffect}</div>}
+          {cardIsFaceDown ? (
+            <img src={faceDownImage} alt="Face-down card" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ) : card.image ? (
+            <img src={card.image} alt={card.name || 'Card'} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ) : (
+            <>
+              <strong style={{ fontSize: '22px', lineHeight: 1.15 }}>{card.name}</strong>
+              {displayedType && <div style={{ fontSize: '16px' }}>{displayedType}</div>}
+              {displayedCost !== null && <div style={{ fontSize: '18px', fontWeight: 'bold' }}>{displayedCost}</div>}
+              {displayedEffect && <div style={{ fontSize: '16px', lineHeight: 1.4 }}>{displayedEffect}</div>}
+            </>
+          )}
         </div>,
         document.body
       )}

@@ -14,7 +14,13 @@ const {
   roll_work_dice
 } = random;
 const { shuffle_array, create_card_deck } = decks;
-const { format_spell_roll, format_spell_damage_log, log_card_effect, SPELL_DAMAGE_LOG_TEMPLATES } = logs;
+const {
+  format_spell_roll,
+  format_spell_damage_log,
+  log_card_effect,
+  push_log,
+  SPELL_DAMAGE_LOG_TEMPLATES
+} = logs;
 const createMonsterEffects = require('./monster_effects');
 const createSpellEffects = require('./spell_effects');
 const stats = createStats({
@@ -161,7 +167,7 @@ const trigger_reaction_window = (state, actingPlayerId, actionDescription, callb
       prompt: `Opponent is performing: ${actionDescription}. Do you want to react?`,
       callback: callback
     };
-    state.combatLog.push({ text: `Reaction window opened for Player ${opponentId}.`, pId: opponentId });
+    push_log(state, 'reactionWindow', { playerId: opponentId }, opponentId);
   } else {
     callback(false); // Proceed immediately if no responses available
   }
@@ -315,10 +321,11 @@ const begin_moai_ability = (state, playerId) => {
     targets: get_moai_discard_targets(state, playerId),
     stackDepth: state.pendingInteractionStack?.length || 0
   });
-  state.combatLog.push({
-    text: `${playerId} activated Mo’ai’s Secrets of Mo’ai (${player.abilityCounters.moaiActivations}/${GAME_RULES.MOAI_MAX_ACTIVATIONS_PER_BATTLE}).`,
-    pId: playerId
-  });
+  push_log(state, 'moaiActivated', {
+    playerId,
+    count: player.abilityCounters.moaiActivations,
+    max: GAME_RULES.MOAI_MAX_ACTIVATIONS_PER_BATTLE
+  }, playerId);
   return true;
 };
 
@@ -354,11 +361,10 @@ const resolve_automobile_overload = (target, state) => {
   const lostMana = target.stats.mana;
   target.stats.mana = 0;
   lose_vitality(target, lostMana, state);
-  state.combatLog.push({
-    text: `Automobile lost ${lostMana} Mana and Vitality after reaching ${GAME_RULES.AUTOMOBILE_MAX_DRAW_LIMIT} Mana; its turn ends.`,
-    pId: target.id,
-    important: true
-  });
+  push_log(state, 'automobileOverload', {
+    mana: lostMana,
+    threshold: GAME_RULES.AUTOMOBILE_MAX_DRAW_LIMIT
+  }, target.id, true);
   state.forceEndTurn = true;
   return true;
 };
@@ -432,10 +438,12 @@ const place_card_on_field = (state, player, cardIndex, fieldSlot, faceUp) => {
   card.setByPlayerId = player.id;
   card.setOnTurnNumber = state.turnNumber;
   player.fieldZones[fieldSlot] = card;
-  state.combatLog.push({
-    text: `${player.id} placed ${faceUp ? card.name : 'a face-down card'} in field zone ${fieldSlot + 1}.`,
-    pId: player.id
-  });
+  push_log(state, 'cardPlaced', {
+    playerId: player.id,
+    cardName: card.name,
+    fieldSlot: fieldSlot + 1,
+    faceDown: !faceUp
+  }, player.id);
   return true;
 };
 
@@ -474,7 +482,7 @@ const activate_field_card = (state, playerId, fieldSlot) => {
   } else {
     player.reliquary.push(card);
   }
-  state.combatLog.push({ text: `${playerId} activated ${card.name} from the field.`, pId: playerId });
+  push_log(state, 'fieldCardActivated', { playerId, cardName: card.name }, playerId);
   return true;
 };
 
@@ -500,7 +508,7 @@ const discard_geomancy = (state, playerId, abodeSlot) => {
       || !abode?.geomancyOnTop
       || abode.geomancyOnTop.controllerId !== playerId) return false;
   const removed = remove_top_geomancy(state, abodeSlot);
-  state.combatLog.push({ text: `Player ${playerId} discarded their ${removed.name} from the Field.`, pId: playerId });
+  push_log(state, 'fieldCardDiscarded', { playerId, cardName: removed.name }, playerId);
   return true;
 };
 
@@ -621,7 +629,7 @@ const set_pending_interaction = (state, type, playerId, details = {}) => {
 const begin_heart_search = (state, player, sourceCard) => {
   const cards = cardEngine.get_search_choices(player.monsterHeart);
   if (cards.length === 0) {
-    state.combatLog.push({ text: `${player.id} had no cards in their Heart to search.`, pId: player.id });
+    push_log(state, 'heartSearchEmpty', { playerId: player.id }, player.id);
     return false;
   }
   queue_pending_interaction(state, 'HEART_SEARCH_CHOICE', player.id, {
@@ -879,10 +887,10 @@ const resolve_custom_card_effect = (state, player, card, opponent, opponentId, o
     case "handle_bomb_trap": // Bomb Trap
     case "handle_bait_trap": // Bait Trap G
     case "handle_counter_attack": // Counter Attack
-      state.combatLog.push({ text: `${card.name} can only be activated during its response window.`, pId: player.id });
+      push_log(state, 'responseWindowOnly', { cardName: card.name }, player.id);
       break;
     case "handle_adrenaline": // Adrenaline
-      state.combatLog.push({ text: `${card.name} activates when its owner takes damage.`, pId: player.id });
+      push_log(state, 'damageResponseOnly', { cardName: card.name }, player.id);
       break;
     case "handle_mana_burn": { // Mana Burn?
       const drainAmount = Math.max(0, (options.paidMana || 0) - 2);
@@ -988,7 +996,7 @@ const resolve_custom_card_effect = (state, player, card, opponent, opponentId, o
       return null;
     }
     default:
-      state.combatLog.push({ text: `WARNING: Custom handler '${card.handlerName}' for ${card.name} is not implemented yet.` });
+      push_log(state, 'unimplementedHandler', { handlerName: card.handlerName, cardName: card.name });
       return null;
   }
 };
@@ -999,7 +1007,16 @@ const find_card_reactions = (state, player, card) => {
   const isDamaging = card.subType === 'ATTACK'
     || card.effectType === 'DEAL_SPELL_DAMAGE'
     || card.effectType === 'DISCARD_AND_DAMAGE'
-    || /damage/i.test(card.logTemplate || '');
+    || [
+      'handle_space_shooter',
+      'handle_mana_burn',
+      'handle_necromancy',
+      'handle_extinguish_life',
+      'handle_thunder_storm',
+      'handle_wind_storm',
+      'handle_venus_light',
+      'handle_counter_attack'
+    ].includes(card.handlerName);
   const causesDiscard = ['DISCARD_AND_DAMAGE', 'DISCARD_FIELD', 'SHUFFLE_AND_DISCARD'].includes(card.effectType)
     || card.handlerName === 'handle_wind_storm';
   const relevantHandlers = [
@@ -1084,7 +1101,7 @@ const continue_card_resolution = (state, player, card, options = {}) => {
     player.abilityCounters.mahoragaSpellTurn = state.turnNumber;
     const opponentId = player.id === 'p1' ? 'p2' : 'p1';
     deal_damage(state, opponentId, 1, 'SPELL', { sourceId: player.id });
-    state.combatLog.push({ text: `Mahoraga dealt 1 Spell damage for casting its first Spell this turn.`, pId: player.id });
+    push_log(state, 'mahoragaDamage', {}, player.id);
     options = { ...options, mahoragaTriggered: true };
     if (state.pendingInteraction) {
       queue_pending_interaction(state, 'CONTINUE_CARD_RESOLUTION', player.id, { card, options });
@@ -1108,7 +1125,11 @@ const continue_card_resolution = (state, player, card, options = {}) => {
       moaiAvailable,
       passOnly: counters.length === 0 && fieldInterrupts.length === 0
     });
-    state.combatLog.push({ text: `${player.id} declared ${card.name}. ${opponentId} may respond.`, pId: opponentId });
+    push_log(state, 'cardDeclared', {
+      playerId: player.id,
+      cardName: card.name,
+      opponentId
+    }, opponentId);
     return true;
   }
   resolve_card_effect(state, player, card, null, options);
@@ -1131,7 +1152,7 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
   if (!options.costPaid) {
     const paidCosts = pay_card_cost(state, player, card);
     if (!paidCosts) {
-      state.combatLog.push({ text: `${player.id} does not have enough resources to play ${card.name}.`, pId: player.id });
+      push_log(state, 'insufficientResources', { playerId: player.id, cardName: card.name }, player.id);
       return false;
     }
     options = {
@@ -1420,7 +1441,7 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
       break;
 
     default:
-      state.combatLog.push({ text: `Card ${card.name} executed standard custom/fallback pipeline.` });
+      push_log(state, 'fallbackPipeline', { cardName: card.name });
       break;
   }
 
@@ -1460,7 +1481,7 @@ const begin_card_resolution = (state, player, card) => {
     ? pay_card_cost_with_resource(state, player, card, paymentOptions[0])
     : pay_card_cost(state, player, card);
   if (!paidCosts) {
-    state.combatLog.push({ text: `${player.id} does not have enough resources to play ${card.name}.`, pId: player.id });
+    push_log(state, 'insufficientResources', { playerId: player.id, cardName: card.name }, player.id);
     return false;
   }
   const options = {
@@ -1569,13 +1590,17 @@ const activate_counter = (state, playerId, counterIndex) => {
       const result = roll_dice_for_player(player, GAME_RULES.DICE_ACCURACY_CHECK)[0].value
         - get_stat(source, 'resolve');
       const damage = Math.max(0, result);
-      state.combatLog.push({ text: `${playerId}'s Bomb Trap rolled d20 - ${source.id}'s Resolve: ${result}.`, pId: playerId });
+      push_log(state, 'bombTrapRoll', { playerId, sourceId: source.id, result }, playerId);
       deal_damage(state, source.id, damage, 'SPELL', { sourceId: playerId });
       const targetVitality = player.stats.vitality;
-      state.combatLog.push({
-        text: `Player ${source.id} used ${interaction.card.name}: d20 rolled 0 + Speed ${get_stat(source, 'speed')} − Speed ${get_stat(player, 'speed')} = 0 (MISS). Player ${player.id} took 0 attack damage; Vitality ${targetVitality} → ${targetVitality}.`,
-        pId: source.id
-      });
+      push_log(state, 'bombTrapMiss', {
+        sourceId: source.id,
+        cardName: interaction.card.name,
+        sourceSpeed: get_stat(source, 'speed'),
+        targetSpeed: get_stat(player, 'speed'),
+        targetId: player.id,
+        vitality: targetVitality
+      }, source.id);
       state.pendingInteraction = null;
       return true;
     }
@@ -1589,9 +1614,19 @@ const activate_counter = (state, playerId, counterIndex) => {
       if (player.stats[resource] >= required) {
         if (resource === 'mana') spend_mana(player, required, state);
         else spend_faith(player, required, state);
-        state.combatLog.push({ text: `${playerId} paid ${required} ${resource} to negate ${interaction.card.name}.`, pId: playerId });
+        push_log(state, 'negatedCard', {
+          playerId,
+          required,
+          resource,
+          cardName: interaction.card.name
+        }, playerId);
       } else {
-        state.combatLog.push({ text: `${playerId} could not pay ${required} ${resource}; ${interaction.card.name} resolves.`, pId: playerId });
+        push_log(state, 'unpaidNegation', {
+          playerId,
+          required,
+          resource,
+          cardName: interaction.card.name
+        }, playerId);
         resolve_card_effect(state, source, interaction.card, null, {
           costPaid: true, paidMana: interaction.paidMana, paidFaith: interaction.paidFaith
         });
@@ -1611,7 +1646,7 @@ const activate_counter = (state, playerId, counterIndex) => {
         }
       });
       if (attacks.length === 0) {
-        state.combatLog.push({ text: `${playerId} had no Attack cards in their Monster Heart.`, pId: playerId });
+        push_log(state, 'noAttackCards', { playerId }, playerId);
         state.pendingInteraction = null;
         resolve_card_effect(state, source, interaction.card, null, {
           costPaid: true, paidMana: interaction.paidMana, paidFaith: interaction.paidFaith
@@ -1622,7 +1657,11 @@ const activate_counter = (state, playerId, counterIndex) => {
     case 'handle_bait_trap': { // Bait Trap G
       const damage = roll_dice_for_player(player, 8, 1)[0].value;
       deal_damage(state, interaction.sourcePlayerId, damage, 'SPELL', { sourceId: playerId });
-      state.combatLog.push({ text: `${counter.name} dealt ${damage} Spell Damage to ${interaction.sourcePlayerId}.`, pId: playerId });
+      push_log(state, 'counterDamage', {
+        counterName: counter.name,
+        damage,
+        targetId: interaction.sourcePlayerId
+      }, playerId);
       if (state.pendingInteraction) {
         state.pendingInteraction.resumeCard = interaction.card;
         state.pendingInteraction.resumePlayerId = interaction.sourcePlayerId;
@@ -1639,7 +1678,7 @@ const activate_counter = (state, playerId, counterIndex) => {
     default:
       break;
   }
-  state.combatLog.push({ text: `${playerId} activated ${counter.name}.`, pId: playerId });
+  push_log(state, 'counterActivated', { playerId, counterName: counter.name }, playerId);
   return true;
 };
 
@@ -1690,16 +1729,10 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       if (payload.choice === 'ROLL') {
         const [roll] = roll_dice_for_player(player, 20, 1);
         if (roll.value === 20) {
-          state.combatLog.push({
-            text: `${playerId} rolled 20 with Hyper-Speed and negated the damage.`,
-            pId: playerId
-          });
+          push_log(state, 'hyperSpeedNegated', { playerId }, playerId);
           break;
         }
-        state.combatLog.push({
-          text: `${playerId} rolled ${roll.value} with Hyper-Speed; the damage resolves.`,
-          pId: playerId
-        });
+        push_log(state, 'hyperSpeedFailed', { playerId, roll: roll.value }, playerId);
       }
       resolve_damage(
         state,
@@ -1764,10 +1797,11 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
-      state.combatLog.push({
-        text: `${playerId} searched their Heart and added ${selectedCard.name} to their hand with ${interaction.sourceCard.name}.`,
-        pId: playerId
-      });
+      push_log(state, 'heartCardAdded', {
+        playerId,
+        cardName: selectedCard.name,
+        sourceName: interaction.sourceCard.name
+      }, playerId);
       break;
     }
     case 'RESOURCE_CHOICE': {
@@ -1790,10 +1824,12 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         }
         if (resource === 'mana') gain_mana(player, interaction.amount, state);
         else if (resource === 'faith') gain_faith(player, interaction.amount, state);
-        state.combatLog.push({
-          text: `${playerId} gained ${interaction.amount} ${resource} from ${interaction.card.name}.`,
-          pId: playerId
-        });
+        push_log(state, 'resourceGained', {
+          playerId,
+          amount: interaction.amount,
+          resource,
+          cardName: interaction.card.name
+        }, playerId);
         const treasures = (player.fieldZones || []).filter(card => (
           card && !card.isFaceDown && is_treasure(card)
             && card.effectType === 'TURN_START_RESOURCE_CHOICE'
@@ -1816,10 +1852,12 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           else lose_vitality(player, 1, state);
         });
         draw_cards(state, player, selectedResources.length);
-        state.combatLog.push({
-          text: `${playerId} paid ${selectedResources.join(', ')} to ${interaction.card.name} and drew ${selectedResources.length} card(s).`,
-          pId: playerId
-        });
+        push_log(state, 'resourceDraw', {
+          playerId,
+          resources: selectedResources.join(', '),
+          cardName: interaction.card.name,
+          count: selectedResources.length
+        }, playerId);
         break;
       }
       resolve_card_effect(state, player, interaction.card, null, {
@@ -1925,7 +1963,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
-      state.combatLog.push({ text: `${playerId} discarded ${target.name} with Typhoon.`, pId: playerId });
+      push_log(state, 'typhoonDiscard', { playerId, cardName: target.name }, playerId);
       break;
     }
     case 'MANA_BURN_STAT_CHOICE': {
@@ -1944,10 +1982,12 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         modifyStat(target, payload.stat, -drained);
         update_dynamic_monster_stats(state);
       }
-      state.combatLog.push({
-        text: `${playerId} drained ${drained} ${payload.stat} from ${interaction.targetPlayerId} with Mana Burn.`,
-        pId: playerId
-      });
+      push_log(state, 'manaBurn', {
+        playerId,
+        amount: drained,
+        stat: payload.stat,
+        targetId: interaction.targetPlayerId
+      }, playerId);
       break;
     }
     case 'EXTINGUISH_VITALITY_CHOICE': {
@@ -2009,10 +2049,11 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       }
       interaction.card.chosenAlignment = payload.alignment;
       delete interaction.card.chosenElement;
-      state.combatLog.push({
-        text: `${playerId} chose ${payload.alignment} for ${interaction.card.name}.`,
-        pId: playerId
-      });
+      push_log(state, 'treasureAlignment', {
+        playerId,
+        alignment: payload.alignment,
+        cardName: interaction.card.name
+      }, playerId);
       update_dynamic_monster_stats(state);
       break;
     }
@@ -2025,17 +2066,19 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         amount: payload.choice === 'increase' ? interaction.amount : -interaction.amount,
         sourceCard: interaction.card.name
       };
-      state.combatLog.push({
-        text: `${playerId} chose for ${interaction.card.name} to ${payload.choice} the next Spell damage by ${interaction.amount}.`,
-        pId: playerId
-      });
+      push_log(state, 'geoglyphChoice', {
+        playerId,
+        cardName: interaction.card.name,
+        choice: payload.choice,
+        amount: interaction.amount
+      }, playerId);
       break;
     }
     case 'MIMIC_BATTLE_START': {
       const cardIndex = payload.cardIndex;
       const fieldSlot = payload.fieldSlot;
       if (payload.skip === true) {
-        state.combatLog.push({ text: `${playerId} declined Mimic’s Battle-start search.`, pId: playerId });
+        push_log(state, 'mimicDeclined', { playerId }, playerId);
       } else {
         const card = interaction.cards.find(candidate => candidate.index === cardIndex)?.card;
         if (!Number.isInteger(cardIndex)
@@ -2055,7 +2098,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         searchedCard.setByPlayerId = playerId;
         searchedCard.setOnTurnNumber = state.turnNumber;
         player.fieldZones[fieldSlot] = searchedCard;
-        state.combatLog.push({ text: `${playerId} searched Mimic’s Heart and set a card face down.`, pId: playerId });
+        push_log(state, 'mimicSearched', { playerId }, playerId);
       }
       break;
     }
@@ -2073,16 +2116,9 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         player.inventory.splice(ichorIndex, 1);
         player.stats.vitality = interaction.reviveVitality;
         sync_monster_resources_after_vitality_change(player, state);
-        state.combatLog.push({
-          text: `Player ${player.id} used Ichor to revive at ${player.stats.vitality} Vitality.`,
-          pId: player.id,
-          important: true
-        });
+        push_log(state, 'ichorUsed', { playerId: player.id, vitality: player.stats.vitality }, player.id, true);
       } else {
-        state.combatLog.push({
-          text: `Player ${player.id} declined to use Ichor.`,
-          pId: player.id
-        });
+        push_log(state, 'ichorDeclined', { playerId: player.id }, player.id);
       }
       break;
     }
@@ -2122,7 +2158,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           return false;
         }
         player.hand.push(...searchedCards);
-        state.combatLog.push({ text: `${playerId} searched Djinn’s Heart for two cards instead of drawing.`, pId: playerId });
+        push_log(state, 'djinnSearched', { playerId }, playerId);
       } else if (payload.choice === 'STATS') {
         set_pending_interaction(state, 'DJINN_STAT_CHOICE', playerId, {
           stats: MONSTER_BONUS_STATS,
@@ -2145,7 +2181,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           remaining: interaction.remaining - 1
         });
       } else {
-        state.combatLog.push({ text: `${playerId} used Djinn’s Wish to gain two stat increases.`, pId: playerId });
+        push_log(state, 'djinnStats', { playerId }, playerId);
       }
       break;
     }
@@ -2165,7 +2201,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           choices: remainingChoices
         });
       } else {
-        state.combatLog.push({ text: `${playerId} increased ${payload.stat} with Ayuyu’s Go Fish.`, pId: playerId });
+        push_log(state, 'ayuyuStat', { playerId, stat: payload.stat }, playerId);
       }
       break;
     }
@@ -2182,10 +2218,11 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           source: interaction.source
         });
       } else {
-        state.combatLog.push({
-          text: `${playerId} increased ${payload.stat} with ${interaction.source || 'a Monster Ability'}.`,
-          pId: playerId
-        });
+        push_log(state, 'monsterStatIncreased', {
+          playerId,
+          stat: payload.stat,
+          source: interaction.source || 'a Monster Ability'
+        }, playerId);
       }
       if (interaction.resume?.type === 'RESUME_ATTACK_EFFECT' && interaction.remaining <= 1) {
         const resume = interaction.resume;
@@ -2206,7 +2243,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       }
       spend_faith(player, 2, state);
       set_abode_alignment(state, abodeSlot, element);
-      state.combatLog.push({ text: `${playerId} paid 2 Faith to Terraform an Abode to ${element}.`, pId: playerId });
+      push_log(state, 'devaTerraform', { playerId, element }, playerId);
       break;
     }
     case 'HORANGI_DISCARD_CHOICE':
@@ -2244,7 +2281,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           state.pendingInteraction = interaction;
           return false;
         }
-        state.combatLog.push({ text: `${playerId} discarded ${target.name} with a Monster Ability.`, pId: playerId });
+        push_log(state, 'monsterAbilityDiscard', { playerId, cardName: target.name }, playerId);
         continue_after_discard(state, continuation, true);
       }
       break;
@@ -2267,7 +2304,11 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
-      state.combatLog.push({ text: `${playerId} discarded ${target.name} from the Field with ${interaction.card.name}.`, pId: playerId });
+      push_log(state, 'fieldCardWithEffectDiscarded', {
+        playerId,
+        cardName: target.name,
+        effectName: interaction.card.name
+      }, playerId);
       continue_after_discard(state, interaction.continuation, true);
       break;
     }
@@ -2283,7 +2324,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           return false;
         }
         lose_vitality(player, 2, state);
-        state.combatLog.push({ text: `${playerId} paid 2 Vitality with Monolith Guard to prevent a discard.`, pId: playerId });
+        push_log(state, 'laddyPrevented', { playerId }, playerId);
         continue_after_discard(state, interaction.continuation, false);
       } else {
         const declinedPlayers = [...(interaction.declinedPlayers || []), playerId];
@@ -2300,7 +2341,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           state.pendingInteraction = interaction;
           return false;
         }
-        state.combatLog.push({ text: `${playerId} declined Monolith Guard; the discard resolved.`, pId: playerId });
+        push_log(state, 'laddyDeclined', { playerId }, playerId);
         continue_after_discard(state, interaction.continuation, true);
       }
       break;
@@ -2326,7 +2367,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       searchedCard.setByPlayerId = playerId;
       searchedCard.setOnTurnNumber = state.turnNumber;
       player.fieldZones[fieldSlot] = searchedCard;
-      state.combatLog.push({ text: `${playerId} set ${searchedCard.name} face down from Mo’ai’s Reliquary.`, pId: playerId });
+      push_log(state, 'moaiSet', { playerId, cardName: searchedCard.name }, playerId);
       break;
     }
     case 'SEA_CREATURE_TERRAFORM': {
@@ -2393,7 +2434,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
-      state.combatLog.push({ text: `${playerId} triggered Toxic Spores.`, pId: playerId });
+      push_log(state, 'toxicSpores', { playerId }, playerId);
       if (state.pendingInteraction) {
         queue_pending_interaction(state, 'RESUME_ATTACK_EFFECT', playerId, resumeAttack);
         return true;
@@ -2438,7 +2479,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       }
       state.riverDiscard.push(...discardedCards);
       fill_river(state);
-      state.combatLog.push({ text: `${playerId} discarded ${indices.length} card(s) from the River with Monster Fan.`, pId: playerId });
+      push_log(state, 'monsterFanDiscard', { playerId, count: indices.length }, playerId);
       break;
     }
     case 'ITEM_OFFERING_FRUIT':
@@ -2456,7 +2497,11 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       }
       card.isPublic = true;
       player.draftPool.push(card);
-      state.combatLog.push({ text: `${playerId} drafted ${card.name} with ${interaction.item.name}.`, pId: playerId });
+      push_log(state, 'itemDrafted', {
+        playerId,
+        cardName: card.name,
+        itemName: interaction.item.name
+      }, playerId);
       break;
     }
     case 'ITEM_LEVEL_UP':
@@ -2483,7 +2528,12 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           sync_monster_resources_after_vitality_change(player, state);
         }
       }
-      state.combatLog.push({ text: `${playerId} ${interaction.type === 'ITEM_LEVEL_UP' ? 'increased' : 'decreased'} ${payload.stat} with ${interaction.item.name}.`, pId: playerId });
+      push_log(state, 'itemStatChanged', {
+        playerId,
+        direction: interaction.type === 'ITEM_LEVEL_UP' ? 'increased' : 'decreased',
+        stat: payload.stat,
+        itemName: interaction.item.name
+      }, playerId);
       break;
     }
     case 'ADRENALINE_CHOICE': {
@@ -2497,7 +2547,11 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       }
       if (payload.stat === 'mana') gain_mana(player, interaction.damageTaken, state);
       else modifyStat(player, payload.stat, interaction.damageTaken);
-      state.combatLog.push({ text: `${playerId}'s Adrenaline granted +${interaction.damageTaken} ${payload.stat}.`, pId: playerId });
+      push_log(state, 'adrenaline', {
+        playerId,
+        amount: interaction.damageTaken,
+        stat: payload.stat
+      }, playerId);
       if (interaction.resumeCard) {
         resolve_card_effect(state, state.players[interaction.resumePlayerId], interaction.resumeCard, null, interaction.resumeOptions || {});
       }
@@ -2576,7 +2630,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         return false;
       }
       player.reliquary.push(attack);
-      state.combatLog.push({ text: `${playerId} performed ${attack.name} off-turn with Counter Attack.`, pId: playerId });
+      push_log(state, 'counterAttack', { playerId, attackName: attack.name }, playerId);
       resolve_card_effect(state, player, attack);
       if (state.pendingInteraction) {
         state.pendingInteraction.resumeCard = interaction.sourceCard;

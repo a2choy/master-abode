@@ -1,6 +1,14 @@
 // Deck creation, randomization, drawing, and battle turn-flow operations.
 const GAME_RULES = require('./constants');
-const shuffle_array = arr => [...arr].sort(() => Math.random() - 0.5);
+const { push_log } = require('./logs');
+const shuffle_array = arr => {
+  const shuffled = [...arr];
+  for (let index = shuffled.length - 1; index > 0; index--) {
+    const randomIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[randomIndex]] = [shuffled[randomIndex], shuffled[index]];
+  }
+  return shuffled;
+};
 
 const mill_cards = (player, count) => {
   let milled = 0;
@@ -38,10 +46,10 @@ const createDeckOperations = ({
     player.monsterHeart = shuffle_array([...player.reliquary]);
     player.reliquary = [];
     loseVitality(player, GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY, state);
-    state.combatLog.push({
-      text: `Player ${player.id} reshuffled their Reliquary and took ${GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY} vitality fatigue penalty.`,
-      pId: player.id
-    });
+    push_log(state, 'reliquaryReshuffled', {
+      playerId: player.id,
+      penalty: GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY
+    }, player.id);
     return true;
   };
 
@@ -117,7 +125,7 @@ const createDeckOperations = ({
 
   const draw_at_turn_start = (state, player) => {
     const drawn = draw_cards(state, player, get_turn_start_draw_count(player));
-    state.combatLog.push({ text: `Player ${player.id} drew ${drawn} cards at turn start.`, pId: player.id });
+    push_log(state, 'cardsDrawn', { playerId: player.id, count: drawn }, player.id);
     return drawn;
   };
 
@@ -196,7 +204,7 @@ const createDeckOperations = ({
 
   const force_player_damage_at_turn_start = (state, player, amount) => {
     loseVitality(player, amount, state);
-    state.combatLog.push({ text: `Player ${player.id} suffered ${amount} forced damage at turn start.`, pId: player.id });
+    push_log(state, 'forcedDamage', { playerId: player.id, amount }, player.id);
   };
 
   return {
