@@ -37,6 +37,11 @@ const refresh_item_market = (state) => {
   fill_item_market(state);
 };
 
+const is_final_raising_round = state => (
+  state.currentSeason === GAME_RULES.RAISING_SEASONS_COUNT
+  && state.currentRound === GAME_RULES.RAISING_ROUNDS_PER_SEASON
+);
+
 const wipe_river_to_discard = (state) => {
   state.riverDiscard.push(...state.river.splice(0, state.river.length));
 };
@@ -224,7 +229,7 @@ const draft_river = (state, playerId, cardIndex) => {
   player.draftedThisTurn = true;
   player.mainActionTaken = true;
   
-  fill_river(state);
+  if (!is_final_raising_round(state)) fill_river(state);
   
   push_log(state, 'draftedRiver', { playerId, cardName: card.name }, playerId);
   return true;

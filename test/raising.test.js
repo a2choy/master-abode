@@ -148,6 +148,36 @@ test('season changes refresh the Market and recycle its discard when needed', ()
   assert.ok(state.itemMarket.some(item => item.id === 'old-2'));
 });
 
+test('final Raising round does not replace drafted River cards', () => {
+  const makeDraftState = (currentSeason, currentRound) => ({
+    phase: 'RAISING',
+    activePlayer: 'p1',
+    currentSeason,
+    currentRound,
+    river: Array.from({ length: GAME_RULES.RAISING_RIVER_SIZE }, (_, index) => ({
+      id: `river-${index}`,
+      name: `River ${index}`
+    })),
+    riverDeck: [{ id: 'replacement', name: 'Replacement' }],
+    riverDiscard: [],
+    combatLog: [],
+    players: { p1: makePlayer('p1'), p2: makePlayer('p2') }
+  });
+
+  const finalRoundState = makeDraftState(
+    GAME_RULES.RAISING_SEASONS_COUNT,
+    GAME_RULES.RAISING_ROUNDS_PER_SEASON
+  );
+  assert.equal(raising.draft_river(finalRoundState, 'p1', 0), true);
+  assert.equal(finalRoundState.river.length, GAME_RULES.RAISING_RIVER_SIZE - 1);
+  assert.equal(finalRoundState.riverDeck.length, 1);
+
+  const normalRoundState = makeDraftState(1, 1);
+  assert.equal(raising.draft_river(normalRoundState, 'p1', 0), true);
+  assert.equal(normalRoundState.river.length, GAME_RULES.RAISING_RIVER_SIZE);
+  assert.equal(normalRoundState.riverDeck.length, 0);
+});
+
 test('Lucky Cat and Votive Figure apply their bonus once for each Work die', () => {
   const luckyCatState = makeWorkState();
   const luckyCatPlayer = luckyCatState.players.p1;
