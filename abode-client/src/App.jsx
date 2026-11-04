@@ -5,8 +5,9 @@ import GAME_UI_COLORS from '../../shared/ui-colors.json';
 import { CardTileGrid, GameCard } from './CardTiles.jsx';
 import PendingInteractionOverlay, { FieldCardActionPrompt } from './PendingInteractionOverlay.jsx';
 
-//const SOCKET_SERVER_URL = 'https://master-abode.onrender.com/'; //online
-const SOCKET_SERVER_URL = 'http://localhost:3001'; //local testing
+const SOCKET_SERVER_URL = import.meta.env.DEV
+  ? 'http://localhost:3001'
+  : 'https://master-abode.onrender.com/';
 const DEFAULT_ROOM_CODE = 'room code';
 // ==========================================
 // UI COLOR CONSTANTS (Kept frontend-side to avoid Vite import crashes)
