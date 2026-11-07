@@ -1,0 +1,128 @@
+const GAME_RULES = require('./constants');
+const card_database = require('./cards');
+const { create_card_deck, shuffle_array } = require('./decks');
+
+const GAME_PHASES = Object.freeze({
+  WAITING_FOR_PLAYERS: 'WAITING_FOR_PLAYERS',
+  MONSTER_SELECTION: 'MONSTER_SELECTION',
+  RAISING: 'RAISING',
+  DRAFTING: 'DRAFTING',
+  BATTLE: 'BATTLE',
+  MATCH_COMPLETE: 'MATCH_COMPLETE'
+});
+
+function create_player_state(player_id) {
+  return {
+    player_id,
+    is_ready: false,
+    selected_monster: null,
+    offered_monster_cards: [],
+    raising_statistics: {
+      power: 0,
+      resolve: 0,
+      speed: 0,
+      mana: 0,
+      faith: 0,
+      vitality: 0,
+      maximum_vitality: 0
+    },
+    battle_base_statistics: null,
+    gold_amount: GAME_RULES.RAISING_STARTING_GOLD,
+    experience_points: GAME_RULES.RAISING_STARTING_EXPERIENCE_POINTS,
+    monster_heart_cards: [],
+    sideboard_cards: [],
+    draft_pool_cards: [],
+    hand_cards: [],
+    inventory_items: [],
+    reliquary_cards: [],
+    field_card_slots: Array(GAME_RULES.FIELD_ZONE_COUNT).fill(null),
+    has_taken_main_raising_action: false,
+    pending_work_reward: null,
+    mulligan_available: false,
+    dynamic_monster_stat_bonuses: { power: 0, resolve: 0, speed: 0 },
+    ability_usage_counters: {},
+    roll_bonuses: [],
+    draw_modifiers: [],
+    action_bonuses: [],
+    temporary_stat_modifiers: [],
+    flags: {}
+  };
+}
+
+function create_monster_deck() {
+  const monster_deck = create_card_deck(
+    card_database.monsters,
+    GAME_RULES.MONSTER_CARD_COPY_LIMIT
+  );
+
+  return shuffle_array(monster_deck);
+}
+
+function create_game() {
+  return {
+    current_phase: GAME_PHASES.MONSTER_SELECTION,
+    active_player_id: null,
+    players: {
+      p1: create_player_state('p1'),
+      p2: create_player_state('p2')
+    },
+    monster_card_database: card_database.monsters,
+    monster_selection_deck: create_monster_deck(),
+    monster_selection_discard_pile: [],
+    minimum_monster_heart_size: GAME_RULES.MIN_MONSTER_HEART_SIZE,
+    maximum_inventory_item_count: GAME_RULES.MAX_INVENTORY_ITEMS,
+    match_wins_by_player_id: { p1: 0, p2: 0 },
+    match_win_target: GAME_RULES.MATCH_ROUNDS_TO_WIN,
+    match_winner_player_id: null,
+    battle_number: 0,
+    freeplay_enabled: false,
+    current_season_number: 0,
+    current_raising_round_number: 0,
+    river_deck: [],
+    river_cards: [],
+    river_discard_pile: [],
+    item_deck: [],
+    item_market_cards: [],
+    item_discard_pile: [],
+    current_battle_turn_number: 0,
+    abode_deck: [],
+    center_abode_slots: [],
+    battle_order_reason: null,
+    deck_building_mode: null,
+    bonus_draft_player_id: null,
+    bonus_draft_completed: false,
+    battle_order_chooser_player_id: null,
+    battle_order_choice_completed: false,
+    pending_interaction: null,
+    pending_interaction_stack: [],
+    force_end_turn: false,
+    combat_log: [],
+    replay_events: [],
+    game_state_version: 0
+  };
+}
+
+function deal_monster_selection_options(game) {
+  game.players.p1.offered_monster_cards = game.monster_selection_deck.splice(0, 3);
+  game.players.p2.offered_monster_cards = game.monster_selection_deck.splice(0, 3);
+}
+
+function validate_game_shape(game) {
+  return Boolean(
+    game
+      && Object.values(GAME_PHASES).includes(game.current_phase)
+      && game.players?.p1
+      && game.players?.p2
+      && Array.isArray(game.monster_selection_deck)
+      && Array.isArray(game.monster_selection_discard_pile)
+  );
+}
+
+module.exports = {
+  GAME_PHASES,
+  create_game,
+  create_player_state,
+  create_monster_deck,
+  deal_monster_selection_options,
+  validate_game_shape
+};

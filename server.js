@@ -1,0 +1,212 @@
+const express = require('express');
+const http = require('http');
+const cors = require('cors');
+const { Server } = require('socket.io');
+
+const { create_game, deal_monster_selection_options, GAME_PHASES, validate_game_shape } = require('./game-state');
+const {
+  create_waiting_state_view,
+  create_player_state_view
+} = require('./state-view');
+const {
+  monster_selection_phase,
+  handle_monster_selection_action
+} = require('./phases/monster-selection-phase');
+const { handle_raising_action } = require('./phases/raising-phase');
+const { handle_drafting_action } = require('./phases/drafting-phase');
+const { handle_battle_action } = require('./phases/battle-phase');
+
+const default_room_code = 'room code';
+const rooms = new Map();
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: { origin: '*', methods: ['GET', 'POST'] }
+});
+
+app.use(cors());
+app.get('/', (request, response) => {
+  response.send('Monster Abode Backend is alive!');
+});
+
+function get_or_create_room(room_code) {
+  let room = rooms.get(room_code);
+
+  if (!room) {
+    room = {
+      game: null,
+      connected_player_sockets: { p1: new Set(), p2: new Set() }
+    };
+    rooms.set(room_code, room);
+  }
+
+  return room;
+}
+
+function start_game_when_both_players_are_connected(room) {
+  const both_players_are_connected = room.connected_player_sockets.p1.size > 0
+    && room.connected_player_sockets.p2.size > 0;
+
+  if (!both_players_are_connected || room.game) return;
+
+  room.game = create_game();
+  deal_monster_selection_options(room.game);
+  monster_selection_phase(room.game);
+}
+
+function join_room(socket, request = {}) {
+  const room_code = normalize_room_code(request.room_code || request.roomCode);
+  const player_id = request.player_id || request.role;
+
+  if (!['p1', 'p2'].includes(player_id)) {
+    socket.emit('join_error', { message: 'Choose Player 1 or Player 2.' });
+    return;
+  }
+
+  const room = get_or_create_room(room_code);
+  const player_sockets = room.connected_player_sockets[player_id];
+
+  if (player_sockets.size > 0 && !player_sockets.has(socket.id)) {
+    socket.emit('join_error', {
+      message: `Player ${player_id.slice(1)} is already connected to this room.`
+    });
+    return;
+  }
+
+  player_sockets.add(socket.id);
+  socket.data.room_code = room_code;
+  socket.data.player_id = player_id;
+  socket.join(room_code);
+
+  start_game_when_both_players_are_connected(room);
+  send_state_to_socket(socket, room);
+  broadcast_room_state(room_code);
+}
+
+function handle_player_action(socket, request, acknowledge) {
+  const acknowledge_action = typeof acknowledge === 'function' ? acknowledge : () => {};
+  const room = rooms.get(socket.data.room_code);
+
+  if (!room?.game) {
+    acknowledge_action({
+      success: false,
+      error_code: 'WAITING_FOR_OTHER_PLAYER',
+      message: 'The game is waiting for the other player to connect.'
+    });
+    return;
+  }
+
+  if (!request || typeof request !== 'object' || Array.isArray(request)) {
+    acknowledge_action({ success: false, message: 'Invalid action request.' });
+    return;
+  }
+
+  const result = route_action(room.game, socket.data.player_id, request);
+  acknowledge_action(result);
+
+  if (result.success && result.state_changed) {
+    broadcast_room_state(socket.data.room_code);
+  }
+}
+
+function route_action(game, player_id, request) {
+  if (!validate_game_shape(game)) {
+    return {
+      success: false,
+      state_changed: false,
+      error_code: 'INVALID_GAME_STATE',
+      message: 'The game state is invalid.'
+    };
+  }
+
+  const action = request.action;
+  const payload = request.payload || {};
+
+  if (game.current_phase === GAME_PHASES.MONSTER_SELECTION) {
+    return handle_monster_selection_action(game, player_id, action, payload);
+  }
+  if (game.current_phase === GAME_PHASES.RAISING) {
+    return handle_raising_action(game, player_id, action, payload);
+  }
+  if (game.current_phase === GAME_PHASES.DRAFTING) {
+    return handle_drafting_action(game, player_id, action, payload);
+  }
+  if (game.current_phase === GAME_PHASES.BATTLE) {
+    return handle_battle_action(game, player_id, action, payload);
+  }
+
+  return {
+    success: false,
+    state_changed: false,
+    error_code: 'UNSUPPORTED_GAME_PHASE',
+    message: `No action handler exists for ${game.current_phase}.`
+  };
+}
+
+function send_state_to_socket(socket, room) {
+  if (!room.game) {
+    socket.emit('game_state_update', create_waiting_state_view(socket.data.player_id));
+    return;
+  }
+
+  socket.emit(
+    'game_state_update',
+    create_player_state_view(room.game, socket.data.player_id)
+  );
+}
+
+function broadcast_room_state(room_code) {
+  const room = rooms.get(room_code);
+  if (!room) return;
+
+  for (const player_id of ['p1', 'p2']) {
+    const state_view = room.game
+      ? create_player_state_view(room.game, player_id)
+      : create_waiting_state_view(player_id);
+
+    for (const socket_id of room.connected_player_sockets[player_id]) {
+      io.sockets.sockets.get(socket_id)?.emit('game_state_update', state_view);
+    }
+  }
+}
+
+function handle_disconnect(socket) {
+  const room = rooms.get(socket.data.room_code);
+  const player_id = socket.data.player_id;
+  if (!room?.connected_player_sockets[player_id]) return;
+
+  room.connected_player_sockets[player_id].delete(socket.id);
+  if (room.connected_player_sockets.p1.size === 0
+      && room.connected_player_sockets.p2.size === 0) {
+    rooms.delete(socket.data.room_code);
+  }
+}
+
+function normalize_room_code(requested_room_code) {
+  if (typeof requested_room_code !== 'string') return default_room_code;
+  return requested_room_code.trim() || default_room_code;
+}
+
+io.on('connection', socket => {
+  socket.on('join_room', request => join_room(socket, request));
+  socket.on('player_action', (request, acknowledge) => (
+    handle_player_action(socket, request, acknowledge)
+  ));
+  socket.on('disconnect', () => handle_disconnect(socket));
+});
+
+const port = process.env.PORT || 3001;
+if (require.main === module) {
+  server.listen(port, () => {
+    console.log(`MASTER ABODE Backend running on port ${port}`);
+  });
+}
+
+module.exports = {
+  app,
+  server,
+  io,
+  rooms,
+  get_or_create_room,
+  route_action
+};
