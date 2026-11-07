@@ -90,13 +90,17 @@ const LOG_MESSAGES = {
   ,noAttackCards: ({ playerId }) => `${playerId} had no Attack cards in their Monster Heart.`
   ,counterDamage: ({ counterName, damage, targetId }) => `${counterName} dealt ${damage} Spell Damage to ${targetId}.`
   ,counterActivated: ({ playerId, counterName }) => `${playerId} activated ${counterName}.`
-  ,typhoonDiscard: ({ playerId, cardName }) => `${playerId} discarded ${cardName} with Typhoon.`
+  ,typhoonDiscard: ({ playerId, cardName, faceDown }) => faceDown
+    ? `${playerId} discarded a face-down card with Typhoon.`
+    : `${playerId} discarded ${cardName} with Typhoon.`
   ,mimicDeclined: ({ playerId }) => `${playerId} declined Mimic’s Battle-start search.`
   ,mimicSearched: ({ playerId }) => `${playerId} searched Mimic’s Heart and set a card face down.`
   ,djinnSearched: ({ playerId }) => `${playerId} searched Djinn’s Heart for two cards instead of drawing.`
   ,djinnStats: ({ playerId }) => `${playerId} used Djinn’s Wish to gain two stat increases.`
   ,ayuyuStat: ({ playerId, stat }) => `${playerId} increased ${stat} with Ayuyu’s Go Fish.`
-  ,monsterAbilityDiscard: ({ playerId, cardName }) => `${playerId} discarded ${cardName} with a Monster Ability.`
+  ,monsterAbilityDiscard: ({ playerId, cardName, faceDown }) => faceDown
+    ? `${playerId} discarded a face-down card with a Monster Ability.`
+    : `${playerId} discarded ${cardName} with a Monster Ability.`
   ,laddyPrevented: ({ playerId }) => `${playerId} paid 2 Vitality with Monolith Guard to prevent a discard.`
   ,laddyDeclined: ({ playerId }) => `${playerId} declined Monolith Guard; the discard resolved.`
   ,moaiSet: ({ playerId, cardName }) => `${playerId} set ${cardName} face down from Mo’ai’s Reliquary.`
@@ -122,7 +126,9 @@ const LOG_MESSAGES = {
   ,ichorDeclined: ({ playerId }) => `Player ${playerId} declined to use Ichor.`
   ,monsterStatIncreased: ({ playerId, stat, source }) => `${playerId} increased ${stat} with ${source}.`
   ,devaTerraform: ({ playerId, element }) => `${playerId} paid 2 Faith to Terraform an Abode to ${element}.`
-  ,fieldCardWithEffectDiscarded: ({ playerId, cardName, effectName }) => `${playerId} discarded ${cardName} from the Field with ${effectName}.`
+  ,fieldCardWithEffectDiscarded: ({ playerId, cardName, effectName, faceDown }) => faceDown
+    ? `${playerId} discarded a face-down card from the Field with ${effectName}.`
+    : `${playerId} discarded ${cardName} from the Field with ${effectName}.`
   ,gmStatOverride: ({ sourceLabel, playerId, stat, value }) => `[${sourceLabel}] Player ${playerId}'s ${stat} forcefully set to ${value}.`
   ,gmMovedCard: ({ sourceLabel, cardName, sourcePath, targetPath }) => `[${sourceLabel}] Moved card ${cardName} from ${sourcePath} to ${targetPath}.`
   ,testCardAdded: ({ playerId, cardName }) => `Player ${playerId} added ${cardName} from the test library to their hand.`

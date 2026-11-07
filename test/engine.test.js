@@ -728,7 +728,7 @@ test('Mulligan Cube is reserved for the server roll-response flow', () => {
   assert.equal(state.pendingInteraction, undefined);
 });
 
-test('only Treasures can be placed face up, and both allowed field states can activate for their owner', () => {
+test('only Treasures can be placed face up, and face-up Treasures activate immediately', () => {
   const state = makeState();
   const player = state.players.p1;
   const instant = {
@@ -756,8 +756,6 @@ test('only Treasures can be placed face up, and both allowed field states can ac
     params: { type: 'mana', amount: 1 }
   });
   assert.equal(engine.place_card_on_field(state, player, 0, 1, true), true);
-  assert.equal(engine.can_activate_field_card(state, 'p1', 1), true);
-  assert.equal(engine.activate_field_card(state, 'p1', 1), true);
   assert.equal(player.stats.mana, 13);
   assert.equal(player.fieldZones[1].isFaceDown, false);
   assert.equal(player.fieldZones[1].name, 'Test Treasure');

@@ -900,23 +900,25 @@ export default function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 6000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
             <div style={{ background: 'white', border: '2px solid black', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <strong>Place {selectedCard.name} in field zone {placementFieldIndex + 1}</strong>
-              <button
-                disabled={!isMyTurn
-                  || gameState.pendingInteraction
-                  || (selectedCard.subType === 'TREASURE' || selectedCard.type === 'TREASURE'
-                    ? !selectedBattleOptions?.fieldSlots.includes(placementFieldIndex)
-                    : !selectedBattleOptions?.canPlay)}
-                onClick={() => {
-                if (selectedCard.subType === 'TREASURE' || selectedCard.type === 'TREASURE') {
-                  sendAction('PLACE_CARD', { cardIndex: selectedHandIdx, zoneIndex: placementFieldIndex, faceUp: true });
-                } else {
-                  sendAction('PLAY_CARD', { cardIndex: selectedHandIdx });
-                }
-                setPlacementFieldIndex(null);
-                setSelectedHandIdx(null);
-              }}>
-                Play Card
-              </button>
+              {selectedCard.subType !== 'GEOMANCY' && (
+                <button
+                  disabled={!isMyTurn
+                    || gameState.pendingInteraction
+                    || (selectedCard.subType === 'TREASURE' || selectedCard.type === 'TREASURE'
+                      ? !selectedBattleOptions?.fieldSlots.includes(placementFieldIndex)
+                      : !selectedBattleOptions?.canPlay)}
+                  onClick={() => {
+                  if (selectedCard.subType === 'TREASURE' || selectedCard.type === 'TREASURE') {
+                    sendAction('PLACE_CARD', { cardIndex: selectedHandIdx, zoneIndex: placementFieldIndex, faceUp: true });
+                  } else {
+                    sendAction('PLAY_CARD', { cardIndex: selectedHandIdx });
+                  }
+                  setPlacementFieldIndex(null);
+                  setSelectedHandIdx(null);
+                }}>
+                  Play Card
+                </button>
+              )}
               <button disabled={!isMyTurn || gameState.pendingInteraction || !selectedBattleOptions?.fieldSlots.includes(placementFieldIndex)} onClick={() => {
                 sendAction('PLACE_CARD', { cardIndex: selectedHandIdx, zoneIndex: placementFieldIndex, faceUp: false });
                 setPlacementFieldIndex(null);
@@ -1178,7 +1180,15 @@ export default function App() {
                       setTestAbodeIndex(idx);
                     } else {
                       handleCardClick('centerAbodes', idx, abode.geomancyOnTop, () => {
-                        if (isMyTurn && abode.geomancyOnTop?.controllerId === role) {
+                        if (isMyTurn
+                            && selectedCard?.subType === 'GEOMANCY'
+                            && selectedBattleOptions?.abodeSlots.includes(idx)) {
+                          sendAction('PLAY_GEOMANCY', {
+                            cardIndex: selectedHandIdx,
+                            abodeSlot: idx
+                          });
+                          setSelectedHandIdx(null);
+                        } else if (isMyTurn && abode.geomancyOnTop?.controllerId === role) {
                           setGeomancyActionIndex(idx);
                         }
                       });

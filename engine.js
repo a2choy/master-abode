@@ -241,7 +241,13 @@ const shuffle_top_geomancy_into_heart = (state, abodeSlot) => {
 const get_field_discard_targets = state => {
   const targets = ['p1', 'p2'].flatMap(playerId => (
     state.players[playerId].fieldZones.flatMap((card, index) => (
-      card ? [{ kind: 'field', playerId, index, name: card.name || 'Field card' }] : []
+      card ? {
+        kind: 'field',
+        playerId,
+        index,
+        name: card.name || 'Field card',
+        faceDown: Boolean(card.isFaceDown)
+      } : []
     ))
   ));
   (state.centerAbodes || []).forEach((abode, index) => {
@@ -444,6 +450,11 @@ const place_card_on_field = (state, player, cardIndex, fieldSlot, faceUp) => {
     fieldSlot: fieldSlot + 1,
     faceDown: !faceUp
   }, player.id);
+  if (faceUp && !activate_field_card(state, player.id, fieldSlot)) {
+    player.fieldZones[fieldSlot] = null;
+    player.hand.splice(cardIndex, 0, card);
+    return false;
+  }
   return true;
 };
 
@@ -1963,7 +1974,11 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         state.pendingInteraction = interaction;
         return false;
       }
-      push_log(state, 'typhoonDiscard', { playerId, cardName: target.name }, playerId);
+      push_log(state, 'typhoonDiscard', {
+        playerId,
+        cardName: target.name,
+        faceDown: target.faceDown
+      }, playerId);
       break;
     }
     case 'MANA_BURN_STAT_CHOICE': {
@@ -2281,7 +2296,11 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
           state.pendingInteraction = interaction;
           return false;
         }
-        push_log(state, 'monsterAbilityDiscard', { playerId, cardName: target.name }, playerId);
+        push_log(state, 'monsterAbilityDiscard', {
+          playerId,
+          cardName: target.name,
+          faceDown: target.faceDown
+        }, playerId);
         continue_after_discard(state, continuation, true);
       }
       break;
@@ -2307,7 +2326,8 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
       push_log(state, 'fieldCardWithEffectDiscarded', {
         playerId,
         cardName: target.name,
-        effectName: interaction.card.name
+        effectName: interaction.card.name,
+        faceDown: target.faceDown
       }, playerId);
       continue_after_discard(state, interaction.continuation, true);
       break;
