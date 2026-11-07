@@ -25,7 +25,6 @@ const {
   advance_battle_turn,
   handle_battle_action
 } = require('./battle');
-const { handleTestModeAction, canResetGame } = require('./testMode');
 const { push_log } = require('./logs');
 
 const DEFAULT_ROOM_CODE = 'room code';
@@ -89,14 +88,13 @@ function detachSocketFromRoom(socket) {
 }
 
 
-function initializeGame(testMode = false) {
+function initializeGame() {
   const faceDownCardBackImages = decks.shuffle_array(FACE_DOWN_CARD_BACK_IMAGES);
   const players = { p1: createBasePlayer('p1'), p2: createBasePlayer('p2') };
   players.p1.faceDownCardBackImage = faceDownCardBackImages[0];
   players.p2.faceDownCardBackImage = faceDownCardBackImages[1];
   const state = {
     phase: "MONSTER_SELECTION",
-    testMode,
     activePlayer: null,
     combatLog: [{ text: "Game Started. Select your Monster.", pId: null, important: true }],
     monsterDeck: decks.create_card_deck(cardDB.monsters, GAME_RULES.MONSTER_CARD_COPY_LIMIT),
@@ -117,12 +115,10 @@ function initializeGame(testMode = false) {
 
 function playerStateView(state, playerId) {
   const view = JSON.parse(JSON.stringify(state));
-  const testMode = Boolean(state.testMode);
   const opponentId = playerId === 'p1' ? 'p2' : 'p1';
   const opponent = view.players[opponentId];
   const hideCards = cards => cards.map(() => ({ hidden: true }));
-  if (!testMode) {
-    opponent.hand = hideCards(opponent.hand);
+  opponent.hand = hideCards(opponent.hand);
     opponent.monsterHeart = hideCards(opponent.monsterHeart);
     opponent.reliquary = hideCards(opponent.reliquary);
     opponent.sideboard = hideCards(opponent.sideboard);
@@ -147,12 +143,8 @@ function playerStateView(state, playerId) {
         event: view.pendingInteraction.event
       };
     }
-  }
-  view.testCardCatalog = testMode ? cardDB.techs : [];
   view.pendingInteractionStack = [];
-  const actionPlayerId = testMode
-    ? (state.pendingInteraction?.playerId || state.activePlayer || playerId)
-    : playerId;
+  const actionPlayerId = playerId;
   view.battleCardOptions = state.phase === 'BATTLE'
     ? state.players[actionPlayerId].hand.map((_, index) => engine.get_battle_card_options(state, actionPlayerId, index))
     : [];
@@ -252,32 +244,6 @@ function takeDraftableCard(state, source, index) {
   return card;
 }
 
-function getTechCardsInState(state) {
-  const cards = [
-    ...(state.riverDeck || []),
-    ...(state.river || []),
-    ...(state.riverDiscard || [])
-  ];
-  ['p1', 'p2'].forEach(playerId => {
-    const player = state.players[playerId];
-    cards.push(
-      ...(player.draftPool || []),
-      ...(player.sideboard || []),
-      ...(player.hand || []),
-      ...(player.fieldZones || []),
-      ...(player.monsterHeart || []),
-      ...(player.reliquary || [])
-    );
-  });
-  return cards.filter(card => card?.id && cardDB.techs.some(tech => tech.id === card.id));
-}
-
-function canAddTechCard(state, card) {
-  if (!card?.id || !cardDB.techs.some(tech => tech.id === card.id)) return true;
-  const copies = getTechCardsInState(state).filter(existing => existing.id === card.id).length;
-  return copies < GAME_RULES.DECK_CARD_COPY_LIMIT;
-}
-
 io.on('connection', (socket) => {
   socket.on('join_room', (request = {}) => {
     const { roomCode: requestedRoomCode, role } = request;
@@ -299,7 +265,7 @@ io.on('connection', (socket) => {
       presence = { p1: new Set(), p2: new Set() };
       roomPlayers.set(roomCode, presence);
     }
-    if (roomCode !== 'test' && presence[role].size > 0 && !presence[role].has(socket.id)) {
+    if (presence[role].size > 0 && !presence[role].has(socket.id)) {
       socket.emit('join_error', { message: `Player ${role.slice(1)} is already connected to this room.` });
       return;
     }
@@ -307,7 +273,7 @@ io.on('connection', (socket) => {
     socket.data.roomCode = roomCode;
     socket.data.role = role;
     socket.join(roomCode);
-    if (!rooms[roomCode]) rooms[roomCode] = initializeGame(roomCode === 'test');
+    if (!rooms[roomCode]) rooms[roomCode] = initializeGame();
     socket.emit('game_state_update', playerStateView(rooms[roomCode], role));
   });
 
@@ -324,10 +290,9 @@ io.on('connection', (socket) => {
       return;
     }
     const { roomCode, role, action, payload = {} } = request;
-    const isTestRoom = socket.data.roomCode === 'test' && rooms.test?.testMode === true;
     if (typeof roomCode !== 'string'
         || roomCode !== socket.data.roomCode
-        || (!isTestRoom && role !== socket.data.role)
+        || role !== socket.data.role
         || !['p1', 'p2'].includes(role)) {
       reject('This socket is not authorized to act as that player in this room.');
       return;
@@ -339,10 +304,6 @@ io.on('connection', (socket) => {
     const state = rooms[socket.data.roomCode];
     if (!state) {
       reject('Game room was not found.');
-      return;
-    }
-    if (state.testMode && action === 'SKIP_RAISING') {
-      reject('The Raising phase cannot be skipped in test mode.');
       return;
     }
     const player = state.players[role];
@@ -358,17 +319,6 @@ io.on('connection', (socket) => {
       if (typeof acknowledge === 'function') acknowledge({ success: true });
       return;
     }
-
-    if (handleTestModeAction({
-      state,
-      roomCode,
-      role,
-      action,
-      payload,
-      acknowledge,
-      emitRoomState,
-      canAddCard: card => canAddTechCard(state, card)
-    })) return;
 
     if (action === 'GM_ACTION') {
       if (process.env.ENABLE_GM_ACTIONS !== 'true') {
@@ -389,11 +339,14 @@ io.on('connection', (socket) => {
     }
 
     if (action === 'RESET_GAME') {
-      if (!canResetGame(state, role)) {
+      const authorizedWinnerReset = state.phase === 'MATCH_COMPLETE' && state.matchWinner === role;
+      const canReset = !((state.phase === 'MATCH_COMPLETE' && !authorizedWinnerReset)
+        || (state.phase !== 'MATCH_COMPLETE' && role !== 'p1'));
+      if (!canReset) {
         reject('Only the match winner can start the next game.');
         return;
       }
-      rooms[roomCode] = initializeGame(state.testMode);
+      rooms[roomCode] = initializeGame();
       turnStartSnapshots.delete(roomCode);
       diceReplaySnapshots.delete(roomCode);
       emitRoomState(roomCode);
@@ -697,9 +650,9 @@ io.on('connection', (socket) => {
       if (action === 'DRAFT_RIVER') accepted = raising.draft_river(state, role, payload.index);
       if (action === 'BUY_ITEM') accepted = raising.buy_item(state, role, payload.index);
       if (action === 'LEVEL_UP') accepted = raising.level_up_stat(state, role, payload.stat);
-      if (action === 'TRANSMUTE_ALIGN') accepted = raising.transmute_alignment(state, role, payload.element);
+      if (action === 'TRANSMUTE_ALIGN') accepted = raising.transmute_alignment_during_raising(state, role, payload.alignment);
       if (action === 'DRAFT_DISCARD') accepted = raising.draft_discard(state, role, payload.index);
-      if (action === 'TRANSMUTE_MONSTER') accepted = raising.transmute_monster(state, role, payload.monsterId);
+      if (action === 'TRANSMUTE_MONSTER') accepted = raising.transmute_monster_during_raising(state, role, payload.monsterId);
     }
 
     if (state.phase === 'RAISING' && action === 'SKIP_RAISING') {
@@ -862,6 +815,4 @@ module.exports = {
   initializeGame,
   emitRoomState,
   playerStateView,
-  getTechCardsInState,
-  canAddTechCard
 };

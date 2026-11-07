@@ -1,59 +1,59 @@
 Table of Contents
-Game Summary … 									2
-The Islands of Zephyria … 								2
-Card Types …										3
-Monster Stats …										4
-Elements, and Monster Alignments … 						5
-Monster Abilities … 									5
-Turn Structure … 										6
-Field Zones … 										6
-Techs: Attacking, Declaration and Accuracy Check … 				7
-Techs: Attacking, Calculation … 							8
-Techs: Countering … 									8
-Techs: Casting Spells … 									9
-Techs: Instants … 										9
-Techs: Treasures … 									9
-Techs: Geomancies … 									10
-Abodes … 											10
-Raising Phase – Set-up … 								11
-Raising Phase – Turn Order … 								12
-Raising Phase – Season Changes … 							13
-Flow of Battle … 										13
-Battle Start!! (Setting up the Battle) … 						14
-Gameplay Variations … 									15
-Obscure Interactions and Rulings Tips … 						16 - 18
+Game Summary ï¿½ 									2
+The Islands of Zephyria ï¿½ 								2
+Card Types ï¿½										3
+Monster Stats ï¿½										4
+Alignments, and Monster Alignments ï¿½ 						5
+Monster Abilities ï¿½ 									5
+Turn Structure ï¿½ 										6
+Field Zones ï¿½ 										6
+Techs: Attacking, Declaration and Accuracy Check ï¿½ 				7
+Techs: Attacking, Calculation ï¿½ 							8
+Techs: Countering ï¿½ 									8
+Techs: Casting Spells ï¿½ 									9
+Techs: Instants ï¿½ 										9
+Techs: Treasures ï¿½ 									9
+Techs: Geomancies ï¿½ 									10
+Abodes ï¿½ 											10
+Raising Phase ï¿½ Set-up ï¿½ 								11
+Raising Phase ï¿½ Turn Order ï¿½ 								12
+Raising Phase ï¿½ Season Changes ï¿½ 							13
+Flow of Battle ï¿½ 										13
+Battle Start!! (Setting up the Battle) ï¿½ 						14
+Gameplay Variations ï¿½ 									15
+Obscure Interactions and Rulings Tips ï¿½ 						16 - 18
 Game Summary
-» Monster Abode is a monster-raising, deck-building tabletop game that be played by two or more players and is comprised of two “phases”; the “Raising Phase”, and “Battle.”
-» During the Raising Phase, players are dealt a Monster and some Techs, then spend turns leveling up their Monster’s Stats and acquiring new Techs. Once it concludes, the game transitions to a best two-out-of-three Battle when playing one-on-one, or to a single-elimination tournament bracket when playing with four or more players. To win a Battle, reduce your opponent’s ??Vitality to zero.
-» Key skills rewarded via the game mechanics include arithmetic, memorization, conceptualization, system knowledge, risk-hedging, and tactical thinking.
+ï¿½ Monster Abode is a monster-raising, deck-building tabletop game that be played by two or more players and is comprised of two ï¿½phasesï¿½; the ï¿½Raising Phaseï¿½, and ï¿½Battle.ï¿½
+ï¿½ During the Raising Phase, players are dealt a Monster and some Techs, then spend turns leveling up their Monsterï¿½s Stats and acquiring new Techs. Once it concludes, the game transitions to a best two-out-of-three Battle when playing one-on-one, or to a single-elimination tournament bracket when playing with four or more players. To win a Battle, reduce your opponentï¿½s ??Vitality to zero.
+ï¿½ Key skills rewarded via the game mechanics include arithmetic, memorization, conceptualization, system knowledge, risk-hedging, and tactical thinking.
 The Islands of Zephyria
-» Monster Abode takes place on the islands of Zephyria, a magical archipelago where survivors of a cataclysm wield the terrible powers of Monsters, shamanistic beasts that once nearly eradicated life on the islands, to perform great labors and build towering treasures.
-» Those trusted to raise a Monster – a supremely dangerous affair even with modern taming techniques – are colloquially known as “Aboders”, and control their Monsters via a type of psychic bond.
-» Aboders serve as fixtures of their communities, from the terrace farms, to the hatcheries, to the construction sites, all the way to the Colosseum, where Aboders test their Monsters in flower battles against one another to keep limber in case a new threat should ever emerge from the wilds of the islands, or from their outer oceans...
+ï¿½ Monster Abode takes place on the islands of Zephyria, a magical archipelago where survivors of a cataclysm wield the terrible powers of Monsters, shamanistic beasts that once nearly eradicated life on the islands, to perform great labors and build towering treasures.
+ï¿½ Those trusted to raise a Monster ï¿½ a supremely dangerous affair even with modern taming techniques ï¿½ are colloquially known as ï¿½Abodersï¿½, and control their Monsters via a type of psychic bond.
+ï¿½ Aboders serve as fixtures of their communities, from the terrace farms, to the hatcheries, to the construction sites, all the way to the Colosseum, where Aboders test their Monsters in flower battles against one another to keep limber in case a new threat should ever emerge from the wilds of the islands, or from their outer oceans...
 Card Types
-» Monster Abode game cards can fall into one of four super-types; Monsters, Abodes, Techs, or Items.
+ï¿½ Monster Abode game cards can fall into one of four super-types; Monsters, Abodes, Techs, or Items.
 
-» Monsters represent fel creatures of arcane magical ability that players command in Battle. Monsters have Stats, an Alignment, and an Ability. Each player gets one Monster, and to win a Battle, you must lower the ??Vitality of your opponent’s Monster to zero.
+ï¿½ Monsters represent fel creatures of arcane magical ability that players command in Battle. Monsters have Stats, an Alignment, and an Ability. Each player gets one Monster, and to win a Battle, you must lower the ??Vitality of your opponentï¿½s Monster to zero.
 
-» Abodes represent the natural Elements of Zephyria. They are a shared, unowned resource that exist in their own “Abode Deck” until dealt onto the Field, where they count as “+1 instance” of the Element they depict. Many effects depend, on interact with, the number of Elements present, or the number of a particular Element.
+ï¿½ Abodes represent the natural Alignments of Zephyria. They are a shared, unowned resource that exist in their own ï¿½Abode Deckï¿½ until dealt onto the Field, where they count as ï¿½+1 instanceï¿½ of the Alignment they depict. Many effects depend, on interact with, the number of Alignments present, or the number of a particular Alignment.
 
-» Techs are the primary game pieces and represent commands you can issue to your Monster. Techs are owned and exist in a player’s personal deck of Techs, called the Monster Heart. The bulk of
+ï¿½ Techs are the primary game pieces and represent commands you can issue to your Monster. Techs are owned and exist in a playerï¿½s personal deck of Techs, called the Monster Heart. The bulk of
 turn-by-turn gameplay consists of drawing and playing Techs, which are divided into the following sub-types:
 	> Attacks			> Counters 		> Spells
 	> Instants			> Treasures		> Geomancies
 
-» Items represent various implements that can be purchased during the game’s Raising Phase. You can store up to three Items, which are divided into passive and consumable Items, in your Inventory, which carries over into Battle.
+ï¿½ Items represent various implements that can be purchased during the gameï¿½s Raising Phase. You can store up to three Items, which are divided into passive and consumable Items, in your Inventory, which carries over into Battle.
 
 
 Monster Stats
-» Monsters possess a Level in each of the following Stats, though a Monster may start at “Lv. 0” in one or more Stats.
+ï¿½ Monsters possess a Level in each of the following Stats, though a Monster may start at ï¿½Lv. 0ï¿½ in one or more Stats.
 
 > ??Power determines the strength of a Monster's Attacks.
 
-> ?Resolve determines a Monster’s defense during Attacks.
+> ?Resolve determines a Monsterï¿½s defense during Attacks.
 
 > ??Vitality determines a Monster's hit points in Battle.
-» Vitality will fluctuate during Battle, but cannot exceed what the Monster started Battle with.
+ï¿½ Vitality will fluctuate during Battle, but cannot exceed what the Monster started Battle with.
 
 > ??Mana is a resource used when casting Spells.
 
@@ -62,149 +62,149 @@ Monster Stats
 > ??Speed influences a Monster's accuracy/evasion during Attacks.
 
 
-Elements, and Monster Alignments
-» There are eight Elements that form the basis of various gameplay functions:
+Alignments, and Monster Alignments
+ï¿½ There are eight Alignments that form the basis of various gameplay functions:
 ?? STAR / ??MOON / ??SUN
-“CELESTIAL" ELEMENTS
-??WATER / ??FOREST / ??FIRE / ??MOUNTAIN / ??METAL "TERRESTRIAL" ELEMENTS
+ï¿½CELESTIAL" ALIGNMENTS
+??WATER / ??FOREST / ??FIRE / ??MOUNTAIN / ??METAL "TERRESTRIAL" ALIGNMENTS
 
-»  During Battle, there exist five Abodes at the center of the Field, each representing one of the eight Elements. Each Abode counts as +1 instance of its respective Element.
-»  Each Monster also begins with an Alignment to one particular Element, which makes it also count as +1 instance of that Element.
-»  Many Techs and Monster Abilities reference the Elemental composition of the Field in one way or another.	
-	» For example, “#048: Fire Ball” deals damage equal to the total presence of
-??Fire on the Field from all sources; “#024: Moon Gaze” grants a Monster +1d4
-??Mana if at least one??Moon is on the Field; and “#036: Crystal Terrarium” counts as +1 instance of any one Element (including when calculating the first two!)
+ï¿½  During Battle, there exist five Abodes at the center of the Field, each representing one of the eight Alignments. Each Abode counts as +1 instance of its respective Alignment.
+ï¿½  Each Monster also begins with an Alignment to one particular Alignment, which makes it also count as +1 instance of that Alignment.
+ï¿½  Many Techs and Monster Abilities reference the alignment composition of the Field in one way or another.	
+	ï¿½ For example, ï¿½#048: Fire Ballï¿½ deals damage equal to the total presence of
+??Fire on the Field from all sources; ï¿½#024: Moon Gazeï¿½ grants a Monster +1d4
+??Mana if at least one??Moon is on the Field; and ï¿½#036: Crystal Terrariumï¿½ counts as +1 instance of any one Alignment (including when calculating the first two!)
 
 Monster Abilities
-»  In addition to Stats and an Alignment, each Monster also possesses an Ability that can disrupt the game state in a unique way using special rules printed on the Monster.
-»  Monster Abilities can be either a passive effect, or an activated one. Some carry restrictions, such as being usable only once per Turn and/or a certain number of times per Battle, or costing points of a resource, while others have no such restriction(s).  
-» Monsters also have a short description called a "lore";
+ï¿½  In addition to Stats and an Alignment, each Monster also possesses an Ability that can disrupt the game state in a unique way using special rules printed on the Monster.
+ï¿½  Monster Abilities can be either a passive effect, or an activated one. Some carry restrictions, such as being usable only once per Turn and/or a certain number of times per Battle, or costing points of a resource, while others have no such restriction(s).  
+ï¿½ Monsters also have a short description called a "lore";
 this is simply flavor text and has no effect on gameplay.
 Turn Structure
-»  At the Start of your Turn, resolve any effects mentioning this step, then draw 2 cards from the top of your Monster Heart (deck.)
-»  During your Turn, you can freely play cards from your hand or Field in whatever order you wish as long as each play is legal.
-»  At the End of your Turn, discard any cards remaining in your hand to your Reliquary (discard pile/"Graveyard") face-down, then resolve any effects mentioning this step.
-» If, when you are about to Draw, your Monster Heart is empty; shuffle your Reliquary into a new one, and lose 1 ??Vitality.
-	»  Unlike in most other card battle games, cards are discarded face-down in 	Monster Abode and the Reliquary is NOT “public knowledge”. Pay very close 	attention to what your opponent has activated… and know you might see it again!
+ï¿½  At the Start of your Turn, resolve any effects mentioning this step, then draw 2 cards from the top of your Monster Heart (deck.)
+ï¿½  During your Turn, you can freely play cards from your hand or Field in whatever order you wish as long as each play is legal.
+ï¿½  At the End of your Turn, discard any cards remaining in your hand to your Reliquary (discard pile/"Graveyard") face-down, then resolve any effects mentioning this step.
+ï¿½ If, when you are about to Draw, your Monster Heart is empty; shuffle your Reliquary into a new one, and lose 1 ??Vitality.
+	ï¿½  Unlike in most other card battle games, cards are discarded face-down in 	Monster Abode and the Reliquary is NOT ï¿½public knowledgeï¿½. Pay very close 	attention to what your opponent has activatedï¿½ and know you might see it again!
 
 Field Zones
-»  Your Monster has exactly three Field Zones assigned to it on "its" side of the Abodes. Techs can be played face-up or set face-down in your Field Zones, but you MUST have an open Field Zone to place the Tech into before you can do so.
-» Techs set on your Turn can be played starting on your next Turn, as long as the play is legal. Techs are discarded immediately once their effect(s) resolve (except Treasures and Geomancies).
-»  During your Turn, you can discard Techs from your own Field Zones as a "player action" to make up room. Tech effects that “Discard” can do so from anywhere on the Field; typically you would use these effects to remove your opponent's cards.
-	»  If you have a Tech in your hand you can't use and at least one open Field 	Zone, 	set the Tech instead of letting it be discarded. You lose nothing by doing so, 	and can always just discard it voluntarily later on if you want to use something 	else. (Plus, you might "eat" one of your opponent's Discard effects!)
+ï¿½  Your Monster has exactly three Field Zones assigned to it on "its" side of the Abodes. Techs can be played face-up or set face-down in your Field Zones, but you MUST have an open Field Zone to place the Tech into before you can do so.
+ï¿½ Techs set on your Turn can be played starting on your next Turn, as long as the play is legal. Techs are discarded immediately once their effect(s) resolve (except Treasures and Geomancies).
+ï¿½  During your Turn, you can discard Techs from your own Field Zones as a "player action" to make up room. Tech effects that ï¿½Discardï¿½ can do so from anywhere on the Field; typically you would use these effects to remove your opponent's cards.
+	ï¿½  If you have a Tech in your hand you can't use and at least one open Field 	Zone, 	set the Tech instead of letting it be discarded. You lose nothing by doing so, 	and can always just discard it voluntarily later on if you want to use something 	else. (Plus, you might "eat" one of your opponent's Discard effects!)
 Techs: Attacking, Declaration and Accuracy Check
-» Attacks are declared by activating an Attack-type Tech from your hand or Field at any time during your Turn.
+ï¿½ Attacks are declared by activating an Attack-type Tech from your hand or Field at any time during your Turn.
 
-» The first step of an Attack is the “Declaration”. Nothing actually happens during this step other than the Attack being announced, but certain Counters and Monster Abilities activate here.
-	» For example, Horangi’s “Hunting Eyes” Ability allows it to discard from the 	Field whenever it declares an Attack, while “#055: Counter Attack” allows you 	to interrupt an opponent’s Attack by sending an Attack from your Monster Heart 	to your Reliquary to perform it first.
+ï¿½ The first step of an Attack is the ï¿½Declarationï¿½. Nothing actually happens during this step other than the Attack being announced, but certain Counters and Monster Abilities activate here.
+	ï¿½ For example, Horangiï¿½s ï¿½Hunting Eyesï¿½ Ability allows it to discard from the 	Field whenever it declares an Attack, while ï¿½#055: Counter Attackï¿½ allows you 	to interrupt an opponentï¿½s Attack by sending an Attack from your Monster Heart 	to your Reliquary to perform it first.
 	
-» The second step of an Attack is the “Accuracy Check”, consisting of the following process:
-	» Roll 1d20,
-	» then ADD your own ??Speed,
-	» then SUBTRACT your opponent's ??Speed,
-	» then compare end result to the numbers indicated on the Attack.
-	» If your final die total meets or exceeds the threshold for HIT or CRIT, apply the 	appropriate effect(s) during calculation (see next page.) Otherwise, the Attack is a 	MISS and no damage is inflicted and no further effects are activated.
+ï¿½ The second step of an Attack is the ï¿½Accuracy Checkï¿½, consisting of the following process:
+	ï¿½ Roll 1d20,
+	ï¿½ then ADD your own ??Speed,
+	ï¿½ then SUBTRACT your opponent's ??Speed,
+	ï¿½ then compare end result to the numbers indicated on the Attack.
+	ï¿½ If your final die total meets or exceeds the threshold for HIT or CRIT, apply the 	appropriate effect(s) during calculation (see next page.) Otherwise, the Attack is a 	MISS and no damage is inflicted and no further effects are activated.
 
 Techs: Attacking, Calculation
-» The third step of an Attack (if it didn’t MISS) is “Calculation”. If the HIT threshold is met, apply the HIT effect.
-	» The standard HIT effect is to inflict Attack Damage equal to your own
+ï¿½ The third step of an Attack (if it didnï¿½t MISS) is ï¿½Calculationï¿½. If the HIT threshold is met, apply the HIT effect.
+	ï¿½ The standard HIT effect is to inflict Attack Damage equal to your own
 	??Power minus your opponent's ?Resolve, but some Attacks have a "special" 	HIT effect denoted by a ? star symbol. 	
-	»  For example, “#006: Overwhelm” has the opponent defend with ??Power 	instead of ? Resolve, and makes them lose -1 ??Power after calculation.
-	»  Attack effects that occur “during calculation” are reversed as soon as 	calculation finishes, but effects that occur “before” or “after” calculation are 	permanent for the rest of the Battle, as if they were triggered by an Instant.  
-	»  You do not take damage from Attacking into an opponent with a higher defense, 	but your Attack will inflict 0 damage if this happens.
+	ï¿½  For example, ï¿½#006: Overwhelmï¿½ has the opponent defend with ??Power 	instead of ? Resolve, and makes them lose -1 ??Power after calculation.
+	ï¿½  Attack effects that occur ï¿½during calculationï¿½ are reversed as soon as 	calculation finishes, but effects that occur ï¿½beforeï¿½ or ï¿½afterï¿½ calculation are 	permanent for the rest of the Battle, as if they were triggered by an Instant.  
+	ï¿½  You do not take damage from Attacking into an opponent with a higher defense, 	but your Attack will inflict 0 damage if this happens.
 
-» If the CRIT threshold is met, apply the CRIT effect, which is always listed on the card. Note that some CRIT effects contain the phrase "instead", meaning they override the original HIT effect instead of happening alongside it.
-	» For example, “#004: Jab” increases your own ??Power by +2 “after 	calculation” if it CRITs, and does not override the initial HIT effect;
-	while “#007: Stinger” inflicts 1d4 Attack Damage when it HITs and inflicts
-	2d4 Attack Damage “instead” when it CRITs, overriding the initial HIT effect.
+ï¿½ If the CRIT threshold is met, apply the CRIT effect, which is always listed on the card. Note that some CRIT effects contain the phrase "instead", meaning they override the original HIT effect instead of happening alongside it.
+	ï¿½ For example, ï¿½#004: Jabï¿½ increases your own ??Power by +2 ï¿½after 	calculationï¿½ if it CRITs, and does not override the initial HIT effect;
+	while ï¿½#007: Stingerï¿½ inflicts 1d4 Attack Damage when it HITs and inflicts
+	2d4 Attack Damage ï¿½insteadï¿½ when it CRITs, overriding the initial HIT effect.
 
 Techs: Countering
-» Counters are powerful defensive effects that cannot be played from the hand. Instead, they must be set face-down on the Field and played immediately when an applicable game state occurs.
-	» For example, “#010: Bomb Trap” begins a dice mini-game at the declaration of 	an opponent’s Attack, while “#041: Adrenaline” procs after your Monster has 	already taken damage, such as from an opponent’s Attack.
-» Counters will typically end up being played on your Opponent's Turn. Counters can still be played on your own Turn if conditions are met during your Turn, but NOT on the same Turn they are set.
+ï¿½ Counters are powerful defensive effects that cannot be played from the hand. Instead, they must be set face-down on the Field and played immediately when an applicable game state occurs.
+	ï¿½ For example, ï¿½#010: Bomb Trapï¿½ begins a dice mini-game at the declaration of 	an opponentï¿½s Attack, while ï¿½#041: Adrenalineï¿½ procs after your Monster has 	already taken damage, such as from an opponentï¿½s Attack.
+ï¿½ Counters will typically end up being played on your Opponent's Turn. Counters can still be played on your own Turn if conditions are met during your Turn, but NOT on the same Turn they are set.
 Techs: Casting Spells
 * Spells are versatile effects that have a resource cost, typically in
 ???Faith or ??Mana, that must be paid before they can be casted.
-» Spells are “casted” where other Techs are “played”,
+ï¿½ Spells are ï¿½castedï¿½ where other Techs are ï¿½playedï¿½,
 but this is simply flavor text and has no effect on gameplay.
-» Spells can be casted from your hand or the Field at any time during your Turn as long as you can afford to pay the resource cost(s) indicated on the card. If you cannot afford the resource cost, the Spell cannot be cast.
-	» A Spell with ? cost means you can choose how many points you spend casting it (but you must spend, and have, at least 1 point of the resource it requires.)
+ï¿½ Spells can be casted from your hand or the Field at any time during your Turn as long as you can afford to pay the resource cost(s) indicated on the card. If you cannot afford the resource cost, the Spell cannot be cast.
+	ï¿½ A Spell with ? cost means you can choose how many points you spend casting it (but you must spend, and have, at least 1 point of the resource it requires.)
 
 Techs: Instants
-» Instants are a type of Tech with an instant effect, able to played from the hand or Field at any time during your Turn without paying a resource cost or checking Accuracy.
-» While Instants can always be played, they may not have any actual effect in certain situations.
-	» For example, “#015: Mana Shell” grants +1 ??Mana for each ??Water on 	the Field when played… which result in no change in game state if there is no ??.
-» Some common keywords on Instants (and other Techs) include:
-	»  Discard: Select a Tech(s) on the Field and send it to the owner’s Reliquary.
-	»  Shuffle: Select a Tech(s)/Abode(s) on the Field and shuffle them into the 	respective deck or Monster Heart.
-	»  +: Gain a certain amount of the Stat indicated.
-	»  Roll: Roll a certain dice and perform an effect based on the result.
+ï¿½ Instants are a type of Tech with an instant effect, able to played from the hand or Field at any time during your Turn without paying a resource cost or checking Accuracy.
+ï¿½ While Instants can always be played, they may not have any actual effect in certain situations.
+	ï¿½ For example, ï¿½#015: Mana Shellï¿½ grants +1 ??Mana for each ??Water on 	the Field when playedï¿½ which result in no change in game state if there is no ??.
+ï¿½ Some common keywords on Instants (and other Techs) include:
+	ï¿½  Discard: Select a Tech(s) on the Field and send it to the ownerï¿½s Reliquary.
+	ï¿½  Shuffle: Select a Tech(s)/Abode(s) on the Field and shuffle them into the 	respective deck or Monster Heart.
+	ï¿½  +: Gain a certain amount of the Stat indicated.
+	ï¿½  Roll: Roll a certain dice and perform an effect based on the result.
 
 Techs: Treasures
-»  Treasures are functionally similar to Instants, but with the added property that they stay active on the Field after being played.
-	» For example, “#022: Gilt-Bronze Burner” does nothing when first played, but 	grants +1???     Faith or ??Mana at the Start of your Turns while active.
+ï¿½  Treasures are functionally similar to Instants, but with the added property that they stay active on the Field after being played.
+	ï¿½ For example, ï¿½#022: Gilt-Bronze Burnerï¿½ does nothing when first played, but 	grants +1???     Faith or ??Mana at the Start of your Turns while active.
 Techs: Geomancies
-»  Geomancies are a unique type of Tech that is played over an Abode (or a previously-played Geomancy) when activated instead of in one of your Field Zones. Geomancies can be activated even if all of your Field Zones are full.
-»  When an Abode or existing Geomancy is covered by a new Geomancy, its effect (i.e. counting as +1 instance of an Element) stops, and the effect of the new Geomancy on top is applied instead.
-»  Geomancies can be discarded at will during your Turn, or by “Discard” effects just like Techs in your Field Zones. When this happens, the Geomancy is sent to the Reliquary, and the Abode/Geomancy below has its effect applied once again.
-	» Note that in strict gameplay terms, Geomancies are not the same as Abodes.
-	For example, “#051: Typhoon” can Shuffle up to 2 Abodes AND/OR Discard 1. 	Geomancies are targetable by the discard effect, but not by the shuffle effect; 	Abodes are targetable by the shuffle effect, but not by the discard effect.
+ï¿½  Geomancies are a unique type of Tech that is played over an Abode (or a previously-played Geomancy) when activated instead of in one of your Field Zones. Geomancies can be activated even if all of your Field Zones are full.
+ï¿½  When an Abode or existing Geomancy is covered by a new Geomancy, its effect (i.e. counting as +1 instance of an Alignment) stops, and the effect of the new Geomancy on top is applied instead.
+ï¿½  Geomancies can be discarded at will during your Turn, or by ï¿½Discardï¿½ effects just like Techs in your Field Zones. When this happens, the Geomancy is sent to the Reliquary, and the Abode/Geomancy below has its effect applied once again.
+	ï¿½ Note that in strict gameplay terms, Geomancies are not the same as Abodes.
+	For example, ï¿½#051: Typhoonï¿½ can Shuffle up to 2 Abodes AND/OR Discard 1. 	Geomancies are targetable by the discard effect, but not by the shuffle effect; 	Abodes are targetable by the shuffle effect, but not by the discard effect.
 
 Abodes
-»  Abodes are shared, neutral, unowned game pieces representing one of the eight Elements. Five Abodes are placed at the center of the Field from the “Abode Deck” at the start of Battle.
-»  Each Abode counts as +1 instance of its respective Element. If an Abode is covered by a Geomancy, it stops counting as that Element unless it is uncovered again.
-	» When an effect “Shuffles” an Abode, that Abode is physically shuffled into the 	“Abode Deck” and replaced with a new one drawn from the top.
-	» When an effect “Changes” an Abode, that Abode is placed aside, replaced with 	an Abode of the player's choice from the “Abode Deck”, then shuffled into the 	“Abode Deck”.
+ï¿½  Abodes are shared, neutral, unowned game pieces representing one of the eight Alignments. Five Abodes are placed at the center of the Field from the ï¿½Abode Deckï¿½ at the start of Battle.
+ï¿½  Each Abode counts as +1 instance of its respective Alignment. If an Abode is covered by a Geomancy, it stops counting as that Alignment unless it is uncovered again.
+	ï¿½ When an effect ï¿½Shufflesï¿½ an Abode, that Abode is physically shuffled into the 	ï¿½Abode Deckï¿½ and replaced with a new one drawn from the top.
+	ï¿½ When an effect ï¿½Changesï¿½ an Abode, that Abode is placed aside, replaced with 	an Abode of the player's choice from the ï¿½Abode Deckï¿½, then shuffled into the 	ï¿½Abode Deckï¿½.
 
 
 
-Raising Phase – Set-up
-»  At Game Start, shuffle all Monsters that will be used and deal three to each player. Each chooses one to keep and two to return. Set aside the unused Monsters, then shuffle all Techs that will be used. Deal each player ten Techs at random.
-	» You should probably also distribute a notepad or other means of keeping track of 	game state changes to each player.
+Raising Phase ï¿½ Set-up
+ï¿½  At Game Start, shuffle all Monsters that will be used and deal three to each player. Each chooses one to keep and two to return. Set aside the unused Monsters, then shuffle all Techs that will be used. Deal each player ten Techs at random.
+	ï¿½ You should probably also distribute a notepad or other means of keeping track of 	game state changes to each player.
 
-» Retain the shuffled Techs and place them in the center of the play area; it becomes the “River Deck.” Draw 10 Techs from this Deck and place them face-up next to it; this grouping of face-up Techs is referred to as “the River”. Leave space for a “River Discard.”
+ï¿½ Retain the shuffled Techs and place them in the center of the play area; it becomes the ï¿½River Deck.ï¿½ Draw 10 Techs from this Deck and place them face-up next to it; this grouping of face-up Techs is referred to as ï¿½the Riverï¿½. Leave space for a ï¿½River Discard.ï¿½
 
-»  If playing with Items, shuffle those into a “Market Deck” and place five Items face-up next to the River; this grouping is referred to as “the Market”. Leave space for a “Market Discard.”
+ï¿½  If playing with Items, shuffle those into a ï¿½Market Deckï¿½ and place five Items face-up next to the River; this grouping is referred to as ï¿½the Marketï¿½. Leave space for a ï¿½Market Discard.ï¿½
 
-»  During the Raising Phase, there are four Seasons, with each Season being divided into four rounds. Play starts in Spring before progressing to Summer, Autumn, and Winter.
+ï¿½  During the Raising Phase, there are four Seasons, with each Season being divided into four rounds. Play starts in Spring before progressing to Summer, Autumn, and Winter.
 
-»  Each player gets a turn during each round, making for a total of 16 game actions per player per Raising Phase.
+ï¿½  Each player gets a turn during each round, making for a total of 16 game actions per player per Raising Phase.
 
-Raising Phase – Turn Order
-»  Determine, in some way, the player that will be going first, and go through the table in a clockwise order afterward.
+Raising Phase ï¿½ Turn Order
+ï¿½  Determine, in some way, the player that will be going first, and go through the table in a clockwise order afterward.
 
-»  During a player's turn, they can perform one of the following actions:
-	»  Draft a Tech from the River, or the top of the River Deck. Techs taken from 	the River are immediately replaced with one from the top of the River Deck.
-	»  Roll for "Work":
-		»  Roll 2d12 and 1d4.
-		»  If within 3 points of your maximum ??Vitality, add +2 to each d12.
-		»  ADD each individual d12 result to either your G or XP.
-		»  SUBTRACT the d4 result from your ??Vitality.
-	»  Roll for "Rest": Heal 1d8 ??Vitality.
+ï¿½  During a player's turn, they can perform one of the following actions:
+	ï¿½  Draft a Tech from the River, or the top of the River Deck. Techs taken from 	the River are immediately replaced with one from the top of the River Deck.
+	ï¿½  Roll for "Work":
+		ï¿½  Roll 2d12 and 1d4.
+		ï¿½  If within 3 points of your maximum ??Vitality, add +2 to each d12.
+		ï¿½  ADD each individual d12 result to either your G or XP.
+		ï¿½  SUBTRACT the d4 result from your ??Vitality.
+	ï¿½  Roll for "Rest": Heal 1d8 ??Vitality.
 
-»  Techs that you Draft are added to the ones you were dealt at the start of Raising Phase. At the end of Raising Phase, you will assemble a Monster Heart for Battle from the Techs you drafted, so choose wisely!
+ï¿½  Techs that you Draft are added to the ones you were dealt at the start of Raising Phase. At the end of Raising Phase, you will assemble a Monster Heart for Battle from the Techs you drafted, so choose wisely!
 
-»  Players can also perform the following "bonus actions" during their Turns by paying G or XP.
-	»  ?? G: Purchase an Item from the Market. You can purchase indefinitely if you 	have the G to do so, but you can only have a maximum or three Items in your 	Inventory at one time.  
-	»  10 XP: Level Up one of your Stats. (If you Level Up your max ??Vitality, 	immediately Heal 1.)
-	»  20 XP: Draft a card from the River Discard.
-	»  30 XP: Transmutation - Select a new Monster from among the unused ones, 	and/or change your Alignment. Pay only 15 XP if only changing Alignment.
+ï¿½  Players can also perform the following "bonus actions" during their Turns by paying G or XP.
+	ï¿½  ?? G: Purchase an Item from the Market. You can purchase indefinitely if you 	have the G to do so, but you can only have a maximum or three Items in your 	Inventory at one time.  
+	ï¿½  10 XP: Level Up one of your Stats. (If you Level Up your max ??Vitality, 	immediately Heal 1.)
+	ï¿½  20 XP: Draft a card from the River Discard.
+	ï¿½  30 XP: Transmutation - Select a new Monster from among the unused ones, 	and/or change your Alignment. Pay only 15 XP if only changing Alignment.
 
-»  Each player begins the Raising Phase with 20 G.
-Raising Phase – Season Changes
-»  At the end of Spring, Summer and Autumn, discard all Techs in the River, and deal 10 new ones. Then, discard all Items in the Market, and deal 5 new ones.
-	»  Should you ever run out of Techs or Items, reshuffle the appropriate discard pile 	into a new deck.
+ï¿½  Each player begins the Raising Phase with 20 G.
+Raising Phase ï¿½ Season Changes
+ï¿½  At the end of Spring, Summer and Autumn, discard all Techs in the River, and deal 10 new ones. Then, discard all Items in the Market, and deal 5 new ones.
+	ï¿½  Should you ever run out of Techs or Items, reshuffle the appropriate discard pile 	into a new deck.
 
-»  At the end of Winter, each player assembles a final Monster Heart from the Techs they drafted before the game switches to Battle phase. Retain the Techs you did not use for your Monster Heart, and set them aside where you will not lose them or confuse them for another grouping of cards.
-	»  Monster Hearts must contain at least eight Techs. The Techs you drafted but did 	not include in your Monster Heart become your “sideboard”.
-	»  You can "sidedeck" between rounds/Battles by moving Techs between your 	Monster Heart and sideboard.
-	»  There is no requirement to keep the same number of Techs in your Monster 	Heart 	when sidedecking, and there is no limit to how many Techs you can 	exchange as long as you still have at least eight total Techs.
+ï¿½  At the end of Winter, each player assembles a final Monster Heart from the Techs they drafted before the game switches to Battle phase. Retain the Techs you did not use for your Monster Heart, and set them aside where you will not lose them or confuse them for another grouping of cards.
+	ï¿½  Monster Hearts must contain at least eight Techs. The Techs you drafted but did 	not include in your Monster Heart become your ï¿½sideboardï¿½.
+	ï¿½  You can "sidedeck" between rounds/Battles by moving Techs between your 	Monster Heart and sideboard.
+	ï¿½  There is no requirement to keep the same number of Techs in your Monster 	Heart 	when sidedecking, and there is no limit to how many Techs you can 	exchange as long as you still have at least eight total Techs.
 
 Flow of Battle
-»  If playing one-on-one, play out rounds of Battle until one player wins best-two-out-of-three.
-»  If playing with four or more players, set up a single-elimination bracket of Battles, with the option of best-two-out-of-three for the Grand Finals. Include “bye rounds” at random if playing with an uneven or non-exponential number of players.
-	»  If you eliminate another player, you can take a Tech from their Monster Heart 	and add it to your sideboard.
-	»  After losing a round in a 2 out of 3, you can take a Tech from among the Techs 	that were not drafted and add it to your sideboard. Additionally, choose whether 	you go first or second next round.
+ï¿½  If playing one-on-one, play out rounds of Battle until one player wins best-two-out-of-three.
+ï¿½  If playing with four or more players, set up a single-elimination bracket of Battles, with the option of best-two-out-of-three for the Grand Finals. Include ï¿½bye roundsï¿½ at random if playing with an uneven or non-exponential number of players.
+	ï¿½  If you eliminate another player, you can take a Tech from their Monster Heart 	and add it to your sideboard.
+	ï¿½  After losing a round in a 2 out of 3, you can take a Tech from among the Techs 	that were not drafted and add it to your sideboard. Additionally, choose whether 	you go first or second next round.
 
 Battle Start!! (Setting up the Battle)
 
@@ -217,63 +217,62 @@ Battle Start!! (Setting up the Battle)
 
 
 
-»  Shuffle the Abode Deck (by default, fives copies of the each of the eight basic Abodes) and deal five Abodes face-up in the center of the Field.
-»  Each player places their Monster, shuffled Monster Heart, and Inventory where applicable.
-»  Have a note card or some other means of keeping track of stat changes made available to each player, and prepare the dice (or substitute) that will be used.
-»  Activate any Monster effects that mention "at Battle Start".
-»  Flip a coin, roll initiative, play Tekken 3, etc. to determine who goes first. During the first Turn, all Monsters are immune to damage.
+ï¿½  Shuffle the Abode Deck (by default, fives copies of the each of the eight basic Abodes) and deal five Abodes face-up in the center of the Field.
+ï¿½  Each player places their Monster, shuffled Monster Heart, and Inventory where applicable.
+ï¿½  Have a note card or some other means of keeping track of stat changes made available to each player, and prepare the dice (or substitute) that will be used.
+ï¿½  Activate any Monster effects that mention "at Battle Start".
+ï¿½  Flip a coin, roll initiative, play Tekken 3, etc. to determine who goes first. During the first Turn, all Monsters are immune to damage.
 
 Gameplay Variations
-»  Quick Draft: skip the Raising Phase by simply dealing an agreed-upon amount of Techs to each player and giving each player three Level Ups.
+ï¿½  Quick Draft: skip the Raising Phase by simply dealing an agreed-upon amount of Techs to each player and giving each player three Level Ups.
 
-»  Terrarium: switch any number of the cards in the Base Set with ones from your personal collection, then play out a game starting with the Raising Phase.
+ï¿½  Terrarium: switch any number of the cards in the Base Set with ones from your personal collection, then play out a game starting with the Raising Phase.
 
-»  Constructed: instead of being dealt Monsters and Techs randomly, each player begins with one Monster and 10 Techs of their choice from their personal collection before going through a standard Raising Phase.
-	»  Be VERY careful not to mix up the true ownership of cards when playing this 	mode!
+ï¿½  Constructed: instead of being dealt Monsters and Techs randomly, each player begins with one Monster and 10 Techs of their choice from their personal collection before going through a standard Raising Phase.
+	ï¿½  Be VERY careful not to mix up the true ownership of cards when playing this 	mode!
 
-»  Marathon: Raising Phase is extended to three, five, or ten years, with Battles at the end of each Winter. The winner of a Battle rolls 2d12 and adds each individual result to their G or XP ("prize money") and immediately Drafts a Tech from the River Deck. Monsters do NOT heal back to full ??Vitality after a Battle!
+ï¿½  Marathon: Raising Phase is extended to three, five, or ten years, with Battles at the end of each Winter. The winner of a Battle rolls 2d12 and adds each individual result to their G or XP ("prize money") and immediately Drafts a Tech from the River Deck. Monsters do NOT heal back to full ??Vitality after a Battle!
 
-»  World Shaper: Tweak one of the above modes of play with your own house rules, or even create an entirely new play mode!
+ï¿½  World Shaper: Tweak one of the above modes of play with your own house rules, or even create an entirely new play mode!
 
 
 Obscure Interactions and Rulings Tips
-»  “#056: Offerings” has three costs; -1??,??? and/or??. You can activate it as long as you can pay one or more of the costs, and do not have to pay (or be able to pay) all three. An opponent activating “#054: Abjuration Field” in response to your “Offerings” only has to pay 2x the resource cost(s) YOU paid.
-	» Similarly, “Abjuration Field” can negate Spells with variable costs such as 	“#032: Mana Burn” or “#044: Necromancy” by paying double what was paid 		for that specific casting (including if a “Necromancy” was casted for 0 ??!)
+ï¿½  ï¿½#056: Offeringsï¿½ has three costs; -1??,??? and/or??. You can activate it as long as you can pay one or more of the costs, and do not have to pay (or be able to pay) all three. An opponent activating ï¿½#054: Abjuration Fieldï¿½ in response to your ï¿½Offeringsï¿½ only has to pay 2x the resource cost(s) YOU paid.
+	ï¿½ Similarly, ï¿½Abjuration Fieldï¿½ can negate Spells with variable costs such as 	ï¿½#032: Mana Burnï¿½ or ï¿½#044: Necromancyï¿½ by paying double what was paid 		for that specific casting (including if a ï¿½Necromancyï¿½ was casted for 0 ??!)
 
 
-»  “#031: Space Shooter” can shuffle Geomancies as well as Abodes; the targeted Geomancies are shuffled into their owner(s)’ Monster Heart. If the Monster Heart was empty when this effect was activated, they are still “shuffled”, but not including the cards from the Reliquary as this is not a draw state.
-	»  If “Space Shooter” shuffles a Geomancy, and an applicable Geomancy or 	Abode is found underneath, it can shuffle that one too.  
+ï¿½  ï¿½#031: Space Shooterï¿½ can shuffle Geomancies as well as Abodes; the targeted Geomancies are shuffled into their owner(s)ï¿½ Monster Heart. If the Monster Heart was empty when this effect was activated, they are still ï¿½shuffledï¿½, but not including the cards from the Reliquary as this is not a draw state.
+	ï¿½  If ï¿½Space Shooterï¿½ shuffles a Geomancy, and an applicable Geomancy or 	Abode is found underneath, it can shuffle that one too.  
 
-»  In general, “losing 1 ??Vitality”, such as when shuffling a Reliquary into a new Monster Heart or suffering the effect of “#028: Psychic Damage”, is NOT the same as “taking 1 damage.”
-	»  This has a wide range of implications on effects of the former category, such as 	them not triggering the condition of “#000: Pure Field” or Salamander’s
-	“Feasts on Flames” Monster Ability.
+ï¿½  In general, ï¿½losing 1 ??Vitalityï¿½, such as when shuffling a Reliquary into a new Monster Heart or suffering the effect of ï¿½#028: Psychic Damageï¿½, is NOT the same as ï¿½taking 1 damage.ï¿½
+	ï¿½  This has a wide range of implications on effects of the former category, such as 	them not triggering the condition of ï¿½#000: Pure Fieldï¿½ or Salamanderï¿½s
+	ï¿½Feasts on Flamesï¿½ Monster Ability.
 
-»  “#035: Geoglyph” and the “Geomancy of” series of Techs both have effects that activate when they are discarded from the Field. These effects can be activated during either player’s Turn, and are one of the only ways to interact with the opponent’s Turn outside of a properly set Counter.
+ï¿½  ï¿½#035: Geoglyphï¿½ and the ï¿½Geomancy ofï¿½ series of Techs both have effects that activate when they are discarded from the Field. These effects can be activated during either playerï¿½s Turn, and are one of the only ways to interact with the opponentï¿½s Turn outside of a properly set Counter.
 
-»  At the start of your next Turn after playing “#055: Accumulation” while “#033: Odd Rock” is on the Field, draw four cards even if “Odd Rock” was activated second.
-	»  “#028: Psychic Damage” still makes you draw one less despite any 	combination of “Accumulation” and/or “Odd Rock”.
+ï¿½  At the start of your next Turn after playing ï¿½#055: Accumulationï¿½ while ï¿½#033: Odd Rockï¿½ is on the Field, draw four cards even if ï¿½Odd Rockï¿½ was activated second.
+	ï¿½  ï¿½#028: Psychic Damageï¿½ still makes you draw one less despite any 	combination of ï¿½Accumulationï¿½ and/or ï¿½Odd Rockï¿½.
 
-»  If two of your Counters would respond to the same condition, such as “#010: Bomb Trap” and “#053: Counter Attack” both activating in response to the same Attack declaration, you can pick ONE to activate, not both.
-	»  Counters can also proc other Counters.
-	Player A “#052: Venus’s Light” ? Player B “#012: Nazaar”
-	? Player A “#012: Nazaar” ? Player B “#000 Pure Field”
+ï¿½  If two of your Counters would respond to the same condition, such as ï¿½#010: Bomb Trapï¿½ and ï¿½#053: Counter Attackï¿½ both activating in response to the same Attack declaration, you can pick ONE to activate, not both.
+	ï¿½  Counters can also proc other Counters.
+	Player A ï¿½#052: Venusï¿½s Lightï¿½ ? Player B ï¿½#012: Nazaarï¿½
+	? Player A ï¿½#012: Nazaarï¿½ ? Player B ï¿½#000 Pure Fieldï¿½
 	is legal series of moves that results in no damage being dealt
-	(but the “deck-out” effect of “Venus’s Light” still activating.)
+	(but the ï¿½deck-outï¿½ effect of ï¿½Venusï¿½s Lightï¿½ still activating.)
 
-»  Horangi’s “Hunting Eyes” Ability allows it to discard a card when it declares an Attack; it gets special priority on this Ability and can use it before the opponent can respond with a Counter.
-	» If Horangi declares an Attack against an opponent with a “#010: Bomb Trap” 	and a “#014: Ritual” both set and uses its Ability to destroy the “Bomb Trap”, 	the opponent loses their opportunity to use “Bomb Trap”, however if Horangi 	discards the “Ritual”, the opponent can now use “Bomb Trap”.
+ï¿½  Horangiï¿½s ï¿½Hunting Eyesï¿½ Ability allows it to discard a card when it declares an Attack; it gets special priority on this Ability and can use it before the opponent can respond with a Counter.
+	ï¿½ If Horangi declares an Attack against an opponent with a ï¿½#010: Bomb Trapï¿½ 	and a ï¿½#014: Ritualï¿½ both set and uses its Ability to destroy the ï¿½Bomb Trapï¿½, 	the opponent loses their opportunity to use ï¿½Bomb Trapï¿½, however if Horangi 	discards the ï¿½Ritualï¿½, the opponent can now use ï¿½Bomb Trapï¿½.
 
-»  Banyan is the only Monster than can heal beyond its maximum ??Vitality via its “Taotaomo’na” Ability, but this Ability only counts during Battle and not during Raising Phase.
-	»  In fact, all Monster Abilities only count during Battle unless otherwise 	explicitly stated during a future expansion or rules update.
+ï¿½  Banyan is the only Monster than can heal beyond its maximum ??Vitality via its ï¿½Taotaomoï¿½naï¿½ Ability, but this Ability only counts during Battle and not during Raising Phase.
+	ï¿½  In fact, all Monster Abilities only count during Battle unless otherwise 	explicitly stated during a future expansion or rules update.
 
-»  Celestial Maiden counts as +1 instance of all eight Elements, but this is not an Ability, it is simply a special Alignment she possesses. Changing her Alignment in any way makes this no longer apply.  
+ï¿½  Celestial Maiden counts as +1 instance of all eight Alignments, but this is not an Ability, it is simply a special Alignment she possesses. Changing her Alignment in any way makes this no longer apply.  
 
-»  Items can be used in Battle if not explicitly disallowed, but whether this has any real effect depends on the Item being used.
-	»  For example, the healing from “Green Tea” should have an obvious use case, 	but the “discard from the River” effect of “Monster Fan” will have no practical 	effect in Battle, where there is no River present. (No, you can NOT use it on an 	opponent’s Techs – why do you think it specifies the River?!)
-
-
+ï¿½  Items can be used in Battle if not explicitly disallowed, but whether this has any real effect depends on the Item being used.
+	ï¿½  For example, the healing from ï¿½Green Teaï¿½ should have an obvious use case, 	but the ï¿½discard from the Riverï¿½ effect of ï¿½Monster Fanï¿½ will have no practical 	effect in Battle, where there is no River present. (No, you can NOT use it on an 	opponentï¿½s Techs ï¿½ why do you think it specifies the River?!)
 
 
-» Have a unique “corner case” situation come up in one of your games? Can’t stop arguing with your friends over how a particular card is meant to be read? EMAIL your questions, comments, or suggestions to:
+
+
+ï¿½ Have a unique ï¿½corner caseï¿½ situation come up in one of your games? Canï¿½t stop arguing with your friends over how a particular card is meant to be read? EMAIL your questions, comments, or suggestions to:
 18
-

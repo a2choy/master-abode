@@ -3,7 +3,7 @@ const attacks = require('./attacks');
 
 const resolve_resource_effect = (card, player, services, selectedResource = null) => {
   const params = card.params || {};
-  const conditionAlignment = params.conditionAlignment || params.conditionElement;
+  const conditionAlignment = params.conditionAlignment || params.conditionAlignment;
   const hasCondition = conditionAlignment;
   if (hasCondition && services.count_alignment(player, conditionAlignment) <= 0) {
     return null;
@@ -24,8 +24,8 @@ const resolve_resource_effect = (card, player, services, selectedResource = null
       parsedDice.count
     ).reduce((total, roll) => total + roll.value, 0);
   }
-  else if (params.scalingAlignment || params.scalingElement) {
-    amount = services.count_alignment(player, params.scalingAlignment || params.scalingElement)
+  else if (params.scalingAlignment || params.scalingAlignment) {
+    amount = services.count_alignment(player, params.scalingAlignment || params.scalingAlignment)
       * (params.amountPer ?? 1);
   }
 
@@ -35,7 +35,7 @@ const resolve_resource_effect = (card, player, services, selectedResource = null
 const resolve_stat_effect = (card, player, services) => {
   const params = card.params || {};
   const stats = params.stats || [params.stat || 'power'];
-  const scalingAlignment = params.scalingAlignment || params.scalingElement;
+  const scalingAlignment = params.scalingAlignment || params.scalingAlignment;
   const amount = scalingAlignment
     ? services.count_alignment(player, scalingAlignment) * (params.amountPer ?? 1)
     : params.amount ?? 0;
@@ -53,7 +53,7 @@ const resolve_stat_effect = (card, player, services) => {
 };
 
 const get_terraform_and_align_options = (card, services) => ({
-  alignments: card.params?.alignments || card.params?.elements || services.alignments,
+  alignments: card.params?.alignments || services.alignments,
   targets: services.get_abode_targets()
 });
 
@@ -161,7 +161,7 @@ const resolve_discard_and_damage_effect = (
 
 const resolve_healing_effect = (card, player, services) => {
   const params = card.params || {};
-  const conditionAlignment = params.conditionAlignment || params.conditionElement;
+  const conditionAlignment = params.conditionAlignment || params.conditionAlignment;
   if (conditionAlignment
       && services.count_alignment(player, conditionAlignment) <= 0) {
     return null;

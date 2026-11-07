@@ -125,15 +125,12 @@ const LOG_MESSAGES = {
   ,ichorUsed: ({ playerId, vitality }) => `Player ${playerId} used Ichor to revive at ${vitality} Vitality.`
   ,ichorDeclined: ({ playerId }) => `Player ${playerId} declined to use Ichor.`
   ,monsterStatIncreased: ({ playerId, stat, source }) => `${playerId} increased ${stat} with ${source}.`
-  ,devaTerraform: ({ playerId, element }) => `${playerId} paid 2 Faith to Terraform an Abode to ${element}.`
+  ,devaTerraform: ({ playerId, alignment }) => `${playerId} paid 2 Faith to Terraform an Abode to ${alignment}.`
   ,fieldCardWithEffectDiscarded: ({ playerId, cardName, effectName, faceDown }) => faceDown
     ? `${playerId} discarded a face-down card from the Field with ${effectName}.`
     : `${playerId} discarded ${cardName} from the Field with ${effectName}.`
   ,gmStatOverride: ({ sourceLabel, playerId, stat, value }) => `[${sourceLabel}] Player ${playerId}'s ${stat} forcefully set to ${value}.`
   ,gmMovedCard: ({ sourceLabel, cardName, sourcePath, targetPath }) => `[${sourceLabel}] Moved card ${cardName} from ${sourcePath} to ${targetPath}.`
-  ,testCardAdded: ({ playerId, cardName }) => `Player ${playerId} added ${cardName} from the test library to their hand.`
-  ,testAbodeSet: ({ slot, element }) => `[TEST] Set Abode ${slot} to ${element}.`
-  ,testItemMoved: ({ itemName, direction, playerId }) => `[TEST] ${itemName} ${direction} Player ${playerId}’s inventory.`
 };
 
 const format_log_message = (key, params = {}) => {

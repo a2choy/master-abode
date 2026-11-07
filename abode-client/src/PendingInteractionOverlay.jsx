@@ -150,18 +150,32 @@ const CardCostResourcePrompt = ({ interaction, onResolve }) => (
 );
 
 const TerraformAndAlignPrompt = ({ interaction, onResolve }) => {
-  const [element, setElement] = useState(interaction.elements[0] || '');
+  const alignments = interaction.alignments || [];
+  const [alignment, setAlignment] = useState(alignments[0] || '');
+  const selectedAlignment = alignments.includes(alignment) ? alignment : alignments[0] || '';
 
   return (
     <>
       <h2 style={{ margin: 0 }}>ALCHEMICAL TRANSMUTATION</h2>
-      <div>Choose an Abode and an Element. Your Monster will align with that Element.</div>
-      <select value={element} onChange={event => setElement(event.target.value)}>
-        {interaction.elements.map(option => <option key={option} value={option}>{option}</option>)}
+      <div>Choose an Abode and an Alignment. Your Monster will align with that Alignment.</div>
+      <select value={selectedAlignment} onChange={event => setAlignment(event.target.value)}>
+        {alignments.map(option => (
+          <option
+            key={option}
+            value={option}
+            disabled={interaction.targets.every(target => !target.availableAlignments?.includes(option))}
+          >
+            {option}
+          </option>
+        ))}
       </select>
       {interaction.targets.map(target => (
-        <button key={target.index} onClick={() => onResolve({ abodeSlot: target.index, element })}>
-          Change Abode {target.index + 1} ({target.name}) to {element}
+        <button
+          key={target.index}
+          disabled={!target.availableAlignments?.includes(selectedAlignment)}
+          onClick={() => onResolve({ abodeSlot: target.index, alignment: selectedAlignment })}
+        >
+          Change Abode {target.index + 1} ({target.name}) to {selectedAlignment}
         </button>
       ))}
     </>
@@ -203,7 +217,7 @@ const HeartSearchPrompt = ({ interaction, onResolve }) => (
 );
 
 const MonsterAbilityPrompt = ({ interaction, onResolve }) => {
-  const [terraformElement, setTerraformElement] = useState('WATER');
+  const [terraformAlignment, setTerraformAlignment] = useState('WATER');
   const stats = interaction.stats || [];
 
   if (interaction.type === 'ICHOR_CHOICE') {
@@ -305,13 +319,25 @@ const MonsterAbilityPrompt = ({ interaction, onResolve }) => {
     return (
       <>
         <h2 style={{ margin: 0 }}>WORLD SHAPER</h2>
-        <div>Pay 2 Faith and choose an Abode and its new Element.</div>
-        <select value={terraformElement} onChange={event => setTerraformElement(event.target.value)}>
-          {interaction.elements.map(element => <option key={element} value={element}>{element}</option>)}
+        <div>Pay 2 Faith and choose an Abode and its new Alignment.</div>
+        <select value={terraformAlignment} onChange={event => setTerraformAlignment(event.target.value)}>
+          {interaction.alignments.map(alignment => (
+            <option
+              key={alignment}
+              value={alignment}
+              disabled={interaction.targets.every(target => !target.availableAlignments?.includes(alignment))}
+            >
+              {alignment}
+            </option>
+          ))}
         </select>
         {interaction.targets.map(target => (
-          <button key={target.index} onClick={() => onResolve({ abodeSlot: target.index, element: terraformElement })}>
-            Terraform Abode {target.index + 1} ({target.name}) to {terraformElement}
+          <button
+            key={target.index}
+            disabled={!target.availableAlignments?.includes(terraformAlignment)}
+            onClick={() => onResolve({ abodeSlot: target.index, alignment: terraformAlignment })}
+          >
+            Terraform Abode {target.index + 1} ({target.name}) to {terraformAlignment}
           </button>
         ))}
         <button onClick={() => onResolve({ cancel: true })}>Cancel</button>

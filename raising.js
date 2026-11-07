@@ -276,13 +276,13 @@ const level_up_stat = (state, playerId, stat) => {
   return true;
 };
 
-const transmute_alignment = (state, playerId, newElement) => {
+const transmute_alignment_during_raising = (state, playerId, newAlignment) => {
   const player = state.players[playerId];
   if (player.xp < GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT
-      || !['FIRE', 'WATER', 'FOREST', 'MOUNTAIN', 'STAR', 'MOON', 'SUN', 'METAL'].includes(newElement)) return false;
+      || !['FIRE', 'WATER', 'FOREST', 'MOUNTAIN', 'STAR', 'MOON', 'SUN', 'METAL'].includes(newAlignment)) return false;
   engine.spend_xp(player, GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT);
-  engine.change_monster_alignment(player, newElement);
-  push_log(state, 'transmutedAlignment', { playerId, alignment: newElement }, playerId);
+  engine.change_monster_alignment(player, newAlignment, state);
+  push_log(state, 'transmutedAlignment', { playerId, alignment: newAlignment }, playerId);
   return true;
 };
 
@@ -307,7 +307,7 @@ const draft_discard = (state, playerId, cardIndex) => {
   return true;
 };
 
-const transmute_monster = (state, playerId, monsterId) => {
+const transmute_monster_during_raising = (state, playerId, monsterId) => {
   const player = state.players[playerId];
   const monsterIsInUse = ['p1', 'p2'].some(currentPlayerId => (
     state.players[currentPlayerId].monster?.id === monsterId
@@ -348,5 +348,5 @@ const transmute_monster = (state, playerId, monsterId) => {
 
 module.exports = {
   start_raising_phase, advance_raising_turn, skip_raising_phase, perform_work, distribute_work, perform_rest, draft_river, buy_item,
-  level_up_stat, transmute_alignment, draft_discard, transmute_monster, fill_river, fill_item_market
+  level_up_stat, transmute_alignment_during_raising, draft_discard, transmute_monster_during_raising, fill_river, fill_item_market
 };

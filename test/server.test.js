@@ -132,103 +132,6 @@ test('Monster selection deals unique options and prevents duplicate selections a
   }
 });
 
-test('test room exposes private state and supports turn-aware card injection and Abode editing', async t => {
-  const { client } = await connectPlayer('test', 'p1');
-  t.after(() => client.disconnect());
-
-  const game = rooms.test;
-  assert.equal(game.testMode, true);
-  game.players.p2.hand = [{ id: 'hidden-hand-card', name: 'Test card' }];
-  game.players.p2.monsterHeart = [{ id: 'heart-card', name: 'Heart card' }];
-  game.players.p2.reliquary = [{ id: 'discard-card', name: 'Discard card' }];
-  game.players.p2.stats = { vitality: 20, mana: 99, faith: 99 };
-  game.centerAbodes = [{ baseElement: 'FIRE', geomancyOnTop: null, coveredGeomancies: [] }];
-  game.phase = 'BATTLE';
-  game.activePlayer = 'p2';
-
-  const view = playerStateView(game, 'p1');
-  assert.deepEqual(view.players.p2.hand, game.players.p2.hand);
-  assert.deepEqual(view.players.p2.monsterHeart, game.players.p2.monsterHeart);
-  assert.deepEqual(view.players.p2.reliquary, game.players.p2.reliquary);
-  assert.ok(view.monsterDeck.length > 0);
-  assert.ok(view.testCardCatalog.length > 0);
-
-  const card = view.testCardCatalog.find(candidate => ['ATTACK', 'SPELL', 'INSTANT', 'TREASURE', 'GEOMANCY'].includes(candidate.subType));
-  assert.ok(card);
-  const addCard = await sendAction(client, {
-    roomCode: 'test',
-    role: 'p2',
-    action: 'TEST_ADD_CARD',
-    payload: { cardId: card.id }
-  });
-  assert.equal(addCard.success, true);
-  assert.equal(game.players.p2.hand.at(-1).id, card.id);
-  assert.equal(playerStateView(game, 'p1').battleCardOptions.length, game.players.p2.hand.length);
-
-  const outOfTurnAdd = await sendAction(client, {
-    roomCode: 'test',
-    role: 'p1',
-    action: 'TEST_ADD_CARD',
-    payload: { cardId: card.id }
-  });
-  assert.equal(outOfTurnAdd.success, false);
-
-  const setAbode = await sendAction(client, {
-    roomCode: 'test',
-    role: 'p1',
-    action: 'TEST_SET_ABODE',
-    payload: { abodeSlot: 0, element: 'WATER' }
-  });
-  assert.equal(setAbode.success, true);
-  assert.equal(game.centerAbodes[0].baseElement, 'WATER');
-
-  game.itemDeck = [{ id: 'test-item', name: 'Test item', type: 'Consumable' }];
-  game.itemDiscard = [];
-  const addItem = await sendAction(client, {
-    roomCode: 'test',
-    role: 'p2',
-    action: 'TEST_MOVE_ITEM',
-    payload: { sourcePath: 'itemDeck', sourceIndex: 0, targetPath: 'players.p2.inventory' }
-  });
-  assert.equal(addItem.success, true);
-  assert.equal(game.players.p2.inventory.at(-1).id, 'test-item');
-
-  const removeItem = await sendAction(client, {
-    roomCode: 'test',
-    role: 'p2',
-    action: 'TEST_MOVE_ITEM',
-    payload: { sourcePath: 'players.p2.inventory', sourceIndex: 0, targetPath: 'itemDiscard' }
-  });
-  assert.equal(removeItem.success, true);
-  assert.equal(game.itemDiscard.at(-1).id, 'test-item');
-
-  const setStat = await sendAction(client, {
-    roomCode: 'test',
-    role: 'p2',
-    action: 'TEST_SET_STAT',
-    payload: { overrideType: 'SET_STAT', targetPlayerId: 'p1', stat: 'gold', value: 17 }
-  });
-  assert.equal(setStat.success, true);
-  assert.equal(game.players.p1.gold, 17);
-
-  game.phase = 'RAISING';
-  game.players.p1.monster = game.allMonsters.find(monster => monster.id === 'M001');
-  game.players.p2.monster = game.allMonsters.find(monster => monster.id === 'M002');
-  game.players.p1.stats = JSON.parse(JSON.stringify(game.players.p1.monster.stats));
-  game.players.p2.stats = JSON.parse(JSON.stringify(game.players.p2.monster.stats));
-  game.players.p1.draftPool = [{ id: 'draft-p1', instanceId: 'draft-p1', isPublic: false }];
-  game.players.p2.draftPool = [{ id: 'draft-p2', instanceId: 'draft-p2', isPublic: false }];
-  const startTestBattle = await sendAction(client, {
-    roomCode: 'test',
-    role: 'p2',
-    action: 'TEST_START_BATTLE'
-  });
-  assert.equal(startTestBattle.success, true);
-  assert.equal(game.phase, 'DECK_BUILDING');
-  assert.equal(game.players.p1.draftPool.length, 1);
-  assert.equal(game.players.p2.draftPool.length, 1);
-});
-
 test('server rejects spoofed player roles and prevents a fourth field card', async t => {
   const roomCode = `battle-validation-${Date.now()}`;
   const { client, state } = await connectPlayer(roomCode, 'p1');
@@ -428,7 +331,7 @@ test('discarding a played Geomancy restores the card underneath it', async t => 
   const covered = { id: 'covered', name: 'Covered Geomancy', controllerId: 'p2' };
   const top = { id: 'top', name: 'Top Geomancy', controllerId: 'p1' };
   game.centerAbodes = [{
-    baseElement: 'FIRE',
+    baseAlignment: 'FIRE',
     geomancyOnTop: top,
     coveredGeomancies: [covered]
   }];

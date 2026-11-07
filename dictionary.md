@@ -8,9 +8,9 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 |---|---|
 | **Field** | The three card slots belonging to each player. A Field card may be face up or face down. When a card effect says it targets a card on either player's Field, check all occupied slots for both players. |
 | **Abode Field** | The shared central board area containing the five Abodes during the Battle phase. It is separate from each player's Field. |
-| **Abode** | One of the five shared slots in the Abode Field. An Abode has a base Element and can have one or more Geomancy cards layered on it. The Abode/base Element is not itself a card in a player's Field. |
+| **Abode** | One of the five shared slots in the Abode Field. An Abode has a base Alignment and can have one or more Geomancy cards layered on it. The Abode/base Alignment is not itself a card in a player's Field. |
 | **Exposed Geomancy** | The top Geomancy card on an Abode. It is the visible, active Geomancy and the one normally selected by effects that target a Geomancy on an Abode. A Geomancy underneath it is covered, not exposed. |
-| **Abode deck** | The shared deck of Abode Elements used when an Abode is replaced or shuffled. It contains Elements rather than ordinary cards. |
+| **Abode deck** | The shared deck of Abode Alignments used when an Abode is replaced or shuffled. It contains Alignments rather than ordinary cards. |
 | **Hand** | Cards currently held by a player and available to play, subject to the rules for the current phase and turn. |
 | **Monster Heart / Heart** | A player's personal Tech-card deck. A card searched from the Heart is chosen from this deck; the word “Heart” does not mean the Monster card itself. |
 | **Reliquary** | A player's discard pile. Many cards removed from a Field or an Abode's Geomancy layer go to the card owner's Reliquary. If the Heart runs out, the Reliquary can be shuffled back into the Heart, with the configured deck-out Vitality penalty. |
@@ -24,16 +24,16 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 
 | Term | Meaning |
 |---|---|
-| **Discard (board-card effect)** | Remove an eligible card from the specified board location and send it to its owner's Reliquary, unless the card says to use a different destination. In the card-effect context clarified by the player, eligible targets can include cards on either player's Field and exposed Geomancy cards on Abodes. The Abode's base Element is not a card to discard. |
+| **Discard (board-card effect)** | Remove an eligible card from the specified board location and send it to its owner's Reliquary, unless the card says to use a different destination. In the card-effect context clarified by the player, eligible targets can include cards on either player's Field and exposed Geomancy cards on Abodes. The Abode's base Alignment is not a card to discard. |
 | **Discard from hand** | A distinct action that removes a card from a player's Hand and puts it in that player's Reliquary. Do not assume a card effect means this when it only says to discard a card; check the card's target rules. |
-| **Dispel (T013)** | A reference example for a board discard: it selects an occupied Field card or exposed Geomancy and removes it. It does not select a card from Hand or remove an Abode's base Element. |
+| **Dispel (T013)** | A reference example for a board discard: it selects an occupied Field card or exposed Geomancy and removes it. It does not select a card from Hand or remove an Abode's base Alignment. |
 | **T027 Mana Bolt discard** | The player clarified that Mana Bolt's “discard” means removing an eligible card from either player's Field or from an Abode (an exposed Geomancy card), like Dispel. It does **not** mean discarding a card from the caster's Hand. |
-| **Shuffle an Abode** | Return the Abode's current base Element to the Abode deck, shuffle the deck, and use a drawn Element to replace that Abode. This is different from discarding a card and does not remove an exposed Geomancy unless the effect explicitly says so. |
+| **Shuffle an Abode** | Return the Abode's current base Alignment to the Abode deck, shuffle the deck, and use a drawn Alignment to replace that Abode. This is different from discarding a card and does not remove an exposed Geomancy unless the effect explicitly says so. |
 | **Shuffle a card into a player's Heart** | Move the card from its current location into its owner's Monster Heart, then randomize that entire Heart. This is not the same as discarding the card to the Reliquary. |
 | **Shuffle (general)** | Randomize the order of the named deck or pile. If a card is shuffled into a deck, first move it into that deck, then randomize the deck. Shuffling an Abode is a separate board operation described above. |
 | **Search** | For a Tech-card effect, search the acting player's Monster Heart by default, unless the card or effect explicitly names a different deck or pile. Choose a card meeting the stated criteria and move it to the stated destination. A search is not automatically limited to cards matching the target used by an earlier part of the effect. |
-| **T024 Wish on Star** | Choose a Star Abode or exposed Star Geomancy to shuffle away. For a Star Abode, replace its base Element using the shuffled Abode deck. For a Star Geomancy, send that card to its owner's Reliquary. After a successful shuffle, search the player's Monster Heart for any one card and put it in their Hand. The Heart search is not restricted to Star-aligned Monsters. |
-| **Geomancy** | A card that is placed on an Abode and changes its exposed Element. Geomancy cards can be layered; removing the top card may expose a previously covered one. When a top Geomancy is removed, it normally goes to its owner's Reliquary. |
+| **T024 Wish on Star** | Choose a Star Abode or exposed Star Geomancy to shuffle away. For a Star Abode, replace its base Alignment using the shuffled Abode deck. For a Star Geomancy, send that card to its owner's Reliquary. After a successful shuffle, search the player's Monster Heart for any one card and put it in their Hand. The Heart search is not restricted to Star-aligned Monsters. |
+| **Geomancy** | A card that is placed on an Abode and changes its exposed Alignment. Geomancy cards can be layered; removing the top card may expose a previously covered one. When a top Geomancy is removed, it normally goes to its owner's Reliquary. |
 | **Play a card** | Move a playable card out of Hand and resolve its effect, after satisfying its cost and timing requirements. A card may have an interaction or response window during resolution. |
 | **Set a card** | Put a card face down in a Field slot. Setting is different from playing it face up from Hand; face-down cards can be hidden counters or other effects, with activation timing determined by their rules. |
 | **Face-down / face-up** | A Field card's visibility state. Face-down cards are hidden from the opponent in normal play; face-up cards are visible. This does not by itself define what the card does. |
@@ -44,17 +44,17 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 | **Pending interaction / choice prompt** | A choice the game is waiting for before it can continue an effect or other game event. The server validates the submitted choice; the client prompt only presents the available options. |
 | **Target** | The player, card, stat, Field slot, or Abode that an effect is allowed to affect. Only the targets listed by that effect are valid. |
 
-## Elements, Alignment, and presence
+## Alignments, Alignment, and presence
 
 | Term | Meaning |
 |---|---|
-| **Element** | One of WATER, FOREST, FIRE, MOUNTAIN, METAL, STAR, MOON, or SUN. An Element can be an Abode's base Element, a Geomancy's exposed Element, or a Monster's Alignment. |
-| **Alignment** | The Element associated with a Monster. Alignment is distinct from an Abode's Element, even though both can contribute to Element presence. |
-| **Active / exposed Element** | The Element currently showing for an Abode: the top Geomancy's Element if one is exposed, otherwise the Abode's base Element. |
-| **Element presence** | The count used by effects that scale or check for an Element. Current calculations can include both Monsters' Alignments, exposed Abode Elements, and certain card effects or Monster abilities. Check the relevant helper/card text for special counting rules. |
-| **Condition Element** | An Element that must have the required presence for an effect to resolve. If the condition is not met, the effect may do nothing. |
-| **Scaling Element** | An Element whose presence determines the amount of an effect, often `presence × amountPer`. It is not necessarily a target or a condition unless the card says so. |
-| **Terraform** | Change an Abode's Element. A Terraform effect may change the base Element or, when explicitly instructed, the exposed Geomancy's Element. |
+| **Alignment** | One of WATER, FOREST, FIRE, MOUNTAIN, METAL, STAR, MOON, or SUN. An Alignment can be an Abode's base Alignment, a Geomancy's exposed Alignment, or a Monster's Alignment. |
+| **Alignment** | The Alignment associated with a Monster. Alignment is distinct from an Abode's Alignment, even though both can contribute to Alignment presence. |
+| **Active / exposed Alignment** | The Alignment currently showing for an Abode: the top Geomancy's Alignment if one is exposed, otherwise the Abode's base Alignment. |
+| **Alignment presence** | The count used by effects that scale or check for an Alignment. Current calculations can include both Monsters' Alignments, exposed Abode Alignments, and certain card effects or Monster abilities. Check the relevant helper/card text for special counting rules. |
+| **Condition Alignment** | An Alignment that must have the required presence for an effect to resolve. If the condition is not met, the effect may do nothing. |
+| **Scaling Alignment** | An Alignment whose presence determines the amount of an effect, often `presence × amountPer`. It is not necessarily a target or a condition unless the card says so. |
+| **Terraform** | Change an Abode's Alignment. A Terraform effect may change the base Alignment or, when explicitly instructed, the exposed Geomancy's Alignment. |
 
 ## Monster stats and resources
 
@@ -95,17 +95,17 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 | **Tech card** | A card in the card database that may be placed in a Monster Heart and played from Hand. `cards.js` stores the card's name, subtype, cost, effect type, parameters, and log text. |
 | **Subtype** | The play category, such as ATTACK, SPELL, INSTANT, GEOMANCY, or TREASURE. Subtype affects when/how a card can be played. |
 | **`effectType`** | The resolver category used by the engine to select the card's generic effect implementation. |
-| **`params`** | Configuration values for an effect, such as a dice expression, amount, target Element, scaling rule, or list of choices. |
+| **`params`** | Configuration values for an effect, such as a dice expression, amount, target Alignment, scaling rule, or list of choices. |
 | **`CUSTOM_HANDLER`** | An effect category delegated to a card-specific handler rather than the generic resolver. These cards are being reviewed separately. |
 | **Dice expression** | A notation such as `1d4` or `2d4`: roll the indicated number of dice with the indicated number of sides and total the result, subject to any specified bonuses. |
-| **Scaling** | A configured rule that calculates an effect's amount from a stat, Element presence, Treasure count, or another game value. Do not treat the scaling source as a target unless the card says so. |
+| **Scaling** | A configured rule that calculates an effect's amount from a stat, Alignment presence, Treasure count, or another game value. Do not treat the scaling source as a target unless the card says so. |
 
 ## Communication rules for card reviews
 
 1. Name the source and destination when describing a move: for example, “remove the exposed Geomancy from Abode 2 and put it in its owner's Reliquary.”
 2. Say **discard from Hand** when the Hand is the source. Otherwise, describe the eligible board zones instead of using “discard a card” alone.
-3. Distinguish an Abode's base Element from a Geomancy card layered on that Abode.
-4. Distinguish a Monster's Alignment from an Abode's active Element, even when both are the same Element.
+3. Distinguish an Abode's base Alignment from a Geomancy card layered on that Abode.
+4. Distinguish a Monster's Alignment from an Abode's active Alignment, even when both are the same Alignment.
 5. For a search, state which pile is searched, what qualifies, and where the chosen card goes.
 6. When a test exposes an unclear term or an implementation disagrees with a clarified rule, pause and agree on the intended rule before changing the resolver.
 
@@ -117,7 +117,7 @@ Some game wording uses equivalent terms. Treat these as aliases when reading car
 |---|---|
 | **Deck** (for a player's Tech cards) | That player's **Monster Heart**. If a Tech-card effect says “search your deck” without naming another deck, search your Heart. |
 | **Heart** | The player's Tech-card deck. |
-| **Element / Alignment** | Interchangeable names for the game's eight alignment types (WATER, FOREST, FIRE, MOUNTAIN, METAL, STAR, MOON, SUN). Use context to identify whether the value belongs to a Monster or an Abode/Geomancy. |
+| **Alignment / Alignment** | Interchangeable names for the game's eight alignment types (WATER, FOREST, FIRE, MOUNTAIN, METAL, STAR, MOON, SUN). Use context to identify whether the value belongs to a Monster or an Abode/Geomancy. |
 | **Field / Abode Field** | Not interchangeable: **Field** means a player's three card slots; **Abode Field** means the shared area containing five Abodes. If wording says only “Field,” do not assume it includes the Abode Field. |
 | **Discard** / **remove** | For the clarified board-card effects, both mean remove an eligible Field card or exposed Geomancy and send it to its owner's Reliquary. “Discard from Hand” explicitly names a different source. |
 

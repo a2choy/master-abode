@@ -8,6 +8,7 @@ const createMonsterEffects = ({
   setPendingInteraction,
   beginMoaiAbility,
   getActiveAlignment,
+  getAvailableAbodeAlignments,
   bonusStats,
   alignments
 }) => {
@@ -117,7 +118,7 @@ const createMonsterEffects = ({
         || !player?.monster) return false;
 
     if (player.monster.id === 'M001' && payload.ability === 'CHANGE_ALIGNMENT') {
-      return change_alignment_with_ability(state, playerId, payload.alignment || payload.element);
+      return change_alignment_with_ability(state, playerId, payload.alignment);
     }
 
     if (player.monster.id === 'M005' && payload.ability === 'TERRAFORM') {
@@ -125,9 +126,14 @@ const createMonsterEffects = ({
       setPendingInteraction(state, 'DEVA_TERRAFORM', playerId, {
         targets: state.centerAbodes.map((abode, index) => ({
           index,
-          name: getActiveAlignment(abode)
+          name: getActiveAlignment(abode),
+          availableAlignments: getAvailableAbodeAlignments(state, index)
         })),
-        elements: alignments
+        alignments: alignments.filter(alignment => (
+          state.centerAbodes.some((abode, index) => (
+            getAvailableAbodeAlignments(state, index).includes(alignment)
+          ))
+        ))
       });
       return true;
     }

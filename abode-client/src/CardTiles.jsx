@@ -23,7 +23,7 @@ const formatCardCost = (cost) => {
   return parts.length ? parts.join(', ') : 'Special cost';
 };
 
-const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, isSelected, isTarget, highlightColor, gmMode, testMode, costColor }) => {
+const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, isSelected, isTarget, highlightColor, gmMode, costColor }) => {
   const [preview, setPreview] = useState(null);
   const hoverTimer = useRef(null);
   const cardIsFaceDown = Boolean(isFaceDown || card?.isFaceDown);
@@ -66,7 +66,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
   }, []);
 
-  if (cardIsFaceDown && !gmMode && !testMode) {
+  if (cardIsFaceDown && !gmMode) {
     return (
       <div onClick={onClick} style={{ ...baseStyle, padding: 0, backgroundColor: '#222' }}>
         <img src={faceDownImage} alt="Face-down card" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -86,7 +86,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
         style={{
           ...baseStyle,
           padding: 0,
-          ...(cardIsFaceDown && testMode ? { backgroundColor: '#e5e7eb', border: '2px solid #9ca3af', color: '#4b5563' } : {})
+          ...(cardIsFaceDown && gmMode ? { backgroundColor: '#e5e7eb', border: '2px solid #9ca3af', color: '#4b5563' } : {})
         }}
       >
       {cardIsFaceDown ? (
@@ -163,7 +163,6 @@ const CardTileGrid = ({
   onConfirm,
   renderFooter,
   confirmLabel = 'Confirm selection',
-  testMode = false,
   resetKey
 }) => {
   const cardsIdentity = JSON.stringify([resetKey, cards.map(entry => entry.key)]);
@@ -227,7 +226,6 @@ const CardTileGrid = ({
           <GameCard
             key={entry.key}
             card={entry.card}
-            testMode={testMode}
             isSelected={selection.includes(entry.key)}
             isTarget={entry.isTarget}
             onClick={() => toggleCard(entry)}

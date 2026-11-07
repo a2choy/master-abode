@@ -14,6 +14,7 @@ const {
   roll_work_dice
 } = random;
 const { shuffle_array, create_card_deck } = decks;
+
 const {
   format_spell_roll,
   format_spell_damage_log,
@@ -75,6 +76,7 @@ const monsterEffects = createMonsterEffects({
   setPendingInteraction: (...args) => set_pending_interaction(...args),
   beginMoaiAbility: (...args) => begin_moai_ability(...args),
   getActiveAlignment: abode => get_active_alignment(abode),
+  getAvailableAbodeAlignments: (...args) => get_available_abode_alignments(...args),
   bonusStats: MONSTER_BONUS_STATS,
   alignments: ['WATER', 'FOREST', 'FIRE', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN']
 });
@@ -174,7 +176,7 @@ const trigger_reaction_window = (state, actingPlayerId, actionDescription, callb
 };
 
 // ==========================================
-// FIELD & ELEMENT PRESENCE UTILITIES
+// FIELD & ALIGNMENT PRESENCE UTILITIES
 // ==========================================
 
 const generic_destroy_to_reliquary = (state, cardInstanceId, ownerPlayer) => {
@@ -210,14 +212,14 @@ const remove_top_geomancy = (state, abodeSlot) => {
 
 const shuffle_abode = (state, abodeSlot) => {
   const abode = state.centerAbodes?.[abodeSlot];
-  if (!abode || abode.geomancyOnTop || !abode.baseElement) return false;
+  if (!abode || abode.geomancyOnTop || !abode.baseAlignment) return false;
   const priorCounts = get_alignment_counts(state);
   state.abodeDeck = state.abodeDeck || [];
-  state.abodeDeck.push(abode.baseElement);
+  state.abodeDeck.push(abode.baseAlignment);
   state.abodeDeck = shuffle_array(state.abodeDeck);
   const replacement = state.abodeDeck.pop();
   if (replacement === undefined) return false;
-  abode.baseElement = replacement;
+  abode.baseAlignment = replacement;
   resolve_alignment_created_triggers(state, priorCounts);
   update_dynamic_monster_stats(state);
   return true;
@@ -503,7 +505,7 @@ const play_geomancy = (player, cardIndex, abodeSlot, state) => {
   const abode = state.centerAbodes[abodeSlot];
   abode.coveredGeomancies = abode.coveredGeomancies || [];
   if (abode.geomancyOnTop) abode.coveredGeomancies.push(abode.geomancyOnTop);
-  geomancy.alignment = geomancy.params?.alignment || geomancy.params?.element;
+  geomancy.alignment = geomancy.params?.alignment;
   geomancy.controllerId = player.id;
   state.centerAbodes[abodeSlot].geomancyOnTop = geomancy;
   resolve_alignment_created_triggers(state, priorCounts);
@@ -524,7 +526,7 @@ const discard_geomancy = (state, playerId, abodeSlot) => {
 };
 
 const change_monster_alignment = (player, newAlignment, state = null) => {
-  if (!player?.monster) return false;
+  if (!player?.monster || !GAME_ALIGNMENTS.includes(newAlignment)) return false;
   const priorCounts = state ? get_alignment_counts(state) : null;
   player.monster.alignment = newAlignment;
   if (state) {
@@ -537,12 +539,35 @@ const change_monster_alignment = (player, newAlignment, state = null) => {
 const set_abode_alignment = (state, abodeSlot, alignment, exposedCard = false) => {
   const abode = state.centerAbodes?.[abodeSlot];
   if (!abode || !GAME_ALIGNMENTS.includes(alignment)) return false;
+  if (exposedCard && abode.geomancyOnTop) {
+    const priorCounts = get_alignment_counts(state);
+    abode.geomancyOnTop.alignment = alignment;
+    resolve_alignment_created_triggers(state, priorCounts);
+    update_dynamic_monster_stats(state);
+    return true;
+  }
+  const deck = state.abodeDeck;
+  if (!Array.isArray(deck)) return false;
+  const replacementIndex = [...deck, abode.baseAlignment].findIndex(candidateAlignment => candidateAlignment === alignment);
+  if (replacementIndex === -1) return false;
   const priorCounts = get_alignment_counts(state);
-  if (exposedCard && abode.geomancyOnTop) abode.geomancyOnTop.element = alignment;
-  else abode.baseElement = alignment;
+  deck.push(abode.baseAlignment);
+  state.abodeDeck = shuffle_array(deck);
+  const selectedIndex = state.abodeDeck.findIndex(candidateAlignment => candidateAlignment === alignment);
+  if (selectedIndex === -1) return false;
+  state.abodeDeck.splice(selectedIndex, 1);
+  abode.baseAlignment = alignment;
   resolve_alignment_created_triggers(state, priorCounts);
   update_dynamic_monster_stats(state);
   return true;
+};
+
+const get_available_abode_alignments = (state, abodeSlot) => {
+  const abode = state.centerAbodes?.[abodeSlot];
+  if (!abode || !Array.isArray(state.abodeDeck)) return [];
+  return GAME_ALIGNMENTS.filter(alignment => (
+    state.abodeDeck.includes(alignment) || abode.baseAlignment === alignment
+  ));
 };
 
 const perform_accuracy_check = (attacker, defender, card, state = null) => {
@@ -947,7 +972,7 @@ const resolve_custom_card_effect = (state, player, card, opponent, opponentId, o
       return deal_spell_damage(state, player, card, opponentId, reliquaryCount);
     }
     case "handle_thunder_storm": { // Thunder Storm
-      const allowedAlignments = card.params?.alignments || card.params?.elements
+      const allowedAlignments = card.params?.alignments
         || ['WATER', 'MOUNTAIN', 'METAL'];
       const fieldAlignments = allowedAlignments.flatMap(alignment => (
         Array(count_effective_alignment(state, { fieldZones: [] }, alignment)).fill(alignment)
@@ -955,8 +980,7 @@ const resolve_custom_card_effect = (state, player, card, opponent, opponentId, o
       ['p1', 'p2'].forEach(playerId => {
         state.players[playerId].fieldZones.forEach(card => {
           if (!card || card.isFaceDown) return;
-          const alignment = card.alignment || card.element || card.params?.alignment
-            || card.params?.element || card.chosenAlignment || card.chosenElement;
+          const alignment = card.alignment || card.params?.alignment || card.chosenAlignment;
           if (allowedAlignments.includes(alignment)) fieldAlignments.push(alignment);
         });
       });
@@ -1061,7 +1085,7 @@ const find_card_reactions = (state, player, card) => {
 };
 
 const count_present_abodes = state => (state.centerAbodes || []).filter(abode => (
-  Boolean(abode.geomancyOnTop || abode.baseElement)
+  Boolean(abode.geomancyOnTop || abode.baseAlignment)
 )).length;
 
 const begin_attack_ability = (state, player, card, options) => {
@@ -1259,8 +1283,8 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
         roll_dice_for_player,
         parse_dice_expression,
         get_stat,
-        count_alignment: (source, element) => (
-          count_effective_alignment(state, source, element)
+        count_alignment: (source, alignment) => (
+          count_effective_alignment(state, source, alignment)
         ),
         modify_permanent_stat: (currentState, target, stat, amount) => {
           modifyStat(target, stat, amount);
@@ -1284,8 +1308,8 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
 
     case "HEAL": {
       const healing = cardEngine.resolve_healing_effect(card, player, {
-        count_alignment: (source, element) => (
-          count_effective_alignment(state, source, element)
+        count_alignment: (source, alignment) => (
+          count_effective_alignment(state, source, alignment)
         ),
         parse_dice_expression,
         roll_dice_for_player
@@ -1362,8 +1386,8 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
           card,
           player,
           {
-            count_alignment: (source, element) => (
-              count_effective_alignment(state, source, element)
+            count_alignment: (source, alignment) => (
+              count_effective_alignment(state, source, alignment)
             ),
             parse_dice_expression,
             roll_dice_for_player
@@ -1388,8 +1412,8 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
 
     case "MODIFY_STAT": {
       const statEffect = cardEngine.resolve_stat_effect(card, player, {
-        count_alignment: (source, element) => (
-          count_effective_alignment(state, source, element)
+        count_alignment: (source, alignment) => (
+          count_effective_alignment(state, source, alignment)
         )
       });
       if (statEffect.choices.length > 0) {
@@ -1419,14 +1443,20 @@ const resolve_card_effect = (state, player, card, target = null, options = {}) =
         get_abode_targets: () => (state.centerAbodes || []).flatMap((abode, index) => (
           card.params?.excludeExposedGeomancy && abode.geomancyOnTop
             ? []
-            : [{ index, name: abode.baseElement }]
+            : [{
+              index,
+              name: abode.baseAlignment,
+              availableAlignments: get_available_abode_alignments(state, index)
+            }]
         ))
       });
+      const availableAlignments = GAME_ALIGNMENTS.filter(alignment => (
+        effect.targets.some(target => target.availableAlignments.includes(alignment))
+      ));
       set_pending_interaction(state, 'TERRAFORM_AND_ALIGN_CHOICE', player.id, {
         card,
-        options,
         targets: effect.targets,
-        alignments: effect.alignments
+        alignments: availableAlignments
       });
       return true;
     }
@@ -1918,7 +1948,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         return target.kind === (abode?.geomancyOnTop ? 'geomancy' : 'abode')
           && (target.kind === 'geomancy'
             ? Boolean(abode.geomancyOnTop)
-            : Boolean(abode && !abode.geomancyOnTop && abode.baseElement));
+            : Boolean(abode && !abode.geomancyOnTop && abode.baseAlignment));
       });
       if (!stillValid) {
         state.pendingInteraction = interaction;
@@ -1930,7 +1960,7 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
             const abode = currentState.centerAbodes?.[selected.index];
             return Boolean(abode)
               && selected.kind === (abode.geomancyOnTop ? 'geomancy' : 'abode')
-              && (selected.kind === 'geomancy' || Boolean(abode.baseElement));
+              && (selected.kind === 'geomancy' || Boolean(abode.baseAlignment));
           },
           shuffle_abode: (currentState, abodeSlot) => shuffle_abode(currentState, abodeSlot),
           shuffle_geomancy: (currentState, abodeSlot) => shuffle_top_geomancy_into_heart(currentState, abodeSlot)
@@ -2025,8 +2055,9 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
     }
     case 'TERRAFORM_AND_ALIGN_CHOICE': {
       const target = interaction.targets.find(candidate => candidate.index === payload.abodeSlot);
-      const alignment = payload.alignment || payload.element;
-      const resolved = target && (interaction.alignments || interaction.elements).includes(alignment)
+      const alignment = payload.alignment;
+      const resolved = target && interaction.alignments.includes(alignment)
+        && target.availableAlignments?.includes(alignment)
         && cardEngine.resolve_terraform_and_align_effect(
           state,
           player,
@@ -2063,7 +2094,6 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
         return false;
       }
       interaction.card.chosenAlignment = payload.alignment;
-      delete interaction.card.chosenElement;
       push_log(state, 'treasureAlignment', {
         playerId,
         alignment: payload.alignment,
@@ -2248,17 +2278,18 @@ const resolve_pending_interaction = (state, playerId, payload = {}) => {
     case 'DEVA_TERRAFORM': {
       if (payload.cancel === true) return true;
       const abodeSlot = payload.abodeSlot;
-      const element = payload.element;
+      const alignment = payload.alignment;
       if (player.stats.faith < 2
           || !Number.isInteger(abodeSlot)
           || !interaction.targets.some(target => target.index === abodeSlot)
-          || !GAME_ALIGNMENTS.includes(element)) {
+          || !interaction.targets.find(target => target.index === abodeSlot)?.availableAlignments?.includes(alignment)
+          || !GAME_ALIGNMENTS.includes(alignment)) {
         state.pendingInteraction = interaction;
         return false;
       }
       spend_faith(player, 2, state);
-      set_abode_alignment(state, abodeSlot, element);
-      push_log(state, 'devaTerraform', { playerId, element }, playerId);
+      set_abode_alignment(state, abodeSlot, alignment);
+      push_log(state, 'devaTerraform', { playerId, alignment }, playerId);
       break;
     }
     case 'HORANGI_DISCARD_CHOICE':
@@ -2704,7 +2735,7 @@ module.exports = {
   update_dynamic_monster_stats,
   mill_cards, discard_from_hand, set_card_face_down,
   discard_from_field, get_battle_card_options, place_card_on_field, can_activate_field_card, activate_field_card,
-  play_geomancy, discard_geomancy, change_monster_alignment, set_abode_alignment, apply_temp_stat, clear_temp_stats,
+  play_geomancy, discard_geomancy, change_monster_alignment, set_abode_alignment, get_available_abode_alignments, apply_temp_stat, clear_temp_stats,
   get_stat, perform_accuracy_check, resolve_card_effect, begin_card_resolution, can_pay_card_cost,
   activate_monster_ability, activate_moai_from_reaction,
   play_interrupt_card, resolve_pending_interaction, resolve_reaction

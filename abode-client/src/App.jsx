@@ -32,33 +32,6 @@ const ABODE_IMAGES = {
   SUN: '/images/abodes/Abodes-8.png'
 };
 
-const getTestModeRole = (state, currentRole) => {
-  const playerIds = ['p1', 'p2'];
-  const firstUnreadyPlayer = () => playerIds.find(playerId => !state.players[playerId].ready);
-  let nextRole;
-
-  if (state.pendingInteraction?.playerId) {
-    nextRole = state.pendingInteraction.playerId;
-  } else if (state.phase === 'MONSTER_SELECTION') {
-    nextRole = firstUnreadyPlayer();
-  } else if (state.phase === 'DECK_BUILDING') {
-    if (state.deckBuildingMode === 'INTER_BATTLE'
-        && (!state.bonusDraftComplete || !state.battleOrderChoiceComplete)) {
-      nextRole = state.battleOrderChooser;
-    } else {
-      nextRole = firstUnreadyPlayer();
-    }
-  } else if (state.phase === 'BATTLE_ORDER_SELECTION') {
-    nextRole = state.battleOrderChooser;
-  } else if (state.phase === 'MATCH_COMPLETE') {
-    nextRole = state.matchWinner;
-  } else {
-    nextRole = state.activePlayer;
-  }
-
-  return playerIds.includes(nextRole) ? nextRole : currentRole;
-};
-
 // ==========================================
 // 1. REUSABLE ATOMIC COMPONENTS
 // ==========================================
@@ -77,26 +50,25 @@ const MonsterCard = ({ monster, onSelect }) => (
   </div>
 );
 
-const GMStatAdjust = ({ playerId, stat, current, sendAction, gmMode, testMode }) => {
+const GMStatAdjust = ({ playerId, stat, current, sendAction, gmMode }) => {
   if (!gmMode) return null;
-  const action = testMode ? 'TEST_SET_STAT' : 'GM_ACTION';
   const payload = { overrideType: 'SET_STAT', targetPlayerId: playerId, stat };
   return (
     <span style={{ display: 'inline-flex', gap: '2px', marginLeft: '5px' }}>
-      <button style={{padding: '0 4px', fontSize:'10px', cursor:'pointer', backgroundColor:'#fee'}} onClick={(e) => { e.stopPropagation(); sendAction(action, { ...payload, value: current - 1 }); }}>-</button>
-      <button style={{padding: '0 4px', fontSize:'10px', cursor:'pointer', backgroundColor:'#efe'}} onClick={(e) => { e.stopPropagation(); sendAction(action, { ...payload, value: current + 1 }); }}>+</button>
+      <button style={{padding: '0 4px', fontSize:'10px', cursor:'pointer', backgroundColor:'#fee'}} onClick={(e) => { e.stopPropagation(); sendAction('GM_ACTION', { ...payload, value: current - 1 }); }}>-</button>
+      <button style={{padding: '0 4px', fontSize:'10px', cursor:'pointer', backgroundColor:'#efe'}} onClick={(e) => { e.stopPropagation(); sendAction('GM_ACTION', { ...payload, value: current + 1 }); }}>+</button>
     </span>
   );
 };
 
-const StatDisplay = ({ label, current, base, playerId, statId, sendAction, gmMode, testMode }) => {
+const StatDisplay = ({ label, current, base, playerId, statId, sendAction, gmMode }) => {
   let color = UI_COLORS.TEXT_DEFAULT;
   if (current > base) color = UI_COLORS.HP_HIGH; 
   if (current < base) color = UI_COLORS.HP_LOW; 
   return (
     <div style={{ color, fontWeight: color !== UI_COLORS.TEXT_DEFAULT ? 'bold' : 'normal', display: 'flex', justifyContent: 'space-between' }}>
       <span>{label}: {current}</span>
-      <GMStatAdjust playerId={playerId} stat={statId} current={current} sendAction={sendAction} gmMode={gmMode} testMode={testMode} />
+      <GMStatAdjust playerId={playerId} stat={statId} current={current} sendAction={sendAction} gmMode={gmMode} />
     </div>
   );
 };
@@ -120,7 +92,7 @@ const hasOpponentDamageTarget = card => card?.subType === 'ATTACK'
   || Boolean(card?.params?.choices?.includes('damage'))
   || /damage/i.test(card?.logTemplate || '');
 
-const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode, testMode }) => {
+const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode }) => {
   if (!player.monster || !player.stats) return null;
   const displayedStats = player.effectiveStats || player.stats;
   const stats = [
@@ -144,7 +116,6 @@ const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode, testMode }) =
           statId={stat}
           sendAction={sendAction}
           gmMode={gmMode}
-          testMode={testMode}
         />
       ))}
       {player.monster.name === 'Djinn' && (
@@ -170,11 +141,11 @@ const MonsterAbilityControls = ({ player, turnNumber, isEnabled, selectedAlign, 
     return (
       <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', margin: '6px' }}>
         <select value={selectedAlign} onChange={event => onAlignChange(event.target.value)}>
-          {alignmentOptions.map(element => <option key={element} value={element}>{element}</option>)}
+          {alignmentOptions.map(alignment => <option key={alignment} value={alignment}>{alignment}</option>)}
         </select>
         <button onClick={() => sendAction('ACTIVATE_MONSTER_ABILITY', {
           ability: 'CHANGE_ALIGNMENT',
-          element: selectedAlign
+          alignment: selectedAlign
         })}>Change Alignment</button>
       </div>
     );
@@ -287,7 +258,6 @@ const WorkDistributionOverlay = ({ pendingWork, onSubmit }) => {
 
 const DeckBuildingOverlay = ({
   draftPool,
-  testMode = false,
   minimumSize,
   isReady,
   initialHeartIds = [],
@@ -361,7 +331,6 @@ const DeckBuildingOverlay = ({
                   value: index
                 }))}
                 onCardClick={entry => canDraftFreeplayCard && onDraftFreeplayCard(source, entry.value)}
-                testMode={testMode}
               />
             </section>
           ))}
@@ -386,7 +355,6 @@ const DeckBuildingOverlay = ({
                   value: index
                 }))}
                 onCardClick={entry => onDraftBonus(source, entry.value)}
-                testMode={testMode}
               />
             </section>
           ))}
@@ -407,7 +375,6 @@ const DeckBuildingOverlay = ({
         selectedKeys={selectedKeys}
         onSelectionChange={keys => setSelectedCardIds(new Set(keys))}
         onConfirm={submit}
-        testMode={testMode}
         renderFooter={({ canConfirm }) => !freeplayDraftMode && (
           <button disabled={!canSubmit || !canConfirm} onClick={submit} style={{ marginTop: '10px', padding: '10px 30px', border: '2px solid black', backgroundColor: canSubmit && canConfirm ? 'black' : '#777', color: 'white', fontWeight: 'bold', cursor: canSubmit && canConfirm ? 'pointer' : 'not-allowed', fontSize: '16px' }}>
             LOCK IN HEART
@@ -466,7 +433,7 @@ export default function App() {
   const [roomCode, setRoomCode] = useState('');
   const [selectedRole, setSelectedRole] = useState(null);
   const [gameState, setGameState] = useState(null);
-  const role = gameState?.testMode ? getTestModeRole(gameState, selectedRole) : selectedRole;
+  const role = selectedRole;
   
   const [selectedHandIdx, setSelectedHandIdx] = useState(null);
   const [placementFieldIndex, setPlacementFieldIndex] = useState(null);
@@ -481,10 +448,6 @@ export default function App() {
   const [showTransmute, setShowTransmute] = useState(false);
   const [resetStatus, setResetStatus] = useState('');
   const [actionError, setActionError] = useState('');
-  const [testLibraryOpen, setTestLibraryOpen] = useState(false);
-  const [testLibrarySearch, setTestLibrarySearch] = useState('');
-  const [testPileKey, setTestPileKey] = useState(null);
-  const [testAbodeIndex, setTestAbodeIndex] = useState(null);
 
   useEffect(() => {
     const newSocket = io(SOCKET_SERVER_URL);
@@ -592,7 +555,6 @@ export default function App() {
   }
 
   const isMyTurn = gameState.activePlayer === role;
-  const testMode = Boolean(gameState.testMode);
   const myState = gameState.players[role];
   const oppRole = role === 'p1' ? 'p2' : 'p1';
   const oppState = gameState.players[oppRole];
@@ -604,10 +566,6 @@ export default function App() {
     !['p1', 'p2'].some(playerId => gameState.players[playerId].monster?.id === monster.id)
   ));
   const canUseItems = ['RAISING', 'BATTLE'].includes(gameState.phase);
-  const canEditTestItems = testMode
-    && isMyTurn
-    && canUseItems
-    && !gameState.pendingInteraction;
   const selectedBattleOptions = selectedHandIdx === null
     ? null
     : gameState.battleCardOptions?.[selectedHandIdx];
@@ -616,158 +574,9 @@ export default function App() {
     && selectedBattleOptions?.canPlay
     && ['ATTACK', 'SPELL', 'INSTANT'].includes(selectedCard.subType)
     && hasOpponentDamageTarget(selectedCard));
-  const testPiles = testMode ? [
-    { key: 'monsterDeck', label: 'Monster Deck', drawFromEnd: false },
-    { key: 'riverDeck', label: 'River Deck', drawFromEnd: false },
-    { key: 'river', label: 'River', drawFromEnd: false },
-    { key: 'riverDiscard', label: 'River Discard', drawFromEnd: false },
-    { key: 'itemDeck', label: 'Item Deck', drawFromEnd: true },
-    { key: 'itemMarket', label: 'Item Market', drawFromEnd: false },
-    { key: 'itemDiscard', label: 'Item Discard', drawFromEnd: false },
-    { key: 'abodeDeck', label: 'Abode Deck', drawFromEnd: false },
-    ...['p1', 'p2'].flatMap(playerId => [
-      { key: `players.${playerId}.monsterHeart`, label: `P${playerId.slice(1)} Heart`, drawFromEnd: true },
-      { key: `players.${playerId}.reliquary`, label: `P${playerId.slice(1)} Reliquary`, drawFromEnd: false },
-      { key: `players.${playerId}.hand`, label: `P${playerId.slice(1)} Hand`, drawFromEnd: false },
-      { key: `players.${playerId}.inventory`, label: `P${playerId.slice(1)} Inventory`, drawFromEnd: false },
-      { key: `players.${playerId}.draftPool`, label: `P${playerId.slice(1)} Draft Pool`, drawFromEnd: false },
-      { key: `players.${playerId}.sideboard`, label: `P${playerId.slice(1)} Sideboard`, drawFromEnd: false },
-      { key: `players.${playerId}.monsterOptions`, label: `P${playerId.slice(1)} Monster Options`, drawFromEnd: false }
-    ])
-  ] : [];
-  const readTestPile = path => path.split('.').reduce((value, key) => value?.[key], gameState);
-  const inspectedPile = testPiles.find(pile => pile.key === testPileKey);
-  const inspectedPileCards = inspectedPile
-    ? (readTestPile(inspectedPile.key) || [])
-      .slice()
-      .map(card => typeof card === 'string' ? { name: card, type: 'Abode' } : card)
-      .filter(Boolean)
-    : [];
-  if (inspectedPile?.drawFromEnd) inspectedPileCards.reverse();
-  const inspectedInventoryPlayerId = inspectedPile?.key.match(/^players\.(p[12])\.inventory$/)?.[1];
-  const inspectedItemPile = ['itemDeck', 'itemMarket', 'itemDiscard'].includes(inspectedPile?.key);
-  const testCards = (gameState.testCardCatalog || []).filter(card => (
-    `${card.name} ${card.subType} ${card.effectType}`.toLowerCase().includes(testLibrarySearch.toLowerCase())
-  ));
-
   return (
     <div style={{ display: 'flex', height: '100vh', width: '100vw', fontFamily: 'monospace', backgroundColor: 'white', color: 'black', margin: 0, padding: 0 }}>
       
-      {testMode && testLibraryOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 7000, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '16px' }}>
-          <section style={{ width: 'min(1000px, 96vw)', maxHeight: '90vh', overflowY: 'auto', background: 'white', border: '3px solid #7c2d12', padding: '16px', boxSizing: 'border-box' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-              <div>
-                <h2 style={{ margin: 0 }}>TEST CARD LIBRARY</h2>
-                <div>Add a card to P{role.slice(1)}’s hand, then play it normally on their turn.</div>
-              </div>
-              <button onClick={() => setTestLibraryOpen(false)}>Close</button>
-            </div>
-            <input
-              aria-label="Search test cards"
-              placeholder="Search cards"
-              value={testLibrarySearch}
-              onChange={event => setTestLibrarySearch(event.target.value)}
-              style={{ margin: '12px 0', padding: '8px', width: 'min(400px, 90%)' }}
-            />
-            <CardTileGrid
-              cards={testCards.map(card => ({ key: card.id, card, value: card.id }))}
-              testMode
-              minSelectable={0}
-              maxSelectable={0}
-              onCardClick={entry => {
-                sendAction('TEST_ADD_CARD', { cardId: entry.value });
-                setTestLibraryOpen(false);
-              }}
-            />
-            {testCards.length === 0 && <div>No cards match that search.</div>}
-          </section>
-        </div>
-      )}
-
-      {testMode && testPileKey && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 7100, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '16px' }}>
-          <section style={{ width: 'min(1000px, 96vw)', maxHeight: '90vh', overflowY: 'auto', background: 'white', border: '3px solid #7c2d12', padding: '16px', boxSizing: 'border-box' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-              <div>
-                <h2 style={{ margin: 0 }}>{inspectedPile?.label || 'Pile'} ({inspectedPileCards.length})</h2>
-              </div>
-              <button onClick={() => setTestPileKey(null)}>Close</button>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: '8px', marginTop: '12px' }}>
-              {inspectedPileCards.map((card, index) => (
-                <div key={card.instanceId || `${card.id || card.name}-${index}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
-                  <span>{index + 1}</span>
-                  <GameCard card={card} testMode />
-                  {inspectedItemPile && (
-                    <button
-                      disabled={!canEditTestItems}
-                      onClick={() => sendAction('TEST_MOVE_ITEM', {
-                        sourcePath: inspectedPile.key,
-                        sourceIndex: inspectedPile.drawFromEnd
-                          ? inspectedPileCards.length - index - 1
-                          : index,
-                        targetPath: `players.${role}.inventory`
-                      })}
-                    >
-                      Add to P{role.slice(1)} inventory
-                    </button>
-                  )}
-                  {inspectedInventoryPlayerId === role && (
-                    <button
-                      disabled={!canEditTestItems}
-                      onClick={() => sendAction('TEST_MOVE_ITEM', {
-                        sourcePath: inspectedPile.key,
-                        sourceIndex: inspectedPile.drawFromEnd
-                          ? inspectedPileCards.length - index - 1
-                          : index,
-                        targetPath: 'itemDiscard'
-                      })}
-                    >
-                      Remove from inventory
-                    </button>
-                  )}
-                </div>
-              ))}
-              {inspectedPileCards.length === 0 && <span>This pile is empty.</span>}
-            </div>
-          </section>
-        </div>
-      )}
-
-      {testMode && testAbodeIndex !== null && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 7200, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-          <section style={{ background: 'white', border: '3px solid #7c2d12', padding: '18px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <strong>Set Abode {testAbodeIndex + 1} Element</strong>
-            {selectedBattleOptions?.abodeSlots.includes(testAbodeIndex) && selectedCard?.subType === 'GEOMANCY' && (
-              <button
-                onClick={() => {
-                  sendAction('PLAY_GEOMANCY', { cardIndex: selectedHandIdx, abodeSlot: testAbodeIndex });
-                  setSelectedHandIdx(null);
-                  setTestAbodeIndex(null);
-                }}
-              >
-                Play selected Geomancy here normally
-              </button>
-            )}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
-              {['WATER', 'FOREST', 'FIRE', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'].map(element => (
-                <button
-                  key={element}
-                  onClick={() => {
-                    sendAction('TEST_SET_ABODE', { abodeSlot: testAbodeIndex, element });
-                    setTestAbodeIndex(null);
-                  }}
-                >
-                  {element}
-                </button>
-              ))}
-            </div>
-            <button onClick={() => setTestAbodeIndex(null)}>Cancel</button>
-          </section>
-        </div>
-      )}
-
       {GM_MODE_AVAILABLE && (
         <div
           style={{ position: 'fixed', bottom: '10px', left: '10px', zIndex: 1000, opacity: gmMode ? 1 : 0.2, cursor: 'pointer', transition: 'opacity 0.2s' }}
@@ -816,8 +625,7 @@ export default function App() {
               ? `FREEPLAY:${gameState.battleNumber || 0}`
               : `${gameState.deckBuildingMode || 'INITIAL'}:${gameState.battleNumber || 0}:${(myState.selectedHeartIds || []).join(',')}`}
             draftPool={myState.draftPool}
-            testMode={testMode}
-            minimumSize={gameState.minMonsterHeartSize}
+                        minimumSize={gameState.minMonsterHeartSize}
             isReady={myState.ready}
             initialHeartIds={myState.selectedHeartIds || []}
             mandatoryHeartCardId={myState.bonusHeartCardId}
@@ -967,7 +775,7 @@ export default function App() {
         )}
 
         {/* TOP BAR */}
-        <div style={{ position: 'relative', zIndex: 5000, padding: '10px', borderBottom: '1px solid black', display: 'flex', justifyContent: 'space-between', backgroundColor: testMode ? '#fff7ed' : gmMode ? '#fff0f0' : 'white' }}>
+        <div style={{ position: 'relative', zIndex: 5000, padding: '10px', borderBottom: '1px solid black', display: 'flex', justifyContent: 'space-between', backgroundColor: gmMode ? '#fff0f0' : 'white' }}>
           <div>
             <span>
               Phase: {gameState.phase} | Season: {gameState.currentSeason || '-'} | Round: {gameState.currentRound || '-'} | Turn: {gameState.turnNumber || '-'}
@@ -999,29 +807,6 @@ export default function App() {
                 />
               ))}
             </select>
-            {testMode && (
-              <>
-                <strong style={{ color: '#9a3412' }}>TEST MODE</strong>
-                <span>Controlling: Player {role.slice(1)}</span>
-                <button
-                  disabled={gameState.phase !== 'BATTLE' || !isMyTurn || Boolean(gameState.pendingInteraction)}
-                  onClick={() => { setTestLibrarySearch(''); setTestLibraryOpen(true); }}
-                  title="Add a card to the active player's hand to test it using normal game rules."
-                >
-                  PLAY CARD
-                </button>
-                {gameState.phase === 'RAISING' && (
-                  <button
-                    disabled={!gameState.players.p1.monster
-                      || !gameState.players.p2.monster
-                      || Boolean(gameState.pendingInteraction)}
-                    onClick={() => sendAction('TEST_START_BATTLE')}
-                  >
-                    START TEST BATTLE
-                  </button>
-                )}
-              </>
-            )}
             <span style={{ fontWeight: 'bold' }}>
               {gameState.phase === 'BATTLE_ORDER_SELECTION'
                 ? (gameState.battleOrderChooser === role ? 'YOUR CHOICE' : 'WAITING FOR ORDER CHOICE')
@@ -1037,7 +822,7 @@ export default function App() {
                 UNDO TURN
               </button>
             )}
-            {(testMode || role === 'p1') && gameState.phase !== 'MATCH_COMPLETE' && (
+            {role === 'p1' && gameState.phase !== 'MATCH_COMPLETE' && (
               <button
                 style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b' }}
                 onClick={resetGame}
@@ -1048,21 +833,6 @@ export default function App() {
             {resetStatus && <span role="status">{resetStatus}</span>}
           </div>
         </div>
-
-        {testMode && (
-          <section aria-label="Test pile inspector" style={{ padding: '7px 10px', borderBottom: '1px solid #fdba74', background: '#fff7ed', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <strong>TEST PILES:</strong>
-            {testPiles.map(pile => {
-              const cards = readTestPile(pile.key);
-              return (
-                <button key={pile.key} onClick={() => setTestPileKey(pile.key)}>
-                  {pile.label} ({Array.isArray(cards) ? cards.length : 0})
-                </button>
-              );
-            })}
-            <span style={{ fontSize: '11px' }}>Click a pile to inspect its order; face-down cards are shown in gray.</span>
-          </section>
-        )}
 
         {/* OPPONENT AREA */}
         <div style={{
@@ -1077,9 +847,9 @@ export default function App() {
         }}>
           <div style={{ textAlign: 'center', fontSize: '12px', marginBottom: '5px' }}>
             <strong>{selectedDamageTarget ? 'OPPONENT - DAMAGE TARGET' : 'OPPONENT'}</strong>
-            | G: {oppState.gold} <GMStatAdjust playerId={oppRole} stat="gold" current={oppState.gold} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
-            | XP: {oppState.xp} <GMStatAdjust playerId={oppRole} stat="xp" current={oppState.xp} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
-            | HP: {renderHP(oppState.stats)} <GMStatAdjust playerId={oppRole} stat="vitality" current={oppState.stats?.vitality} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
+            | G: {oppState.gold} <GMStatAdjust playerId={oppRole} stat="gold" current={oppState.gold} sendAction={sendAction} gmMode={gmMode} />
+            | XP: {oppState.xp} <GMStatAdjust playerId={oppRole} stat="xp" current={oppState.xp} sendAction={sendAction} gmMode={gmMode} />
+            | HP: {renderHP(oppState.stats)} <GMStatAdjust playerId={oppRole} stat="vitality" current={oppState.stats?.vitality} sendAction={sendAction} gmMode={gmMode} />
           </div>
           {gameState.phase === 'BATTLE' && (
             <div style={{ borderTop: '1px solid #ccc', paddingTop: '6px', marginTop: '4px' }}>
@@ -1091,8 +861,7 @@ export default function App() {
                     isFaceDown
                     faceDownImage={oppState.faceDownCardBackImage}
                     gmMode={gmMode}
-                    testMode={testMode}
-                  />
+                                      />
                 ))}
               </div>
             </div>
@@ -1100,7 +869,7 @@ export default function App() {
           
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}>
             {oppState.monster ? (
-              <MonsterStatsPanel player={oppState} playerId={oppRole} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
+              <MonsterStatsPanel player={oppState} playerId={oppRole} sendAction={sendAction} gmMode={gmMode} />
             ) : (
               <div style={{ width: '130px', border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#999' }}>Selecting...</div>
             )}
@@ -1117,10 +886,10 @@ export default function App() {
             }}>
               {gameState.phase === 'RAISING' 
                 ? oppState.draftPool.map((card, idx) => (
-                    <GameCard key={idx} card={card} isFaceDown={!card.isPublic} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} testMode={testMode} onClick={() => handleCardClick(`players.${oppRole}.draftPool`, idx, card, null)} />
+                    <GameCard key={idx} card={card} isFaceDown={!card.isPublic} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.draftPool`, idx, card, null)} />
                   ))
                 : oppState.fieldZones.map((card, idx) => (
-                    <GameCard key={idx} card={card} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} testMode={testMode} onClick={() => handleCardClick(`players.${oppRole}.fieldZones`, idx, card, null)} />
+                    <GameCard key={idx} card={card} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.fieldZones`, idx, card, null)} />
                   )) 
               } 
             </div> 
@@ -1139,7 +908,7 @@ export default function App() {
                 <strong>TECH CARDS</strong>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 90px)', gap: '10px', justifyContent: 'center', margin: '10px auto', width: '490px', maxWidth: '100%' }}>
                   {(gameState.river || []).map((card, idx) => (
-                    <GameCard key={card.instanceId || idx} card={card} gmMode={gmMode} testMode={testMode} onClick={() => handleCardClick('river', idx, card, () => canDraftThisTurn && sendAction('DRAFT_RIVER', { index: idx }))} />
+                    <GameCard key={card.instanceId || idx} card={card} gmMode={gmMode} onClick={() => handleCardClick('river', idx, card, () => canDraftThisTurn && sendAction('DRAFT_RIVER', { index: idx }))} />
                   ))}
                 </div>
               </section>
@@ -1153,8 +922,7 @@ export default function App() {
                       <GameCard
                         key={item.id}
                         card={item}
-                        testMode={testMode}
-                        costColor={canAfford ? UI_COLORS.TEXT_DEFAULT : UI_COLORS.HP_LOW}
+                                                costColor={canAfford ? UI_COLORS.TEXT_DEFAULT : UI_COLORS.HP_LOW}
                         onClick={() => isMyTurn && canAfford && sendAction('BUY_ITEM', { index: idx })}
                       />
                     );
@@ -1168,17 +936,13 @@ export default function App() {
                 <GameCard
                   key={idx}
                   card={abode.geomancyOnTop || {
-                    name: abode.baseElement,
-                    image: ABODE_IMAGES[abode.baseElement]
+                    name: abode.baseAlignment,
+                    image: ABODE_IMAGES[abode.baseAlignment]
                   }}
                   gmMode={gmMode}
-                  testMode={testMode}
-                  isTarget={Boolean(selectedBattleOptions?.abodeSlots.includes(idx))}
+                                    isTarget={Boolean(selectedBattleOptions?.abodeSlots.includes(idx))}
                   highlightColor={selectedBattleOptions?.abodeSlots.includes(idx) ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
                   onClick={() => {
-                    if (testMode) {
-                      setTestAbodeIndex(idx);
-                    } else {
                       handleCardClick('centerAbodes', idx, abode.geomancyOnTop, () => {
                         if (isMyTurn
                             && selectedCard?.subType === 'GEOMANCY'
@@ -1192,7 +956,6 @@ export default function App() {
                           setGeomancyActionIndex(idx);
                         }
                       });
-                    }
                   }}
                 />
               ))}
@@ -1215,19 +978,6 @@ export default function App() {
                       ? () => sendAction('USE_ITEM', { index })
                       : undefined}
                   />
-                  {testMode && (
-                    <button
-                      disabled={!canEditTestItems}
-                      onClick={() => sendAction('TEST_MOVE_ITEM', {
-                        sourcePath: `players.${role}.inventory`,
-                        sourceIndex: index,
-                        targetPath: 'itemDiscard'
-                      })}
-                      aria-label={`Remove ${item.name} from inventory`}
-                    >
-                      Remove
-                    </button>
-                  )}
                 </div>
               ))}
               {myState.inventory.length === 0 && <span>Empty</span>}
@@ -1235,9 +985,7 @@ export default function App() {
           </section>
           {gameState.phase === 'RAISING' && ( 
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', marginBottom: '10px', flexWrap: 'wrap', alignItems: 'center' }}> 
-              {!testMode && (
-                <button style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b' }} onClick={() => sendAction('SKIP_RAISING')}>SKIP RAISING PHASE</button>
-              )}
+              <button style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b' }} onClick={() => sendAction('SKIP_RAISING')}>SKIP RAISING PHASE</button>
               <button style={{ border: '1px solid black', padding: '5px', cursor: canTakeMainAction ? 'pointer' : 'not-allowed' }} disabled={!canTakeMainAction} onClick={() => sendAction('WORK')}>WORK</button>
               <button style={{ border: '1px solid black', padding: '5px', cursor: canTakeMainAction ? 'pointer' : 'not-allowed' }} disabled={!canTakeMainAction} onClick={() => sendAction('REST')}>REST</button>
               {myState.mainActionTaken && <strong>Main action used this turn.</strong>}
@@ -1258,7 +1006,7 @@ export default function App() {
                 <select value={selectedAlign} onChange={(e) => setSelectedAlign(e.target.value)} style={{ border: 'none', outline: 'none', padding: '5px' }}>
                   {['FIRE', 'WATER', 'FOREST', 'MOUNTAIN', 'STAR', 'MOON', 'SUN', 'METAL'].map(el => <option key={el} value={el}>{el}</option>)}
                 </select>
-                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.xp >= 15) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.xp < 15} onClick={() => sendAction('TRANSMUTE_ALIGN', { element: selectedAlign })}>NEW ALIGNMENT (15 XP)</button>
+                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.xp >= 15) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.xp < 15} onClick={() => sendAction('TRANSMUTE_ALIGN', { alignment: selectedAlign })}>NEW ALIGNMENT (15 XP)</button>
               </div>
 
               <button style={{ border: '1px solid black', padding: '5px', cursor: (canDraftThisTurn && myState.xp >= 20) ? 'pointer' : 'not-allowed' }} disabled={!canDraftThisTurn || myState.xp < 20} onClick={() => setShowDiscard(true)}>DRAFT CARD (20 XP)</button>
@@ -1279,7 +1027,7 @@ export default function App() {
 
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}> 
             {myState.monster ? ( 
-              <MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
+              <MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode} />
             ) : (
               <div style={{ width: '130px', border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#999' }}>Selecting...</div>
             )}  
@@ -1296,7 +1044,7 @@ export default function App() {
             }}>
               {gameState.phase === 'RAISING' 
                 ? myState.draftPool.map((card, idx) => ( 
-                    <GameCard key={idx} card={card} gmMode={gmMode} testMode={testMode} onClick={() => handleCardClick(`players.${role}.draftPool`, idx, card, null)} />
+                    <GameCard key={idx} card={card} gmMode={gmMode} onClick={() => handleCardClick(`players.${role}.draftPool`, idx, card, null)} />
                   ))
                 : myState.fieldZones.map((card, idx) => {
                     const isTarget = Boolean(selectedBattleOptions?.fieldSlots.includes(idx));
@@ -1306,8 +1054,7 @@ export default function App() {
                       isFaceDown={card?.isFaceDown}
                       faceDownImage={myState.faceDownCardBackImage}
                       isTarget={isTarget}
-                      testMode={testMode}
-                      highlightColor={isTarget ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
+                                            highlightColor={isTarget ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
                       gmMode={gmMode}
                       onClick={() => handleCardClick(`players.${role}.fieldZones`, idx, card, () => {
                         if (!isMyTurn) return;
@@ -1344,9 +1091,9 @@ export default function App() {
 
           <div style={{ textAlign: 'center', fontSize: '12px', marginTop: '5px' }}> 
             <strong>YOU</strong> | G: {myState.gold}{' '}
-            <GMStatAdjust playerId={role} stat="gold" current={myState.gold} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} /> | XP: {myState.xp}{' '}
-            <GMStatAdjust playerId={role} stat="xp" current={myState.xp} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} /> | HP: {renderHP(myState.stats)}{' '}
-            <GMStatAdjust playerId={role} stat="vitality" current={myState.stats?.vitality} sendAction={sendAction} gmMode={gmMode || testMode} testMode={testMode} />
+            <GMStatAdjust playerId={role} stat="gold" current={myState.gold} sendAction={sendAction} gmMode={gmMode} /> | XP: {myState.xp}{' '}
+            <GMStatAdjust playerId={role} stat="xp" current={myState.xp} sendAction={sendAction} gmMode={gmMode} /> | HP: {renderHP(myState.stats)}{' '}
+            <GMStatAdjust playerId={role} stat="vitality" current={myState.stats?.vitality} sendAction={sendAction} gmMode={gmMode} />
           </div> 
         </div>  
 
@@ -1363,8 +1110,7 @@ export default function App() {
                   card={card}
                   isSelected={selectedHandIdx === idx}
                   gmMode={gmMode}
-                  testMode={testMode}
-                  costColor={cardCostColor}
+                                    costColor={cardCostColor}
                   onClick={() => handleCardClick(`players.${role}.hand`, idx, card, () => {
                     if (isMyTurn) setSelectedHandIdx(selectedHandIdx === idx ? null : idx);
                   })}

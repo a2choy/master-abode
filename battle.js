@@ -15,7 +15,7 @@ function initialize_battle_board(state) {
   state.pendingInteractionStack = [];
   state.abodeDeck = decks.create_card_deck(cardDB.abodes, GAME_RULES.ABODE_CARD_COPY_LIMIT);
   state.centerAbodes = state.abodeDeck.splice(0, GAME_RULES.CENTER_ABODE_COUNT).map(el => ({
-    baseElement: el,
+    baseAlignment: el,
     geomancyOnTop: null,
     coveredGeomancies: []
   }));

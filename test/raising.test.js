@@ -292,9 +292,9 @@ test('monster transmutation rejects a monster already selected by either player'
   state.players.p2.monster = second;
   state.players.p2.stats = clone(second.stats);
 
-  assert.equal(raising.transmute_monster(state, 'p1', second.id), false);
+  assert.equal(raising.transmute_monster_during_raising(state, 'p1', second.id), false);
   assert.equal(state.players.p1.xp, 30);
-  assert.equal(raising.transmute_monster(state, 'p1', unused.id), true);
+  assert.equal(raising.transmute_monster_during_raising(state, 'p1', unused.id), true);
   assert.equal(state.players.p1.monster.id, unused.id);
   state.players.p1.monster.alignment = 'MOON';
   assert.equal(cardDB.monsters.find(monster => monster.id === unused.id).alignment, unused.alignment);

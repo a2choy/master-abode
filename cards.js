@@ -7,7 +7,7 @@ const cards = {
       name: "Sleyeme",
       alignment: "WATER",
       stats: { power: 5, resolve: 5, vitality: 18, maxVitality: 18, mana: 1, faith: 1, speed: 0 },
-      ability: "ALIGNMENT FLUIDITY: During your Turn, you may change Sleyeme's Alignment to any Element as often as you like."
+      ability: "ALIGNMENT FLUIDITY: During your Turn, you may change Sleyeme's Alignment to any Alignment as often as you like."
     },
     {
       id: "M002",
@@ -35,7 +35,7 @@ const cards = {
       name: "Deva",
       alignment: "METAL",
       stats: { power: 0, resolve: 10, vitality: 18, maxVitality: 18, mana: 0, faith: 2, speed: 0 },
-      ability: "WORLD SHAPER: During your Turn, pay 2 Faith to change an Abode's Element to any Element. You may do this any number of times."
+      ability: "WORLD SHAPER: During your Turn, pay 2 Faith to change an Abode's Alignment to any Alignment. You may do this any number of times."
     },
     {
       id: "M006",
@@ -85,7 +85,7 @@ const cards = {
       name: "Sylph",
       alignment: "FOREST",
       stats: { power: 3, resolve: 3, vitality: 16, maxVitality: 16, mana: 3, faith: 3, speed: 2 },
-      ability: "FIELD POWER BONUS: Sylph gains +1 Power and +1 Resolve for each matching Element among the top exposed cards in central Abode slots."
+      ability: "FIELD POWER BONUS: Sylph gains +1 Power and +1 Resolve for each matching Alignment among the top exposed cards in central Abode slots."
     },
     {
       id: "M013",

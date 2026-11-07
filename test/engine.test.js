@@ -23,7 +23,7 @@ const makeState = () => ({
   phase: 'BATTLE',
   activePlayer: 'p1',
   turnNumber: 2,
-  centerAbodes: [{ baseElement: 'FIRE', geomancyOnTop: null }],
+  centerAbodes: [{ baseAlignment: 'FIRE', geomancyOnTop: null }],
   combatLog: [],
   players: {
     p1: makePlayer('p1'),
@@ -767,7 +767,7 @@ test('covering a Geomancy preserves it and discarding the top restores the cover
   const covered = {
     id: 'covered-geomancy',
     name: 'Covered Geomancy',
-    element: 'WATER',
+    alignment: 'WATER',
     controllerId: 'p2'
   };
   state.centerAbodes[0].geomancyOnTop = covered;
@@ -776,7 +776,7 @@ test('covering a Geomancy preserves it and discarding the top restores the cover
     id: 'new-geomancy',
     name: 'New Geomancy',
     subType: 'GEOMANCY',
-    params: { element: 'FIRE' }
+    params: { alignment: 'FIRE' }
   });
 
   engine.play_geomancy(state.players.p1, 0, 0, state);

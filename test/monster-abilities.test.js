@@ -29,7 +29,8 @@ const makeState = () => ({
   phase: 'BATTLE',
   activePlayer: 'p1',
   turnNumber: 2,
-  centerAbodes: [{ baseElement: 'FIRE', geomancyOnTop: null, coveredGeomancies: [] }],
+  centerAbodes: [{ baseAlignment: 'FIRE', geomancyOnTop: null, coveredGeomancies: [] }],
+  abodeDeck: ['WATER', 'FOREST', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'],
   combatLog: [],
   players: {
     p1: makePlayer('p1', 'Test', 'FIRE'),
@@ -37,7 +38,7 @@ const makeState = () => ({
   }
 });
 
-test('dynamic Monster stats and shared Element presence use exposed field cards', () => {
+test('dynamic Monster stats and shared Alignment presence use exposed field cards', () => {
   const state = makeState();
   const mara = state.players.p1;
   mara.monster = { id: 'M003', name: 'Mara', alignment: 'FIRE' };
@@ -56,23 +57,23 @@ test('dynamic Monster stats and shared Element presence use exposed field cards'
   mara.monster = { id: 'M009', name: 'Garuda', alignment: 'FIRE' };
   state.players.p2.monster = { id: 'M021', name: 'Celestial Maiden', alignment: 'ALL' };
   state.centerAbodes = [
-    { baseElement: 'STAR', geomancyOnTop: null },
-    { baseElement: 'FIRE', geomancyOnTop: { element: 'MOON' } },
-    { baseElement: 'SUN', geomancyOnTop: { element: 'WATER' } }
+    { baseAlignment: 'STAR', geomancyOnTop: null },
+    { baseAlignment: 'FIRE', geomancyOnTop: { alignment: 'MOON' } },
+    { baseAlignment: 'SUN', geomancyOnTop: { alignment: 'WATER' } }
   ];
   engine.update_dynamic_monster_stats(state);
   assert.equal(engine.get_stat(mara, 'speed'), 8);
 
   mara.monster = { id: 'M012', name: 'Sylph', alignment: 'WATER' };
   state.centerAbodes = [
-    { baseElement: 'WATER', geomancyOnTop: null },
-    { baseElement: 'WATER', geomancyOnTop: { element: 'FIRE' } },
-    { baseElement: 'FIRE', geomancyOnTop: { element: 'WATER' } }
+    { baseAlignment: 'WATER', geomancyOnTop: null },
+    { baseAlignment: 'WATER', geomancyOnTop: { alignment: 'FIRE' } },
+    { baseAlignment: 'FIRE', geomancyOnTop: { alignment: 'WATER' } }
   ];
   engine.update_dynamic_monster_stats(state);
   assert.equal(engine.get_stat(mara, 'power'), 7);
   assert.equal(engine.get_stat(mara, 'resolve'), 5);
-  mara.hand = [{ name: 'Fire Geomancy', params: { element: 'FIRE' } }];
+  mara.hand = [{ name: 'Fire Geomancy', params: { alignment: 'FIRE' } }];
   engine.play_geomancy(mara, 0, 0, state);
   assert.equal(engine.get_stat(mara, 'power'), 6);
   assert.equal(engine.get_stat(mara, 'resolve'), 4);
@@ -84,13 +85,13 @@ test('dynamic Monster stats and shared Element presence use exposed field cards'
 test('alignment counters distinguish exposed abodes, the full abode field, and the full field', () => {
   const state = makeState();
   state.centerAbodes = [
-    { baseElement: 'WATER', geomancyOnTop: null },
-    { baseElement: 'WATER', geomancyOnTop: { element: 'FIRE' } },
-    { baseElement: 'FOREST', geomancyOnTop: { element: 'WATER' } }
+    { baseAlignment: 'WATER', geomancyOnTop: null },
+    { baseAlignment: 'WATER', geomancyOnTop: { alignment: 'FIRE' } },
+    { baseAlignment: 'FOREST', geomancyOnTop: { alignment: 'WATER' } }
   ];
   state.players.p1.monster.alignment = 'WATER';
   state.players.p2.monster = { id: 'M011', name: 'World Turtle', alignment: 'WATER' };
-  state.players.p1.fieldZones[0] = { name: 'Crystal Terrarium', chosenElement: 'WATER' };
+  state.players.p1.fieldZones[0] = { name: 'Crystal Terrarium', chosenAlignment: 'WATER' };
 
   assert.equal(engine.count_exposed_abode_alignments(state, 'WATER'), 1);
   assert.equal(engine.count_abode_field_alignments(state, 'WATER'), 2);
@@ -158,7 +159,7 @@ test('resource modifiers and Monster hooks run through shared mutation paths', (
   assert.equal(state.pendingInteraction.type, 'MONSTER_STAT_CHOICE');
 });
 
-test('turn-start effects and shared Element presence compose independently', () => {
+test('turn-start effects and shared Alignment presence compose independently', () => {
   const state = makeState();
   const celestial = state.players.p1;
   celestial.monster = { id: 'M021', name: 'Celestial Maiden', alignment: 'ALL' };
@@ -241,9 +242,9 @@ test('Deva Terraform creates a Water presence and triggers Ayuyu', () => {
   };
 
   assert.equal(engine.activate_monster_ability(state, 'p1', { ability: 'TERRAFORM' }), true);
-  assert.equal(engine.resolve_pending_interaction(state, 'p1', { abodeSlot: 0, element: 'WATER' }), true);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { abodeSlot: 0, alignment: 'WATER' }), true);
   assert.equal(state.players.p1.stats.faith, 0);
-  assert.equal(state.centerAbodes[0].baseElement, 'WATER');
+  assert.equal(state.centerAbodes[0].baseAlignment, 'WATER');
   assert.equal(state.pendingInteraction.type, 'MONSTER_STAT_CHOICE');
   assert.equal(engine.resolve_pending_interaction(state, 'p2', { stat: 'resolve' }), true);
   assert.equal(state.players.p2.stats.resolve, 4);
@@ -339,7 +340,7 @@ test('Sea Creature changes Water before attack resolution and Mushroomin trigger
   assert.equal(engine.begin_card_resolution(state, state.players.p1, attack), true);
   assert.equal(state.pendingInteraction.type, 'SEA_CREATURE_TERRAFORM');
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { abodeSlot: 0 }), true);
-  assert.equal(state.centerAbodes[0].baseElement, 'WATER');
+  assert.equal(state.centerAbodes[0].baseAlignment, 'WATER');
 
   state.players.p1.monster = { id: 'M007', name: 'Horangi', alignment: 'FOREST' };
   state.players.p2.monster = { id: 'M017', name: 'Mushroomin', alignment: 'FOREST' };
@@ -577,7 +578,7 @@ test('Ayuyu keeps a queued alignment trigger valid if the alignment changes befo
   };
 
   assert.equal(engine.set_abode_alignment(state, 0, 'WATER'), true);
-  state.centerAbodes[0].baseElement = 'FIRE';
+  state.centerAbodes[0].baseAlignment = 'FIRE';
   assert.equal(engine.resolve_pending_interaction(state, 'p2', { stat: 'speed' }), true);
   assert.equal(ayuyu.stats.speed, 4);
 });

@@ -23,7 +23,8 @@ const makeState = () => ({
   phase: 'BATTLE',
   activePlayer: 'p1',
   turnNumber: 2,
-  centerAbodes: [{ baseElement: 'FIRE', geomancyOnTop: null }],
+  centerAbodes: [{ baseAlignment: 'FIRE', geomancyOnTop: null }],
+  abodeDeck: ['WATER', 'FOREST', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'],
   combatLog: [],
   players: {
     p1: makePlayer('p1'),
@@ -40,14 +41,14 @@ const resolveWithCapturedRoll = (state, card, rawRolls) => {
 
 const randomInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 
-const randomElement = () => ['FIRE', 'WATER', 'FOREST', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'][randomInt(0, 7)];
+const randomAlignment = () => ['FIRE', 'WATER', 'FOREST', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'][randomInt(0, 7)];
 
-const makeRandomPlayer = (id, preferredElement) => ({
+const makeRandomPlayer = (id, preferredAlignment) => ({
   id,
   tempStats: {},
   fieldZones: [null, null, null],
   reliquary: [],
-  monster: { id: `${id}-monster`, name: `${id} Monster`, alignment: preferredElement || randomElement() },
+  monster: { id: `${id}-monster`, name: `${id} Monster`, alignment: preferredAlignment || randomAlignment() },
   stats: {
     vitality: randomInt(8, 20),
     maxVitality: 20,
@@ -126,17 +127,17 @@ const getRandomAttackExpectation = (state, attacker, defender, cardId, accuracyR
 const resolveRandomAttackCard = (cardId) => {
   const state = makeState();
   const attackCard = cloneCard(cardId);
-  const attackerElement = cardId === 'T008' ? 'METAL' : cardId === 'T009' ? 'FOREST' : randomElement();
-  const defenderElement = randomElement();
-  state.players.p1 = makeRandomPlayer('p1', attackerElement);
-  state.players.p2 = makeRandomPlayer('p2', defenderElement);
-  state.players.p1.monster = { ...state.players.p1.monster, alignment: attackerElement };
-  state.players.p2.monster = { ...state.players.p2.monster, alignment: defenderElement };
-  state.centerAbodes = [{ baseElement: randomElement(), geomancyOnTop: null }];
+  const attackerAlignment = cardId === 'T008' ? 'METAL' : cardId === 'T009' ? 'FOREST' : randomAlignment();
+  const defenderAlignment = randomAlignment();
+  state.players.p1 = makeRandomPlayer('p1', attackerAlignment);
+  state.players.p2 = makeRandomPlayer('p2', defenderAlignment);
+  state.players.p1.monster = { ...state.players.p1.monster, alignment: attackerAlignment };
+  state.players.p2.monster = { ...state.players.p2.monster, alignment: defenderAlignment };
+  state.centerAbodes = [{ baseAlignment: randomAlignment(), geomancyOnTop: null }];
   if (cardId === 'T008') state.players.p1.monster.alignment = 'METAL';
   if (cardId === 'T009') state.players.p1.monster.alignment = 'FOREST';
-  if (cardId === 'T008') state.centerAbodes[0].baseElement = 'METAL';
-  if (cardId === 'T009') state.centerAbodes[0].baseElement = 'FOREST';
+  if (cardId === 'T008') state.centerAbodes[0].baseAlignment = 'METAL';
+  if (cardId === 'T009') state.centerAbodes[0].baseAlignment = 'FOREST';
 
   const attacker = state.players.p1;
   const defender = state.players.p2;
@@ -171,7 +172,7 @@ const resolveRandomAttackCard = (cardId) => {
     roll_dice_for_player: random.roll_dice_for_player,
     parse_dice_expression: random.parse_dice_expression,
     get_stat: (target, stat) => target.stats[stat] + (target.tempStats?.[stat] || 0),
-    count_alignment: (source, element) => engine.count_effective_alignment(state, source, element),
+    count_alignment: (source, alignment) => engine.count_effective_alignment(state, source, alignment),
     modify_permanent_stat: (currentState, target, stat, amount) => {
       target.stats[stat] = (target.stats[stat] || 0) + amount;
       if (currentState) currentState.players = currentState.players || {};
@@ -487,7 +488,7 @@ test('T008 Blade scales crit Power with Metal presence and clears its temporary 
   state.players.p1.monster = { name: 'Metal Tester', alignment: 'METAL' };
   state.players.p2.stats.resolve = 3;
   state.players.p2.stats.speed = 2;
-  state.centerAbodes[0].baseElement = 'METAL';
+  state.centerAbodes[0].baseAlignment = 'METAL';
 
   assert.equal(engine.count_effective_alignment(state, state.players.p1, 'METAL'), 2);
   resolveWithCapturedRoll(state, cloneCard('T008'), 10);
@@ -755,7 +756,7 @@ test('T014 Ritual lets its player choose Mana or Faith', () => {
 test('T015 Mana Shell scales Mana with Water presence', () => {
   const state = makeState();
   state.players.p1.monster = { name: 'Water Tester', alignment: 'WATER' };
-  state.centerAbodes[0].baseElement = 'WATER';
+  state.centerAbodes[0].baseAlignment = 'WATER';
   const manaBefore = state.players.p1.stats.mana;
 
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T015')), true);
@@ -766,7 +767,7 @@ test('T015 Mana Shell scales Mana with Water presence', () => {
 test('T016 Rite of Forest permanently gains Speed per Forest presence', () => {
   const state = makeState();
   state.players.p1.monster = { name: 'Forest Tester', alignment: 'FOREST' };
-  state.centerAbodes[0].baseElement = 'FOREST';
+  state.centerAbodes[0].baseAlignment = 'FOREST';
   const speedBefore = state.players.p1.stats.speed;
 
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T016')), true);
@@ -777,7 +778,7 @@ test('T016 Rite of Forest permanently gains Speed per Forest presence', () => {
 test('T017 Burning Fight permanently raises Power for each Fire presence', () => {
   const state = makeState();
   state.players.p1.monster = { name: 'Fire Tester', alignment: 'FIRE' };
-  state.centerAbodes[0].baseElement = 'FIRE';
+  state.centerAbodes[0].baseAlignment = 'FIRE';
   const powerBefore = state.players.p1.stats.power;
 
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T017')), true);
@@ -789,7 +790,7 @@ test('T017 Burning Fight permanently raises Power for each Fire presence', () =>
 test('T018 Fresh Air permanently gains Resolve per Mountain presence', () => {
   const state = makeState();
   state.players.p1.monster = { name: 'Mountain Tester', alignment: 'MOUNTAIN' };
-  state.centerAbodes[0].baseElement = 'MOUNTAIN';
+  state.centerAbodes[0].baseAlignment = 'MOUNTAIN';
   const resolveBefore = state.players.p1.stats.resolve;
 
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T018')), true);
@@ -801,7 +802,7 @@ test('T019 Wind Chimes gains Faith for the full Metal presence count', () => {
   const state = makeState();
   state.players.p1.monster = { name: 'Metal Tester', alignment: 'METAL' };
   state.players.p2.monster = { name: 'Metal Opponent', alignment: 'METAL' };
-  state.centerAbodes[0].baseElement = 'METAL';
+  state.centerAbodes[0].baseAlignment = 'METAL';
   const faithBefore = state.players.p1.stats.faith;
 
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T019')), true);
@@ -887,7 +888,7 @@ test('T034 Crystal Terrarium chooses an alignment and contributes to effective c
   const state = makeState();
   const terrarium = cloneCard('T034');
   state.players.p1.fieldZones[0] = terrarium;
-  state.centerAbodes[0].baseElement = 'WATER';
+  state.centerAbodes[0].baseAlignment = 'WATER';
 
   assert.equal(engine.begin_card_resolution(state, state.players.p1, terrarium), true);
   assert.equal(state.pendingInteraction?.type, 'TREASURE_ALIGNMENT_CHOICE');
@@ -1042,7 +1043,7 @@ test('T021 Alchemical Transmutation changes the selected abode and monster align
   const state = makeState();
   const originalAlignment = 'FIRE';
   state.players.p1.monster = { name: 'Tester', alignment: originalAlignment };
-  state.centerAbodes[0].baseElement = 'WATER';
+  state.centerAbodes[0].baseAlignment = 'WATER';
   const card = cloneCard('T021');
 
   assert.equal(engine.begin_card_resolution(state, state.players.p1, card), true);
@@ -1050,28 +1051,43 @@ test('T021 Alchemical Transmutation changes the selected abode and monster align
   assert.equal(state.pendingInteraction?.type, 'TERRAFORM_AND_ALIGN_CHOICE');
   assert.equal(engine.resolve_pending_interaction(state, 'p1', {
     abodeSlot: 0,
-    element: 'METAL'
+    alignment: 'METAL'
   }), true);
-  assert.equal(state.centerAbodes[0].baseElement, 'METAL');
+  assert.equal(state.centerAbodes[0].baseAlignment, 'METAL');
   assert.equal(state.players.p1.monster.alignment, 'METAL');
+  assert.equal(state.abodeDeck.includes('WATER'), true);
+  assert.equal(state.abodeDeck.includes('METAL'), false);
+});
+
+test('T021 rejects an alignment that is no longer available in the Abode deck', () => {
+  const state = makeState();
+  state.centerAbodes[0].baseAlignment = 'WATER';
+  state.abodeDeck = ['FOREST', 'FIRE'];
+  assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T021')), true);
+  assert.equal(state.pendingInteraction.alignments.includes('METAL'), false);
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', {
+    abodeSlot: 0,
+    alignment: 'METAL'
+  }), false);
+  assert.equal(state.centerAbodes[0].baseAlignment, 'WATER');
 });
 
 test('T021 Alchemical Transmutation excludes Abodes with exposed Geomancy', () => {
   const state = makeState();
   state.centerAbodes = [
-    { baseElement: 'WATER', geomancyOnTop: { id: 'T057', name: 'Geomancy of Water' } },
-    { baseElement: 'FIRE', geomancyOnTop: null }
+    { baseAlignment: 'WATER', geomancyOnTop: { id: 'T057', name: 'Geomancy of Water' } },
+    { baseAlignment: 'FIRE', geomancyOnTop: null }
   ];
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T021')), true);
   assert.deepEqual(state.pendingInteraction.targets.map(target => target.index), [1]);
-  assert.equal(engine.resolve_pending_interaction(state, 'p1', { abodeSlot: 0, element: 'METAL' }), false);
-  assert.equal(state.centerAbodes[0].baseElement, 'WATER');
+  assert.equal(engine.resolve_pending_interaction(state, 'p1', { abodeSlot: 0, alignment: 'METAL' }), false);
+  assert.equal(state.centerAbodes[0].baseAlignment, 'WATER');
 });
 
 test('T022 Moon Gaze rolls for Mana only when Moon is present', () => {
   const state = makeState();
   state.players.p1.monster = { name: 'Moon Tester', alignment: 'MOON' };
-  state.centerAbodes[0].baseElement = 'MOON';
+  state.centerAbodes[0].baseAlignment = 'MOON';
   const manaBefore = state.players.p1.stats.mana;
 
   const rolls = resolveWithCapturedRoll(state, cloneCard('T022'), 3);
@@ -1090,7 +1106,7 @@ test('T023 Photosynthesis heals only with Sun presence and respects the Vitality
   const state = makeState();
   state.players.p1.stats.vitality = 18;
   state.players.p1.monster = { name: 'Sun Tester', alignment: 'SUN' };
-  state.centerAbodes[0].baseElement = 'SUN';
+  state.centerAbodes[0].baseAlignment = 'SUN';
 
   const rolls = resolveWithCapturedRoll(state, cloneCard('T023'), 4);
 
@@ -1108,7 +1124,7 @@ test('T024 Wish on Star shuffles away a Star Abode then searches for any Heart c
   const state = makeState();
   const firstCard = { id: 'heart-1', name: 'Fire Monster', alignment: 'FIRE' };
   const secondCard = { id: 'heart-2', name: 'Water Monster', alignment: 'WATER' };
-  state.centerAbodes[0].baseElement = 'STAR';
+  state.centerAbodes[0].baseAlignment = 'STAR';
   state.abodeDeck = ['MOON'];
   state.players.p1.monsterHeart = [firstCard, secondCard];
 
@@ -1123,7 +1139,7 @@ test('T024 Wish on Star shuffles away a Star Abode then searches for any Heart c
 
   assert.equal(state.abodeDeck.length, 1);
   assert.deepEqual(
-    [state.centerAbodes[0].baseElement, state.abodeDeck[0]].sort(),
+    [state.centerAbodes[0].baseAlignment, state.abodeDeck[0]].sort(),
     ['MOON', 'STAR']
   );
   assert.equal(state.pendingInteraction?.type, 'HEART_SEARCH_CHOICE');
@@ -1140,11 +1156,11 @@ test('T024 Wish on Star returns selected Star Geomancy to its owner then searche
   const geomancy = {
     id: 'star-geomancy',
     name: 'Star Geomancy',
-    element: 'STAR',
+    alignment: 'STAR',
     controllerId: 'p2'
   };
   const searchedCard = { id: 'heart-card', name: 'Fire Monster', alignment: 'FIRE' };
-  state.centerAbodes[0].baseElement = 'FIRE';
+  state.centerAbodes[0].baseAlignment = 'FIRE';
   state.centerAbodes[0].geomancyOnTop = geomancy;
   state.players.p1.monsterHeart = [searchedCard];
 
@@ -1217,7 +1233,7 @@ test('T027 Mana Bolt can discard exposed Geomancy and damages even when there is
   const geomancy = {
     id: 'star-geomancy',
     name: 'Star Geomancy',
-    element: 'STAR',
+    alignment: 'STAR',
     controllerId: 'p2'
   };
   state.centerAbodes[0].geomancyOnTop = geomancy;
@@ -1278,14 +1294,14 @@ test('T029 Ocular Beam deals the absolute Mana gap, including when the opponent 
   assert.equal(reverseState.players.p2.stats.vitality, 14);
 });
 
-test('T030 Breath Weapon deals one damage per unique Element present', () => {
+test('T030 Breath Weapon deals one damage per unique Alignment present', () => {
   const state = makeState();
   state.players.p1.monster = { name: 'Fire Tester', alignment: 'FIRE' };
   state.players.p2.monster = { name: 'Water Tester', alignment: 'WATER' };
   state.centerAbodes = [
-    { baseElement: 'FOREST', geomancyOnTop: null },
-    { baseElement: 'METAL', geomancyOnTop: null },
-    { baseElement: 'FIRE', geomancyOnTop: null }
+    { baseAlignment: 'FOREST', geomancyOnTop: null },
+    { baseAlignment: 'METAL', geomancyOnTop: null },
+    { baseAlignment: 'FIRE', geomancyOnTop: null }
   ];
 
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T030')), true);
@@ -1293,11 +1309,11 @@ test('T030 Breath Weapon deals one damage per unique Element present', () => {
   assert.equal(state.players.p2.stats.vitality, 16);
   assert.equal(cardEngine.count_unique_alignments(
     ['FIRE', 'FIRE', 'WATER', 'MOON'],
-    element => element === 'FIRE' || element === 'MOON' ? 1 : 0
+    alignment => alignment === 'FIRE' || alignment === 'MOON' ? 1 : 0
   ), 2);
 });
 
-test('T036-T037 and T057-T064 Geomancies place their configured Element on the selected Abode', () => {
+test('T036-T037 and T057-T064 Geomancies place their configured Alignment on the selected Abode', () => {
   const geomancyIds = ['T036', 'T037', 'T057', 'T058', 'T059', 'T060', 'T061', 'T062', 'T063', 'T064'];
 
   for (const id of geomancyIds) {
@@ -1395,13 +1411,13 @@ test('T042 Super Combination applies +3 temporary Power and Speed', () => {
 test('T046 Fire Ball scales damage with Fire presence and deals no damage without it', () => {
   const state = makeState();
   state.players.p1.monster = { name: 'Fire Tester', alignment: 'FIRE' };
-  state.centerAbodes[0].baseElement = 'FIRE';
+  state.centerAbodes[0].baseAlignment = 'FIRE';
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T046')), true);
   assert.equal(state.players.p2.stats.vitality, 18);
 
   const noFireState = makeState();
   noFireState.players.p1.monster = { name: 'Water Tester', alignment: 'WATER' };
-  noFireState.centerAbodes[0].baseElement = 'WATER';
+  noFireState.centerAbodes[0].baseAlignment = 'WATER';
   assert.equal(engine.begin_card_resolution(noFireState, noFireState.players.p1, cloneCard('T046')), true);
   assert.equal(noFireState.players.p2.stats.vitality, 20);
 });
@@ -1409,9 +1425,9 @@ test('T046 Fire Ball scales damage with Fire presence and deals no damage withou
 test('T051 Typhoon costs Faith, shuffles up to two Abodes, and can discard a Geomancy', () => {
   const state = makeState();
   state.centerAbodes = [
-    { baseElement: 'FIRE', geomancyOnTop: null },
-    { baseElement: 'WATER', geomancyOnTop: null },
-    { baseElement: 'FOREST', geomancyOnTop: { id: 'geomancy', name: 'Test Geomancy', controllerId: 'p2' } }
+    { baseAlignment: 'FIRE', geomancyOnTop: null },
+    { baseAlignment: 'WATER', geomancyOnTop: null },
+    { baseAlignment: 'FOREST', geomancyOnTop: { id: 'geomancy', name: 'Test Geomancy', controllerId: 'p2' } }
   ];
   state.abodeDeck = ['METAL', 'SUN'];
   const geomancy = state.centerAbodes[2].geomancyOnTop;
@@ -1439,10 +1455,10 @@ test('T051 Typhoon can shuffle an exposed Geomancy into its owner’s Heart and 
   const geomancy = {
     id: 'T059',
     name: 'Geomancy of Fire',
-    element: 'FIRE',
+    alignment: 'FIRE',
     controllerId: 'p2'
   };
-  state.centerAbodes[0] = { baseElement: 'WATER', geomancyOnTop: geomancy, coveredGeomancies: [] };
+  state.centerAbodes[0] = { baseAlignment: 'WATER', geomancyOnTop: geomancy, coveredGeomancies: [] };
   assert.equal(engine.begin_card_resolution(state, state.players.p1, cloneCard('T051')), true);
   assert.equal(engine.resolve_pending_interaction(state, 'p1', { shuffleSlots: [0] }), true);
 
@@ -1454,16 +1470,16 @@ test('T051 Typhoon can shuffle an exposed Geomancy into its owner’s Heart and 
 test('T031 Space Shooter only targets exposed Star, Moon, or Sun Abodes and Geomancies', () => {
   const state = makeState();
   state.centerAbodes = [
-    { baseElement: 'FIRE', geomancyOnTop: null },
-    { baseElement: 'STAR', geomancyOnTop: null },
+    { baseAlignment: 'FIRE', geomancyOnTop: null },
+    { baseAlignment: 'STAR', geomancyOnTop: null },
     {
-      baseElement: 'FIRE',
-      geomancyOnTop: { id: 'T060', name: 'Geomancy of Sun', params: { element: 'SUN' }, controllerId: 'p2' },
+      baseAlignment: 'FIRE',
+      geomancyOnTop: { id: 'T060', name: 'Geomancy of Sun', params: { alignment: 'SUN' }, controllerId: 'p2' },
       coveredGeomancies: []
     },
     {
-      baseElement: 'MOON',
-      geomancyOnTop: { id: 'T057', name: 'Geomancy of Water', params: { element: 'WATER' }, controllerId: 'p2' },
+      baseAlignment: 'MOON',
+      geomancyOnTop: { id: 'T057', name: 'Geomancy of Water', params: { alignment: 'WATER' }, controllerId: 'p2' },
       coveredGeomancies: []
     }
   ];
@@ -1541,12 +1557,12 @@ test('T047 Thunder Storm rolls only for Water, Mountain, and Metal presence', ()
   state.players.p1.monster = { name: 'Water Tester', alignment: 'WATER' };
   state.players.p2.monster = { name: 'Fire Tester', alignment: 'FIRE' };
   state.centerAbodes = [
-    { baseElement: 'WATER', geomancyOnTop: null },
-    { baseElement: 'MOUNTAIN', geomancyOnTop: null },
-    { baseElement: 'METAL', geomancyOnTop: null }
+    { baseAlignment: 'WATER', geomancyOnTop: null },
+    { baseAlignment: 'MOUNTAIN', geomancyOnTop: null },
+    { baseAlignment: 'METAL', geomancyOnTop: null }
   ];
-  state.players.p1.fieldZones[0] = { name: 'Mountain Field', element: 'MOUNTAIN' };
-  state.players.p2.fieldZones[0] = { name: 'Fire Field', element: 'FIRE' };
+  state.players.p1.fieldZones[0] = { name: 'Mountain Field', alignment: 'MOUNTAIN' };
+  state.players.p2.fieldZones[0] = { name: 'Fire Field', alignment: 'FIRE' };
   const rolls = resolveWithCapturedRoll(state, cloneCard('T047'), [4, 2, 4, 1, 3]);
 
   assert.equal(rolls.length, 5);

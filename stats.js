@@ -142,10 +142,9 @@ const createStats = ({
 
   const get_active_alignment = abode => abode?.geomancyOnTop
     ? (abode.geomancyOnTop.alignment
-      || abode.geomancyOnTop.element
-      || abode.geomancyOnTop.params?.alignment
-      || abode.geomancyOnTop.params?.element)
-    : (abode?.alignment || abode?.baseAlignment || abode?.baseElement);
+      || abode.geomancyOnTop.alignment
+      || abode.geomancyOnTop.params?.alignment)
+    : (abode?.alignment || abode?.baseAlignment);
 
   const count_exposed_abode_alignments = (state, alignment) => (
     (state.centerAbodes || []).filter(abode => (
@@ -170,7 +169,7 @@ const createStats = ({
     count_total_field_alignments(state, alignment)
     + (player.fieldZones || []).filter(card => (
       (card?.effectType === 'TREASURE_ALIGNMENT_CHOICE' || card?.name === 'Crystal Terrarium')
-      && (card.chosenAlignment || card.chosenElement) === alignment
+      && card.chosenAlignment === alignment
     )).length
   );
 
