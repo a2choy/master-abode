@@ -75,15 +75,16 @@ const StatDisplay = ({ label, current, base, playerId, statId, sendAction, gmMod
 
 const renderHP = (stats) => {
   if (!stats) return "0/0";
-  const { vitality, maxVitality } = stats;
+  const vitality = stats.vitality || 0;
+  const maxVitality = stats.maximum_vitality ?? stats.maxVitality ?? 0;
   const color = vitality > maxVitality ? UI_COLORS.HP_HIGH : (vitality < maxVitality ? UI_COLORS.HP_LOW : UI_COLORS.TEXT_DEFAULT);
   return <><span style={{color, fontWeight:'bold'}}>{vitality}</span>/{maxVitality}</>;
 };
 
 const getHeartCount = (player, phase) => (
   phase === 'RAISING' || phase === 'DECK_BUILDING' || phase === 'FREEPLAY_DRAFT'
-    ? player.draftPool.length
-    : player.monsterHeart.length
+    ? player.draft_pool_cards.length
+    : player.monster_heart_cards.length
 );
 
 const hasOpponentDamageTarget = card => card?.subType === 'ATTACK'
@@ -93,8 +94,8 @@ const hasOpponentDamageTarget = card => card?.subType === 'ATTACK'
   || /damage/i.test(card?.logTemplate || '');
 
 const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode }) => {
-  if (!player.monster || !player.stats) return null;
-  const displayedStats = player.effectiveStats || player.stats;
+  if (!player.selected_monster || !player.current_stats) return null;
+  const displayedStats = player.current_stats;
   const stats = [
     ['POW', 'power'],
     ['RES', 'resolve'],
@@ -105,23 +106,23 @@ const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode }) => {
 
   return (
     <div style={{ width: '130px', border: '1px solid black', padding: '5px', fontSize: '10px', backgroundColor: 'white' }}>
-      <strong>{player.monster.name}</strong> (<AlignmentText type={player.monster.alignment} />)
+      <strong>{player.selected_monster.name}</strong> (<AlignmentText type={player.selected_monster.alignment} />)
       {stats.map(([label, stat]) => (
         <StatDisplay
           key={stat}
           label={label}
           current={displayedStats[stat]}
-          base={player.monster.stats[stat]}
+          base={player.selected_monster.stats[stat]}
           playerId={playerId}
           statId={stat}
           sendAction={sendAction}
           gmMode={gmMode}
         />
       ))}
-      {player.monster.name === 'Djinn' && (
+      {player.selected_monster.name === 'Djinn' && (
         <div>WISH: {player.abilityCounters?.djinnWishesUsed || 0}/3 used</div>
       )}
-      {player.monster.id === 'M014' && (
+      {player.selected_monster.id === 'M014' && (
         <div>MO’AI: {player.abilityCounters?.moaiActivations || 0}/5 used</div>
       )}
     </div>
@@ -129,8 +130,8 @@ const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode }) => {
 };
 
 const MonsterAbilityControls = ({ player, turnNumber, isEnabled, selectedAlign, onAlignChange, sendAction }) => {
-  if (!isEnabled || !player?.monster) return null;
-  const monsterName = player.monster.name;
+  if (!isEnabled || !player?.selected_monster) return null;
+  const monsterName = player.selected_monster.name;
   const alignmentOptions = ['WATER', 'FOREST', 'FIRE', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'];
   const counters = player.abilityCounters || {};
   const moaiReady = (counters.moaiActivations || 0) < 5
@@ -154,14 +155,14 @@ const MonsterAbilityControls = ({ player, turnNumber, isEnabled, selectedAlign, 
   if (monsterName === 'Deva') {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', margin: '6px' }}>
-        <button disabled={player.stats.faith < 2} onClick={() => sendAction('ACTIVATE_MONSTER_ABILITY', { ability: 'TERRAFORM' })}>
+        <button disabled={player.current_stats.faith < 2} onClick={() => sendAction('ACTIVATE_MONSTER_ABILITY', { ability: 'TERRAFORM' })}>
           Terraform an Abode (2 Faith)
         </button>
       </div>
     );
   }
 
-  if (player.monster.id === 'M014') {
+  if (player.selected_monster.id === 'M014') {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', margin: '6px' }}>
         <button disabled={!moaiReady} onClick={() => sendAction('ACTIVATE_MONSTER_ABILITY', { ability: 'MOAI' })}>
@@ -212,24 +213,28 @@ const DiscardDraftOverlay = ({ discardPile, onSelect, onClose }) => (
   </div>
 );
 
-const WorkDistributionOverlay = ({ pendingWork, onSubmit }) => {
+const WorkDistributionOverlay = ({ pending_work_reward, onSubmit }) => {
   const [gold, setGold] = useState(0);
   const [xp, setXp] = useState(0);
   const [workError, setWorkError] = useState('');
 
   useEffect(() => {
-    if (pendingWork) {
-      setXp(pendingWork.totalReward);
+    if (pending_work_reward) {
+      setXp(pending_work_reward.total_reward);
       setGold(0);
       setWorkError('');
     }
-  }, [pendingWork]);
+  }, [pending_work_reward]);
 
-  if (!pendingWork) return null;
+  if (!pending_work_reward) return null;
 
   const handleSubmit = () => {
     if (gold < 0 || xp < 0) return setWorkError("Values cannot be negative.");
-    if (gold + xp !== pendingWork.totalReward) return setWorkError(`Values must equal exactly ${pendingWork.totalReward}. Try again.`);
+    if (gold + xp !== pending_work_reward.total_reward) {
+      return setWorkError(
+        `Values must equal exactly ${pending_work_reward.total_reward}. Try again.`
+      );
+    }
     setWorkError('');
     onSubmit(gold, xp);
   };
@@ -238,15 +243,14 @@ const WorkDistributionOverlay = ({ pendingWork, onSubmit }) => {
     <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.8)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 3000 }}>
       <div style={{ backgroundColor: 'white', padding: '30px', border: '4px solid black', display: 'flex', flexDirection: 'column', gap: '15px', alignItems: 'center', minWidth: '300px' }}>
         <h2>DISTRIBUTE WORK</h2>
-        <div>You rolled a <strong>{pendingWork.d1}</strong> and a <strong>{pendingWork.d2}</strong>!</div>
-        {pendingWork.hpBonus > 0 && <div>Healthy HP Bonus active! (+{pendingWork.hpBonus} per die)</div>}
-        <div style={{ fontSize: '18px', margin: '10px 0' }}>Total to Distribute: <strong>{pendingWork.totalReward}</strong></div>
+        <div>You rolled a <strong>{pending_work_reward.first_roll}</strong> and a <strong>{pending_work_reward.second_roll}</strong>!</div>
+        <div style={{ fontSize: '18px', margin: '10px 0' }}>Total to Distribute: <strong>{pending_work_reward.total_reward}</strong></div>
         <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
           <label><strong>XP: </strong> 
-            <input type="number" value={xp} onChange={(e) => { let v = Math.min(pendingWork.totalReward, Math.max(0, parseInt(e.target.value)||0)); setXp(v); setGold(pendingWork.totalReward-v); }} style={{ width: '60px', padding: '5px', fontSize: '16px', border: '2px solid black' }}/>
+            <input type="number" value={xp} onChange={(e) => { let v = Math.min(pending_work_reward.total_reward, Math.max(0, parseInt(e.target.value)||0)); setXp(v); setGold(pending_work_reward.total_reward-v); }} style={{ width: '60px', padding: '5px', fontSize: '16px', border: '2px solid black' }}/>
           </label>
           <label><strong>Gold: </strong> 
-            <input type="number" value={gold} onChange={(e) => { let v = Math.min(pendingWork.totalReward, Math.max(0, parseInt(e.target.value)||0)); setGold(v); setXp(pendingWork.totalReward-v); }} style={{ width: '60px', padding: '5px', fontSize: '16px', border: '2px solid black' }}/>
+            <input type="number" value={gold} onChange={(e) => { let v = Math.min(pending_work_reward.total_reward, Math.max(0, parseInt(e.target.value)||0)); setGold(v); setXp(pending_work_reward.total_reward-v); }} style={{ width: '60px', padding: '5px', fontSize: '16px', border: '2px solid black' }}/>
           </label>
         </div>
         <div style={{ color: 'red', fontWeight: 'bold', minHeight: '20px' }}>{workError}</div>
@@ -453,7 +457,7 @@ export default function App() {
     const newSocket = io(SOCKET_SERVER_URL);
     setSocket(newSocket);
     newSocket.on('game_state_update', (newState) => {
-      setGameState(newState);
+      setGameState(newState.game);
       setGmSelectedCard(null);
     });
     newSocket.on('connect_error', () => setActionError('Could not connect to the game server.'));
@@ -554,22 +558,22 @@ export default function App() {
     );
   }
 
-  const isMyTurn = gameState.activePlayer === role;
+  const isMyTurn = gameState.active_player_id === role;
   const myState = gameState.players[role];
   const oppRole = role === 'p1' ? 'p2' : 'p1';
   const oppState = gameState.players[oppRole];
-  const selectedCardBack = FACE_DOWN_CARD_BACK_OPTIONS.find(option => option.image === myState.faceDownCardBackImage)
+  const selectedCardBack = FACE_DOWN_CARD_BACK_OPTIONS.find(option => option.image === myState.face_down_card_back_image)
     || FACE_DOWN_CARD_BACK_OPTIONS[0];
-  const canTakeMainAction = isMyTurn && !myState.mainActionTaken;
-  const canDraftThisTurn = canTakeMainAction && !myState.draftedThisTurn;
-  const transmutationOptions = (gameState.allMonsters || []).filter(monster => (
-    !['p1', 'p2'].some(playerId => gameState.players[playerId].monster?.id === monster.id)
+  const canTakeMainAction = isMyTurn && !myState.has_taken_main_raising_action;
+  const canDraftThisTurn = canTakeMainAction;
+  const transmutationOptions = (gameState.monster_card_database || []).filter(monster => (
+    !['p1', 'p2'].some(playerId => gameState.players[playerId].selected_monster?.id === monster.id)
   ));
-  const canUseItems = ['RAISING', 'BATTLE'].includes(gameState.phase);
+  const canUseItems = ['RAISING', 'BATTLE'].includes(gameState.current_phase);
   const selectedBattleOptions = selectedHandIdx === null
     ? null
     : gameState.battleCardOptions?.[selectedHandIdx];
-  const selectedCard = selectedHandIdx === null ? null : myState.hand[selectedHandIdx];
+  const selectedCard = selectedHandIdx === null ? null : myState.hand_cards[selectedHandIdx];
   const selectedDamageTarget = Boolean(selectedCard
     && selectedBattleOptions?.canPlay
     && ['ATTACK', 'SPELL', 'INSTANT'].includes(selectedCard.subType)
@@ -588,11 +592,11 @@ export default function App() {
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', position: 'relative' }}>
         
         {/* OVERLAYS */}
-        {gameState.phase === 'MONSTER_SELECTION' && (
+        {gameState.current_phase === 'MONSTER_SELECTION' && (
           <MonsterSelectionOverlay 
-            options={myState.monsterOptions} 
-            isReady={myState.ready}
-            onSelect={(monster) => sendAction('SELECT_MONSTER', { index: myState.monsterOptions.findIndex(m => m.id === monster.id) })} 
+            options={myState.offered_monster_cards} 
+            isReady={myState.is_ready}
+            onSelect={(monster) => sendAction('SELECT_MONSTER', { index: myState.offered_monster_cards.findIndex(m => m.id === monster.id) })} 
           />
         )}
 
@@ -608,32 +612,35 @@ export default function App() {
 
         {showDiscard && (
            <DiscardDraftOverlay 
-             discardPile={gameState.riverDiscard} 
+             discardPile={gameState.river_discard_pile} 
              onClose={() => setShowDiscard(false)} 
              onSelect={(idx) => { sendAction('DRAFT_DISCARD', { index: idx }); setShowDiscard(false); }} 
            />
         )}
 
         <WorkDistributionOverlay 
-          pendingWork={myState.pendingWork} 
-          onSubmit={(g, x) => sendAction('DISTRIBUTE_WORK', { gold: g, xp: x })} 
+          pending_work_reward={myState.pending_work_reward} 
+          onSubmit={(gold_amount, experience_points) => sendAction('DISTRIBUTE_WORK', {
+            gold_amount,
+            experience_points
+          })} 
         />
 
-        {(gameState.phase === 'DECK_BUILDING' || (gameState.phase === 'FREEPLAY_DRAFT' && gameState.freeplay)) && (
+        {(gameState.current_phase === 'DECK_BUILDING' || (gameState.current_phase === 'FREEPLAY_DRAFT' && gameState.freeplay_enabled)) && (
           <DeckBuildingOverlay 
             key={gameState.freeplay
               ? `FREEPLAY:${gameState.battleNumber || 0}`
               : `${gameState.deckBuildingMode || 'INITIAL'}:${gameState.battleNumber || 0}:${(myState.selectedHeartIds || []).join(',')}`}
-            draftPool={myState.draftPool}
+            draftPool={myState.draft_pool_cards}
                         minimumSize={gameState.minMonsterHeartSize}
-            isReady={myState.ready}
+            isReady={myState.is_ready} 
             initialHeartIds={myState.selectedHeartIds || []}
             mandatoryHeartCardId={myState.bonusHeartCardId}
             deckBuildingMode={gameState.deckBuildingMode}
             availableDraftCards={{
-              river: gameState.river || [],
-              riverDeck: gameState.riverDeck || [],
-              riverDiscard: gameState.riverDiscard || []
+              river: gameState.river_cards || [],
+              riverDeck: gameState.river_deck || [],
+              riverDiscard: gameState.river_discard_pile || []
             }}
             canDraftBonus={gameState.deckBuildingMode === 'INTER_BATTLE'
               && gameState.bonusDraftPlayer === role
@@ -645,10 +652,10 @@ export default function App() {
             battleOrderChoiceComplete={gameState.battleOrderChoiceComplete}
             onDraftBonus={(source, index) => sendAction('DRAFT_BONUS_CARD', { source, index })}
             onChooseBattleOrder={goFirst => sendAction('CHOOSE_BATTLE_ORDER', { goFirst })}
-            freeplayDraftMode={gameState.phase === 'FREEPLAY_DRAFT'}
-            isFreeplayTurn={gameState.phase === 'FREEPLAY_DRAFT' && gameState.activePlayer === role}
-            canDraftFreeplayCard={gameState.phase === 'FREEPLAY_DRAFT'
-              && gameState.activePlayer === role
+            freeplayDraftMode={gameState.current_phase === 'FREEPLAY_DRAFT'}
+            isFreeplayTurn={gameState.current_phase === 'FREEPLAY_DRAFT' && gameState.active_player_id === role}
+            canDraftFreeplayCard={gameState.current_phase === 'FREEPLAY_DRAFT'
+              && gameState.active_player_id === role
               && !myState.draftedThisTurn}
             isFreeplayWinner={role === gameState.matchWinner}
             onDraftFreeplayCard={(source, index) => sendAction('DRAFT_FREEPLAY_CARD', { source, index })}
@@ -658,7 +665,7 @@ export default function App() {
           />
         )}
 
-        {gameState.phase === 'BATTLE_ORDER_SELECTION' && (
+        {gameState.current_phase === 'BATTLE_ORDER_SELECTION' && (
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.96)', zIndex: 3000, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
             <h2>Battle order roll-off</h2>
             {(gameState.battleOrderRolls || []).map(result => (
@@ -678,7 +685,7 @@ export default function App() {
           </div>
         )}
 
-        {gameState.phase === 'MATCH_COMPLETE' && (
+        {gameState.current_phase === 'MATCH_COMPLETE' && (
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.96)', zIndex: 3000, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
             <h2>Player {gameState.matchWinner === 'p1' ? '1' : '2'} won the match!</h2>
             <div>Final score: {gameState.matchWins.p1}–{gameState.matchWins.p2}</div>
@@ -697,7 +704,7 @@ export default function App() {
             : 'no-interaction'}
           interaction={gameState.pendingInteraction}
           role={role}
-          hand={myState.hand}
+          hand={myState.hand_cards}
           onReaction={counterIndex => sendAction('REACTION_RESPONSE', { counterIndex })}
           onResolve={payload => sendAction('RESOLVE_INTERACTION', payload)}
           onInterrupt={cardIndex => sendAction('PLAY_INTERRUPT_CARD', { cardIndex })}
@@ -740,9 +747,9 @@ export default function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 6000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
             <div style={{ background: 'white', border: '2px solid black', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <FieldCardActionPrompt
-                card={myState.fieldZones[fieldActionIndex]}
+                card={myState.field_card_slots[fieldActionIndex]}
                 canActivate={gameState.activatableFieldSlots?.includes(fieldActionIndex)}
-                canAct={isMyTurn && gameState.phase === 'BATTLE' && !gameState.pendingInteraction}
+                canAct={isMyTurn && gameState.current_phase === 'BATTLE' && !gameState.pending_interaction}
                 onActivate={() => {
                   sendAction('ACTIVATE_FIELD_CARD', { zoneIndex: fieldActionIndex });
                   setFieldActionIndex(null);
@@ -778,7 +785,7 @@ export default function App() {
         <div style={{ position: 'relative', zIndex: 5000, padding: '10px', borderBottom: '1px solid black', display: 'flex', justifyContent: 'space-between', backgroundColor: gmMode ? '#fff0f0' : 'white' }}>
           <div>
             <span>
-              Phase: {gameState.phase} | Season: {gameState.currentSeason || '-'} | Round: {gameState.currentRound || '-'} | Turn: {gameState.turnNumber || '-'}
+              Phase: {gameState.current_phase} | Season: {gameState.current_season_number || '-'} | Round: {gameState.current_raising_round_number || '-'} | Turn: {gameState.turn_number || '-'}
               {gameState.matchWins && ` | Battle wins: ${gameState.matchWins.p1}-${gameState.matchWins.p2}`}
             </span>
             {actionError && <div role="alert" style={{ color: UI_COLORS.HP_LOW, fontWeight: 'bold' }}>{actionError}</div>}
@@ -808,13 +815,13 @@ export default function App() {
               ))}
             </select>
             <span style={{ fontWeight: 'bold' }}>
-              {gameState.phase === 'BATTLE_ORDER_SELECTION'
+              {gameState.current_phase === 'BATTLE_ORDER_SELECTION'
                 ? (gameState.battleOrderChooser === role ? 'YOUR CHOICE' : 'WAITING FOR ORDER CHOICE')
-                : gameState.phase === 'MATCH_COMPLETE'
+                : gameState.current_phase === 'MATCH_COMPLETE'
                   ? (gameState.matchWinner === role ? 'MATCH WINNER' : 'MATCH COMPLETE')
                   : isMyTurn ? 'YOUR TURN' : "OPPONENT'S TURN"}
             </span>
-            {['RAISING', 'BATTLE'].includes(gameState.phase) && (
+            {['RAISING', 'BATTLE'].includes(gameState.current_phase) && (
               <button
                 style={{ border: '1px solid #92400e', padding: '5px', color: '#92400e' }}
                 onClick={undoTurn}
@@ -822,7 +829,7 @@ export default function App() {
                 UNDO TURN
               </button>
             )}
-            {role === 'p1' && gameState.phase !== 'MATCH_COMPLETE' && (
+            {role === 'p1' && gameState.current_phase !== 'MATCH_COMPLETE' && (
               <button
                 style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b' }}
                 onClick={resetGame}
@@ -847,14 +854,14 @@ export default function App() {
         }}>
           <div style={{ textAlign: 'center', fontSize: '12px', marginBottom: '5px' }}>
             <strong>{selectedDamageTarget ? 'OPPONENT - DAMAGE TARGET' : 'OPPONENT'}</strong>
-            | G: {oppState.gold} <GMStatAdjust playerId={oppRole} stat="gold" current={oppState.gold} sendAction={sendAction} gmMode={gmMode} />
-            | XP: {oppState.xp} <GMStatAdjust playerId={oppRole} stat="xp" current={oppState.xp} sendAction={sendAction} gmMode={gmMode} />
-            | HP: {renderHP(oppState.stats)} <GMStatAdjust playerId={oppRole} stat="vitality" current={oppState.stats?.vitality} sendAction={sendAction} gmMode={gmMode} />
+            | G: {oppState.gold_amount} <GMStatAdjust playerId={oppRole} stat="gold_amount" current={oppState.gold_amount} sendAction={sendAction} gmMode={gmMode} />
+            | XP: {oppState.experience_points} <GMStatAdjust playerId={oppRole} stat="experience_points" current={oppState.experience_points} sendAction={sendAction} gmMode={gmMode} />
+            | HP: {renderHP(oppState.current_stats)} <GMStatAdjust playerId={oppRole} stat="vitality" current={oppState.current_stats?.vitality} sendAction={sendAction} gmMode={gmMode} />
           </div>
-          {gameState.phase === 'BATTLE' && (
+          {gameState.current_phase === 'BATTLE' && (
             <div style={{ borderTop: '1px solid #ccc', paddingTop: '6px', marginTop: '4px' }}>
               <div style={{ display: 'flex', gap: '5px', justifyContent: 'center', overflowX: 'auto' }}>
-                {oppState.hand.map((card, idx) => (
+                {oppState.hand_cards.map((card, idx) => (
                   <GameCard
                     key={idx}
                     card={card}
@@ -868,46 +875,46 @@ export default function App() {
           )}
           
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}>
-            {oppState.monster ? (
+            {oppState.selected_monster ? (
               <MonsterStatsPanel player={oppState} playerId={oppRole} sendAction={sendAction} gmMode={gmMode} />
             ) : (
               <div style={{ width: '130px', border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#999' }}>Selecting...</div>
             )}
             
             <div style={{
-              display: gameState.phase === 'RAISING' ? 'grid' : 'flex',
-              gridTemplateColumns: gameState.phase === 'RAISING' ? 'repeat(5, 90px)' : undefined,
+              display: gameState.current_phase === 'RAISING' ? 'grid' : 'flex',
+              gridTemplateColumns: gameState.current_phase === 'RAISING' ? 'repeat(5, 90px)' : undefined,
               gap: '10px',
               overflowX: 'auto',
-              flex: gameState.phase === 'RAISING' ? '0 0 490px' : 1,
+              flex: gameState.current_phase === 'RAISING' ? '0 0 490px' : 1,
               paddingBottom: '5px',
-              width: gameState.phase === 'RAISING' ? '490px' : undefined,
-              maxWidth: gameState.phase === 'RAISING' ? '490px' : undefined
+              width: gameState.current_phase === 'RAISING' ? '490px' : undefined,
+              maxWidth: gameState.current_phase === 'RAISING' ? '490px' : undefined
             }}>
-              {gameState.phase === 'RAISING' 
-                ? oppState.draftPool.map((card, idx) => (
+              {gameState.current_phase === 'RAISING' 
+                ? oppState.draft_pool_cards.map((card, idx) => (
                     <GameCard key={idx} card={card} isFaceDown={!card.isPublic} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.draftPool`, idx, card, null)} />
                   ))
-                : oppState.fieldZones.map((card, idx) => (
+                : oppState.field_card_slots.map((card, idx) => (
                     <GameCard key={idx} card={card} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.fieldZones`, idx, card, null)} />
                   )) 
               } 
             </div> 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}> 
-              <div style={{ fontSize: '10px', border: '1px solid black', padding: '5px', textAlign: 'center' }}>Heart ({getHeartCount(oppState, gameState.phase)})</div>
-              <div style={{ fontSize: '10px', border: '1px solid black', padding: '5px', textAlign: 'center' }}>Reliquary ({oppState.reliquary.length})</div> 
+              <div style={{ fontSize: '10px', border: '1px solid black', padding: '5px', textAlign: 'center' }}>Heart ({getHeartCount(oppState, gameState.current_phase)})</div>
+              <div style={{ fontSize: '10px', border: '1px solid black', padding: '5px', textAlign: 'center' }}>Reliquary ({oppState.reliquary_cards.length})</div> 
             </div> 
           </div> 
         </div>  
 
         {/* CENTER AREA */}
         <div style={{ padding: '10px', display: 'flex', flexDirection: 'column', justifyContent: 'center', borderBottom: '1px solid black', gap: '10px' }}>
-          {gameState.phase === 'RAISING' ? (
+          {gameState.current_phase === 'RAISING' ? (
             <>
               <section style={{ border: '2px solid black', padding: '8px' }}>
                 <strong>TECH CARDS</strong>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 90px)', gap: '10px', justifyContent: 'center', margin: '10px auto', width: '490px', maxWidth: '100%' }}>
-                  {(gameState.river || []).map((card, idx) => (
+                  {(gameState.river_cards || []).map((card, idx) => (
                     <GameCard key={card.instanceId || idx} card={card} gmMode={gmMode} onClick={() => handleCardClick('river', idx, card, () => canDraftThisTurn && sendAction('DRAFT_RIVER', { index: idx }))} />
                   ))}
                 </div>
@@ -915,9 +922,10 @@ export default function App() {
               <section style={{ border: '2px solid black', padding: '8px' }}>
                 <strong>ITEMS</strong>
                 <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}>
-                  {(gameState.itemMarket || []).map((item, idx) => {
+                  {(gameState.item_market_cards || []).map((item, idx) => {
                     const itemCost = Number.parseInt(item.cost, 10);
-                    const canAfford = myState.gold >= itemCost && myState.inventory.length < gameState.maxInventoryItems;
+                    const canAfford = myState.gold_amount >= itemCost
+                      && myState.inventory_items.length < gameState.maximum_inventory_item_count;
                     return (
                       <GameCard
                         key={item.id}
@@ -968,7 +976,7 @@ export default function App() {
           <section style={{ border: '1px solid black', padding: '6px', marginBottom: '8px' }}>
             <strong>INVENTORY</strong>
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '5px' }}>
-              {myState.inventory.map((item, index) => (
+              {myState.inventory_items.map((item, index) => (
                 <div key={`${item.id || item.name}-${index}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
                   <GameCard
                     card={item}
@@ -980,15 +988,15 @@ export default function App() {
                   />
                 </div>
               ))}
-              {myState.inventory.length === 0 && <span>Empty</span>}
+              {myState.inventory_items.length === 0 && <span>Empty</span>}
             </div>
           </section>
-          {gameState.phase === 'RAISING' && ( 
+          {gameState.current_phase === 'RAISING' && ( 
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', marginBottom: '10px', flexWrap: 'wrap', alignItems: 'center' }}> 
               <button style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b' }} onClick={() => sendAction('SKIP_RAISING')}>SKIP RAISING PHASE</button>
               <button style={{ border: '1px solid black', padding: '5px', cursor: canTakeMainAction ? 'pointer' : 'not-allowed' }} disabled={!canTakeMainAction} onClick={() => sendAction('WORK')}>WORK</button>
               <button style={{ border: '1px solid black', padding: '5px', cursor: canTakeMainAction ? 'pointer' : 'not-allowed' }} disabled={!canTakeMainAction} onClick={() => sendAction('REST')}>REST</button>
-              {myState.mainActionTaken && <strong>Main action used this turn.</strong>}
+              {myState.has_taken_main_raising_action && <strong>Main action used this turn.</strong>}
 
               <div style={{ display: 'flex', border: '1px solid black' }}>
                 <select value={selectedStat} onChange={(e) => setSelectedStat(e.target.value)} style={{ border: 'none', outline: 'none', padding: '5px' }}>
@@ -999,22 +1007,22 @@ export default function App() {
                   <option value="faith">FAI</option>
                   <option value="maxVitality">MAX HP</option>
                 </select>
-                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.xp >= 10) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.xp < 10} onClick={() => sendAction('LEVEL_UP', {stat: selectedStat})}>+1 STAT (10 XP)</button>
+                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.experience_points >= 10) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.experience_points < 10} onClick={() => sendAction('LEVEL_UP', {stat: selectedStat})}>+1 STAT (10 XP)</button>
               </div>
 
               <div style={{ display: 'flex', border: '1px solid black' }}>
                 <select value={selectedAlign} onChange={(e) => setSelectedAlign(e.target.value)} style={{ border: 'none', outline: 'none', padding: '5px' }}>
                   {['FIRE', 'WATER', 'FOREST', 'MOUNTAIN', 'STAR', 'MOON', 'SUN', 'METAL'].map(el => <option key={el} value={el}>{el}</option>)}
                 </select>
-                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.xp >= 15) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.xp < 15} onClick={() => sendAction('TRANSMUTE_ALIGN', { alignment: selectedAlign })}>NEW ALIGNMENT (15 XP)</button>
+                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.experience_points >= 15) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.experience_points < 15} onClick={() => sendAction('TRANSMUTE_ALIGNMENT_DURING_RAISING', { alignment: selectedAlign })}>NEW ALIGNMENT (15 XP)</button>
               </div>
 
-              <button style={{ border: '1px solid black', padding: '5px', cursor: (canDraftThisTurn && myState.xp >= 20) ? 'pointer' : 'not-allowed' }} disabled={!canDraftThisTurn || myState.xp < 20} onClick={() => setShowDiscard(true)}>DRAFT CARD (20 XP)</button>
-              <button style={{ border: '1px solid black', padding: '5px', cursor: (isMyTurn && myState.xp >= 30) ? 'pointer' : 'not-allowed' }} disabled={!isMyTurn || myState.xp < 30} onClick={() => setShowTransmute(true)}>NEW MONSTER (30 XP)</button> 
+              <button style={{ border: '1px solid black', padding: '5px', cursor: (canDraftThisTurn && myState.experience_points >= 20) ? 'pointer' : 'not-allowed' }} disabled={!canDraftThisTurn || myState.experience_points < 20} onClick={() => setShowDiscard(true)}>DRAFT CARD (20 XP)</button>
+              <button style={{ border: '1px solid black', padding: '5px', cursor: (isMyTurn && myState.experience_points >= 30) ? 'pointer' : 'not-allowed' }} disabled={!isMyTurn || myState.experience_points < 30} onClick={() => setShowTransmute(true)}>NEW MONSTER (30 XP)</button> 
             </div> 
           )}  
 
-          {gameState.phase === 'BATTLE' && (
+          {gameState.current_phase === 'BATTLE' && (
             <MonsterAbilityControls
               player={myState}
               turnNumber={gameState.turnNumber}
@@ -1026,27 +1034,27 @@ export default function App() {
           )}
 
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}> 
-            {myState.monster ? ( 
+            {myState.selected_monster ? (
               <MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode} />
             ) : (
               <div style={{ width: '130px', border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#999' }}>Selecting...</div>
             )}  
 
             <div style={{
-              display: gameState.phase === 'RAISING' ? 'grid' : 'flex',
-              gridTemplateColumns: gameState.phase === 'RAISING' ? 'repeat(5, 90px)' : undefined,
+              display: gameState.current_phase === 'RAISING' ? 'grid' : 'flex',
+              gridTemplateColumns: gameState.current_phase === 'RAISING' ? 'repeat(5, 90px)' : undefined,
               gap: '10px',
               overflowX: 'auto',
-              flex: gameState.phase === 'RAISING' ? '0 0 490px' : 1,
+              flex: gameState.current_phase === 'RAISING' ? '0 0 490px' : 1,
               paddingBottom: '5px',
-              width: gameState.phase === 'RAISING' ? '490px' : undefined,
-              maxWidth: gameState.phase === 'RAISING' ? '490px' : undefined
+              width: gameState.current_phase === 'RAISING' ? '490px' : undefined,
+              maxWidth: gameState.current_phase === 'RAISING' ? '490px' : undefined
             }}>
-              {gameState.phase === 'RAISING' 
-                ? myState.draftPool.map((card, idx) => ( 
+              {gameState.current_phase === 'RAISING' 
+                ? myState.draft_pool_cards.map((card, idx) => (
                     <GameCard key={idx} card={card} gmMode={gmMode} onClick={() => handleCardClick(`players.${role}.draftPool`, idx, card, null)} />
                   ))
-                : myState.fieldZones.map((card, idx) => {
+                : myState.field_card_slots.map((card, idx) => {
                     const isTarget = Boolean(selectedBattleOptions?.fieldSlots.includes(idx));
                     return <GameCard
                       key={idx}
@@ -1067,7 +1075,7 @@ export default function App() {
             </div>  
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}> 
-              <div style={{ fontSize: '10px', border: '1px solid black', padding: '5px', textAlign: 'center' }}>Heart ({getHeartCount(myState, gameState.phase)})</div>
+              <div style={{ fontSize: '10px', border: '1px solid black', padding: '5px', textAlign: 'center' }}>Heart ({getHeartCount(myState, gameState.current_phase)})</div>
               <button
                 type="button"
                 style={{
@@ -1076,32 +1084,32 @@ export default function App() {
                   padding: '5px',
                   textAlign: 'center',
                   backgroundColor: selectedCard ? BATTLE_HIGHLIGHTS.DISCARD_DESTINATION : 'white',
-                  cursor: selectedCard && isMyTurn && gameState.phase === 'BATTLE' ? 'pointer' : 'default'
+                  cursor: selectedCard && isMyTurn && gameState.current_phase === 'BATTLE' ? 'pointer' : 'default'
                 }}
-                disabled={!selectedCard || !isMyTurn || gameState.phase !== 'BATTLE'}
+                disabled={!selectedCard || !isMyTurn || gameState.current_phase !== 'BATTLE'}
                 onClick={() => {
                   sendAction('DISCARD_HAND_CARD', { cardIndex: selectedHandIdx });
                   setSelectedHandIdx(null);
                 }}
               >
-                Reliquary ({myState.reliquary.length}){selectedCard ? ' - Discard selected card' : ''}
+                Reliquary ({myState.reliquary_cards.length}){selectedCard ? ' - Discard selected card' : ''}
               </button>
             </div> 
           </div>  
 
           <div style={{ textAlign: 'center', fontSize: '12px', marginTop: '5px' }}> 
-            <strong>YOU</strong> | G: {myState.gold}{' '}
-            <GMStatAdjust playerId={role} stat="gold" current={myState.gold} sendAction={sendAction} gmMode={gmMode} /> | XP: {myState.xp}{' '}
-            <GMStatAdjust playerId={role} stat="xp" current={myState.xp} sendAction={sendAction} gmMode={gmMode} /> | HP: {renderHP(myState.stats)}{' '}
-            <GMStatAdjust playerId={role} stat="vitality" current={myState.stats?.vitality} sendAction={sendAction} gmMode={gmMode} />
+            <strong>YOU</strong> | G: {myState.gold_amount}{' '}
+            <GMStatAdjust playerId={role} stat="gold_amount" current={myState.gold_amount} sendAction={sendAction} gmMode={gmMode} /> | XP: {myState.experience_points}{' '}
+            <GMStatAdjust playerId={role} stat="experience_points" current={myState.experience_points} sendAction={sendAction} gmMode={gmMode} /> | HP: {renderHP(myState.current_stats)}{' '}
+            <GMStatAdjust playerId={role} stat="vitality" current={myState.current_stats?.vitality} sendAction={sendAction} gmMode={gmMode} />
           </div> 
         </div>  
 
         {/* PLAYER HAND */} 
-        {gameState.phase === 'BATTLE' && ( 
+        {gameState.current_phase === 'BATTLE' && (
           <div style={{ borderTop: '1px solid black', padding: '10px', display: 'flex', justifyContent: 'center', overflowX: 'auto', minHeight: '150px' }}>
             <div style={{ display: 'flex', gap: '10px' }}> 
-              {myState.hand.map((card, idx) => {
+              {myState.hand_cards.map((card, idx) => {
                 const cardOptions = gameState.battleCardOptions?.[idx];
                 const cardCostColor = cardOptions?.canPayCost === false ? UI_COLORS.HP_LOW : undefined;
                 return (
@@ -1157,7 +1165,7 @@ export default function App() {
         )}
       </div>
 
-      <CombatLog combatLog={gameState.combatLog} phase={gameState.phase} isMyTurn={isMyTurn} sendAction={sendAction} />
+      <CombatLog combatLog={gameState.combat_log} phase={gameState.current_phase} isMyTurn={isMyTurn} sendAction={sendAction} />
 
     </div>
   );

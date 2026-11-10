@@ -10,7 +10,7 @@ const GAME_RULES = {
   MIN_MONSTER_HEART_SIZE: 8,
   DECK_CARD_COPY_LIMIT: 2,
   MONSTER_CARD_COPY_LIMIT: 1,
-  ITEM_CARD_COPY_LIMIT: 1,
+  ITEM_CARD_COPY_LIMIT: 2,
   ABODE_CARD_COPY_LIMIT: 1,
 
   // ==========================================

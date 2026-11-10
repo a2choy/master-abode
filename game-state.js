@@ -17,16 +17,44 @@ function create_player_state(player_id) {
     is_ready: false,
     selected_monster: null,
     offered_monster_cards: [],
-    raising_statistics: {
-      power: 0,
-      resolve: 0,
-      speed: 0,
-      mana: 0,
-      faith: 0,
-      vitality: 0,
-      maximum_vitality: 0
+    stats: {
+      raising: {
+        power: 0,
+        resolve: 0,
+        speed: 0,
+        mana: 0,
+        faith: 0,
+        maximum_vitality: 0
+      },
+      current: {
+        power: 0,
+        resolve: 0,
+        speed: 0,
+        mana: 0,
+        faith: 0,
+        vitality: 0,
+        maximum_vitality: 0
+      },
+      battle_base: {
+        power: 0,
+        resolve: 0,
+        speed: 0,
+        mana: 0,
+        faith: 0,
+        vitality: 0,
+        maximum_vitality: 0
+      },
+      dynamic_bonus: {
+        power: 0,
+        resolve: 0,
+        speed: 0,
+        mana: 0,
+        faith: 0,
+        vitality: 0,
+        maximum_vitality: 0
+      }
     },
-    battle_base_statistics: null,
+    pending_work_reward: null,
     gold_amount: GAME_RULES.RAISING_STARTING_GOLD,
     experience_points: GAME_RULES.RAISING_STARTING_EXPERIENCE_POINTS,
     monster_heart_cards: [],
@@ -37,11 +65,15 @@ function create_player_state(player_id) {
     reliquary_cards: [],
     field_card_slots: Array(GAME_RULES.FIELD_ZONE_COUNT).fill(null),
     has_taken_main_raising_action: false,
-    pending_work_reward: null,
     mulligan_available: false,
-    dynamic_monster_stat_bonuses: { power: 0, resolve: 0, speed: 0 },
-    ability_usage_counters: {},
-    roll_bonuses: [],
+    bonuses: {
+      roll: [],
+      heal: [],
+      damage: [],
+      mana: [],
+      faith: [],
+      gold: []
+    },
     draw_modifiers: [],
     action_bonuses: [],
     temporary_stat_modifiers: [],
@@ -97,7 +129,6 @@ function create_game() {
     pending_interaction_stack: [],
     force_end_turn: false,
     combat_log: [],
-    replay_events: [],
     game_state_version: 0
   };
 }
