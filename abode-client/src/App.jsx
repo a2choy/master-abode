@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
 import GAME_UI_COLORS from '../../shared/ui-colors.json';
+import GAME_RULES from '../../constants.js';
 import { CardTileGrid, GameCard } from './CardTiles.jsx';
 import PendingInteractionOverlay, { FieldCardActionPrompt } from './PendingInteractionOverlay.jsx';
 
@@ -94,45 +95,52 @@ const hasOpponentDamageTarget = card => card?.subType === 'ATTACK'
   || /damage/i.test(card?.logTemplate || '');
 
 const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode }) => {
-  if (!player.selected_monster || !player.current_stats) return null;
-  const displayedStats = player.current_stats;
+  const selected_monster = player.selected_monster;
+  if (!selected_monster || selected_monster.hidden || !selected_monster.stats || !player.stats?.current) {
+    return null;
+  }
+  const displayedStats = player.stats.current;
   const stats = [
-    ['POW', 'power'],
-    ['RES', 'resolve'],
-    ['SPD', 'speed'],
-    ['MANA', 'mana'],
-    ['FAI', 'faith']
+    ['Power', 'power'],
+    ['Resolve', 'resolve'],
+    ['Mana', 'mana'],
+    ['Faith', 'faith'],
+    ['Speed', 'speed']
   ];
 
   return (
-    <div style={{ width: '130px', border: '1px solid black', padding: '5px', fontSize: '10px', backgroundColor: 'white' }}>
-      <strong>{player.selected_monster.name}</strong> (<AlignmentText type={player.selected_monster.alignment} />)
-      {stats.map(([label, stat]) => (
-        <StatDisplay
-          key={stat}
-          label={label}
-          current={displayedStats[stat]}
-          base={player.selected_monster.stats[stat]}
-          playerId={playerId}
-          statId={stat}
-          sendAction={sendAction}
-          gmMode={gmMode}
-        />
-      ))}
-      {player.selected_monster.name === 'Djinn' && (
-        <div>WISH: {player.abilityCounters?.djinnWishesUsed || 0}/3 used</div>
-      )}
-      {player.selected_monster.id === 'M014' && (
-        <div>MO’AI: {player.abilityCounters?.moaiActivations || 0}/5 used</div>
-      )}
+    <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+      <GameCard card={selected_monster} gmMode={gmMode} />
+      <div style={{ width: '130px', border: '1px solid black', padding: '5px', fontSize: '10px', backgroundColor: 'white' }}>
+        <strong>{selected_monster.name}</strong> (<AlignmentText type={selected_monster.alignment} />)
+        {stats.map(([label, stat]) => (
+          <StatDisplay
+            key={stat}
+            label={label}
+            current={displayedStats[stat]}
+            base={selected_monster.stats[stat]}
+            playerId={playerId}
+            statId={stat}
+            sendAction={sendAction}
+            gmMode={gmMode}
+          />
+        ))}
+        {selected_monster.name === 'Djinn' && (
+          <div>WISH: {player.abilityCounters?.djinnWishesUsed || 0}/3 used</div>
+        )}
+        {selected_monster.id === 'M014' && (
+          <div>MO’AI: {player.abilityCounters?.moaiActivations || 0}/5 used</div>
+        )}
+      </div>
     </div>
   );
 };
 
+const alignmentOptions = GAME_RULES.ALIGNMENTS;
+
 const MonsterAbilityControls = ({ player, turnNumber, isEnabled, selectedAlign, onAlignChange, sendAction }) => {
   if (!isEnabled || !player?.selected_monster) return null;
   const monsterName = player.selected_monster.name;
-  const alignmentOptions = ['WATER', 'FOREST', 'FIRE', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'];
   const counters = player.abilityCounters || {};
   const moaiReady = (counters.moaiActivations || 0) < 5
     && counters.moaiLastUsedTurn !== turnNumber
@@ -155,7 +163,7 @@ const MonsterAbilityControls = ({ player, turnNumber, isEnabled, selectedAlign, 
   if (monsterName === 'Deva') {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', margin: '6px' }}>
-        <button disabled={player.current_stats.faith < 2} onClick={() => sendAction('ACTIVATE_MONSTER_ABILITY', { ability: 'TERRAFORM' })}>
+        <button disabled={player.stats?.current?.faith < 2} onClick={() => sendAction('ACTIVATE_MONSTER_ABILITY', { ability: 'TERRAFORM' })}>
           Terraform an Abode (2 Faith)
         </button>
       </div>
@@ -435,6 +443,7 @@ const CombatLog = ({ combatLog, phase, isMyTurn, sendAction }) => {
 export default function App() {
   const [socket, setSocket] = useState(null);
   const [roomCode, setRoomCode] = useState('');
+  const [playerName, setPlayerName] = useState('');
   const [selectedRole, setSelectedRole] = useState(null);
   const [gameState, setGameState] = useState(null);
   const role = selectedRole;
@@ -471,10 +480,16 @@ export default function App() {
       return;
     }
     setActionError('');
-    setSelectedRole(selectedRole);
     const normalizedRoomCode = roomCode.trim() || DEFAULT_ROOM_CODE;
+    const normalizedPlayerName = playerName.trim() || (selectedRole === 'p1' ? 'p1' : 'p2');
+    setSelectedRole(selectedRole);
+    setPlayerName(normalizedPlayerName);
     setRoomCode(normalizedRoomCode);
-    socket.emit('join_room', { roomCode: normalizedRoomCode, role: selectedRole });
+    socket.emit('join_room', {
+      roomCode: normalizedRoomCode,
+      role: selectedRole,
+      player_name: normalizedPlayerName
+    });
   };
 
   const sendAction = (action, payload = {}) => {
@@ -549,7 +564,18 @@ export default function App() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'monospace' }}>
         <h1>MONSTER ABODE</h1>
-        <input style={{ padding: '5px', border: '1px solid black', marginBottom: '10px' }} placeholder="Enter Room Code" value={roomCode} onChange={(e) => setRoomCode(e.target.value)} />
+        <input
+          style={{ padding: '5px', border: '1px solid black', marginBottom: '10px', width: '220px' }}
+          placeholder="Enter Room Code"
+          value={roomCode}
+          onChange={(e) => setRoomCode(e.target.value)}
+        />
+        <input
+          style={{ padding: '5px', border: '1px solid black', marginBottom: '10px', width: '220px' }}
+          placeholder="Enter Player Name"
+          value={playerName}
+          onChange={(e) => setPlayerName(e.target.value)}
+        />
         <div style={{ display: 'flex', gap: '10px' }}>
           <button style={{ border: '1px solid black', padding: '5px', cursor: 'pointer' }} onClick={() => joinRoom('p1')}>Player 1</button>
           <button style={{ border: '1px solid black', padding: '5px', cursor: 'pointer' }} onClick={() => joinRoom('p2')}>Player 2</button>
@@ -856,7 +882,7 @@ export default function App() {
             <strong>{selectedDamageTarget ? 'OPPONENT - DAMAGE TARGET' : 'OPPONENT'}</strong>
             | G: {oppState.gold_amount} <GMStatAdjust playerId={oppRole} stat="gold_amount" current={oppState.gold_amount} sendAction={sendAction} gmMode={gmMode} />
             | XP: {oppState.experience_points} <GMStatAdjust playerId={oppRole} stat="experience_points" current={oppState.experience_points} sendAction={sendAction} gmMode={gmMode} />
-            | HP: {renderHP(oppState.current_stats)} <GMStatAdjust playerId={oppRole} stat="vitality" current={oppState.current_stats?.vitality} sendAction={sendAction} gmMode={gmMode} />
+            | HP: {renderHP(oppState.stats?.current)} <GMStatAdjust playerId={oppRole} stat="vitality" current={oppState.stats?.current?.vitality} sendAction={sendAction} gmMode={gmMode} />
           </div>
           {gameState.current_phase === 'BATTLE' && (
             <div style={{ borderTop: '1px solid #ccc', paddingTop: '6px', marginTop: '4px' }}>
@@ -1000,19 +1026,19 @@ export default function App() {
 
               <div style={{ display: 'flex', border: '1px solid black' }}>
                 <select value={selectedStat} onChange={(e) => setSelectedStat(e.target.value)} style={{ border: 'none', outline: 'none', padding: '5px' }}>
-                  <option value="power">POW</option>
-                  <option value="resolve">RES</option>
+                  <option value="power">POWER</option>
+                  <option value="resolve">RESOLVE</option>
                   <option value="speed">SPD</option>
                   <option value="mana">MANA</option>
-                  <option value="faith">FAI</option>
-                  <option value="maxVitality">MAX HP</option>
+                  <option value="faith">FAITH</option>
+                  <option value="maximum_vitality">VITALITY</option>
                 </select>
-                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.experience_points >= 10) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.experience_points < 10} onClick={() => sendAction('LEVEL_UP', {stat: selectedStat})}>+1 STAT (10 XP)</button>
+                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.experience_points >= 10) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.experience_points < 10} onClick={() => sendAction('LEVEL_UP', { stat: selectedStat })}>+1 STAT (10 XP)</button>
               </div>
 
               <div style={{ display: 'flex', border: '1px solid black' }}>
                 <select value={selectedAlign} onChange={(e) => setSelectedAlign(e.target.value)} style={{ border: 'none', outline: 'none', padding: '5px' }}>
-                  {['FIRE', 'WATER', 'FOREST', 'MOUNTAIN', 'STAR', 'MOON', 'SUN', 'METAL'].map(el => <option key={el} value={el}>{el}</option>)}
+                  {alignmentOptions.map(el => <option key={el} value={el}>{el}</option>)}
                 </select>
                 <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.experience_points >= 15) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.experience_points < 15} onClick={() => sendAction('TRANSMUTE_ALIGNMENT_DURING_RAISING', { alignment: selectedAlign })}>NEW ALIGNMENT (15 XP)</button>
               </div>
@@ -1100,8 +1126,8 @@ export default function App() {
           <div style={{ textAlign: 'center', fontSize: '12px', marginTop: '5px' }}> 
             <strong>YOU</strong> | G: {myState.gold_amount}{' '}
             <GMStatAdjust playerId={role} stat="gold_amount" current={myState.gold_amount} sendAction={sendAction} gmMode={gmMode} /> | XP: {myState.experience_points}{' '}
-            <GMStatAdjust playerId={role} stat="experience_points" current={myState.experience_points} sendAction={sendAction} gmMode={gmMode} /> | HP: {renderHP(myState.current_stats)}{' '}
-            <GMStatAdjust playerId={role} stat="vitality" current={myState.current_stats?.vitality} sendAction={sendAction} gmMode={gmMode} />
+            <GMStatAdjust playerId={role} stat="experience_points" current={myState.experience_points} sendAction={sendAction} gmMode={gmMode} /> | HP: {renderHP(myState.stats?.current)}{' '}
+            <GMStatAdjust playerId={role} stat="vitality" current={myState.stats?.current?.vitality} sendAction={sendAction} gmMode={gmMode} />
           </div> 
         </div>  
 

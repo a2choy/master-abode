@@ -1,5 +1,8 @@
 // Dice rolling utilities shared by game systems and tests.
 
+const GAME_RULES = require('./constants');
+const { consume_bonus_details } = require('./player-statistics');
+
 const roll_dice = sides => {
   return Math.floor(Math.random() * sides) + 1;
 };
@@ -27,34 +30,18 @@ const parse_dice_expression = diceString => {
   throw new Error(`Invalid dice expression: ${diceString}`);
 };
 
-const get_roll_bonus = (player, roll_type = 'any') => {
-  const bonuses = player.bonuses.roll;
-  const applicableBonuses = bonuses.filter(bonus => (
-    Number.isFinite(bonus.amount)
-    && (bonus.remaining_uses === null || bonus.remaining_uses > 0)
-    && ((bonus.applies_to || 'any') === 'any'
-      || (bonus.applies_to || 'any') === roll_type)
-  ));
-  const amount = applicableBonuses.reduce((total, bonus) => total + bonus.amount, 0);
-  applicableBonuses.forEach(bonus => {
-    if (bonus.remaining_uses !== null) {
-      bonus.remaining_uses -= 1;
-    }
-  });
-  player.bonuses.roll = bonuses.filter(bonus => (
-    bonus.remaining_uses === null || bonus.remaining_uses > 0
-  ));
-  return amount;
-};
-
-const roll_dice_for_player = (player, sides, count = 1, roll_type = 'any') => Array.from({ length: count }, () => {
-  const bonus = get_roll_bonus(player, roll_type);
+const roll_dice_for_player = (player, sides, count = 1) => Array.from({ length: count }, () => {
+  const { bonus_amount } = consume_bonus_details(player, 'roll');
   const raw = roll_dice(sides);
-  return { raw, bonus, value: raw + bonus };
+  return { raw, bonus: bonus_amount, value: raw + bonus_amount };
 });
 
 const roll_work_dice = (player, sides, count = 2) => {
-  const bonus = get_roll_bonus(player, 'work');
+  const vitality_gap = player.stats.current.maximum_vitality - player.stats.current.vitality;
+  const bonus = vitality_gap < GAME_RULES.WORK_D12_NEAR_MAX_VITALITY_THRESHOLD
+    ? GAME_RULES.WORK_D12_NEAR_MAX_VITALITY_BONUS
+    : 0;
+
   return Array.from({ length: count }, () => {
     const raw = roll_dice(sides);
     return { raw, bonus, value: raw + bonus };

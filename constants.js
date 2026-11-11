@@ -1,6 +1,6 @@
-// Shared game rules and limits used by the server-side game modules.
 const GAME_RULES = {
   ...require('./shared/ui-colors.json'),
+  ALIGNMENTS: ['WATER', 'FOREST', 'FIRE', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'],
   // ==========================================
   // INVENTORY & SLOTS
   // ==========================================
@@ -25,9 +25,11 @@ const GAME_RULES = {
   
   RAISING_SEASONS_COUNT: 4,
   RAISING_ROUNDS_PER_SEASON: 4,
-
-  WORK_D12_NEAR_MAX_HP_THRESHOLD: 1,
-  WORK_D12_NEAR_MAX_HP_BONUS: 2,
+  // ==========================================
+  // WORK DICE
+  // ==========================================
+  WORK_D12_NEAR_MAX_VITALITY_THRESHOLD: 1,
+  WORK_D12_NEAR_MAX_VITALITY_BONUS: 2,
   XP_COST_LEVEL_UP: 10,
   XP_COST_DRAFT_RIVER_DISCARD: 20,
   XP_COST_TRANSMUTATION_FULL: 30,

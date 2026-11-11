@@ -20,7 +20,6 @@ function select_monster_for_player(game, player_id, monster_choice_index) {
 
   player.selected_monster = JSON.parse(JSON.stringify(selected_monster_card));
   player.is_ready = true;
-  game.game_state_version += 1;
 
   if (game.players.p1.is_ready && game.players.p2.is_ready) {
     discard_unselected_monster_cards(game);

@@ -35,7 +35,8 @@ function get_or_create_room(room_code) {
   if (!room) {
     room = {
       game: null,
-      connected_player_sockets: { p1: new Set(), p2: new Set() }
+      connected_player_sockets: { p1: new Set(), p2: new Set() },
+      player_names: { p1: 'p1', p2: 'p2' }
     };
     rooms.set(room_code, room);
   }
@@ -50,6 +51,8 @@ function start_game_when_both_players_are_connected(room) {
   if (!both_players_are_connected || room.game) return;
 
   room.game = create_game();
+  room.game.players.p1.name = room.player_names.p1;
+  room.game.players.p2.name = room.player_names.p2;
   deal_monster_selection_options(room.game);
   monster_selection_phase(room.game);
 }
@@ -57,6 +60,9 @@ function start_game_when_both_players_are_connected(room) {
 function join_room(socket, request = {}) {
   const room_code = normalize_room_code(request.room_code || request.roomCode);
   const player_id = request.player_id || request.role;
+  const incoming_name = typeof request.player_name === 'string' ? request.player_name.trim() : '';
+  const default_player_name = player_id === 'p1' ? 'p1' : 'p2';
+  const player_name = incoming_name || default_player_name;
 
   if (!['p1', 'p2'].includes(player_id)) {
     socket.emit('join_error', { message: 'Choose Player 1 or Player 2.' });
@@ -64,6 +70,7 @@ function join_room(socket, request = {}) {
   }
 
   const room = get_or_create_room(room_code);
+  room.player_names[player_id] = player_name;
   const player_sockets = room.connected_player_sockets[player_id];
 
   if (player_sockets.size > 0 && !player_sockets.has(socket.id)) {
@@ -76,9 +83,17 @@ function join_room(socket, request = {}) {
   player_sockets.add(socket.id);
   socket.data.room_code = room_code;
   socket.data.player_id = player_id;
+  socket.data.player_name = player_name;
   socket.join(room_code);
 
+  if (room.game?.players?.[player_id]) {
+    room.game.players[player_id].name = player_name;
+  }
+
   start_game_when_both_players_are_connected(room);
+  if (room.game?.players?.[player_id]) {
+    room.game.players[player_id].name = player_name;
+  }
   send_state_to_socket(socket, room);
   broadcast_room_state(room_code);
 }

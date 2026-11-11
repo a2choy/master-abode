@@ -22,6 +22,7 @@ Before creating a new function, helper, variable, constant, or state field:
 4. Only add new code when no suitable implementation exists.
 5. Do not duplicate or rename existing behavior unnecessarily.
 6. Do not add compatibility fallback chains for obsolete, alternate, or guessed field names when the current schema is known. Use the canonical field directly and surface invalid data explicitly.
+7. Do not use defensive coding or silent fallback values. If the data is invalid, let it fail loudly instead of masking the problem.
 
 ## Confirm Before Implementation
 

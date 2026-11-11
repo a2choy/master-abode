@@ -14,6 +14,7 @@ const GAME_PHASES = Object.freeze({
 function create_player_state(player_id) {
   return {
     player_id,
+    name: player_id,
     is_ready: false,
     selected_monster: null,
     offered_monster_cards: [],
@@ -66,13 +67,14 @@ function create_player_state(player_id) {
     field_card_slots: Array(GAME_RULES.FIELD_ZONE_COUNT).fill(null),
     has_taken_main_raising_action: false,
     mulligan_available: false,
-    bonuses: {
+    bonuses: { //{id: string (which card caused this bonus), amount: number, remaining_uses: number | null, type: gain, cost}
       roll: [],
       heal: [],
       damage: [],
       mana: [],
       faith: [],
-      gold: []
+      gold: [],
+      exp: []
     },
     draw_modifiers: [],
     action_bonuses: [],
@@ -101,10 +103,7 @@ function create_game() {
     monster_card_database: card_database.monsters,
     monster_selection_deck: create_monster_deck(),
     monster_selection_discard_pile: [],
-    minimum_monster_heart_size: GAME_RULES.MIN_MONSTER_HEART_SIZE,
-    maximum_inventory_item_count: GAME_RULES.MAX_INVENTORY_ITEMS,
     match_wins_by_player_id: { p1: 0, p2: 0 },
-    match_win_target: GAME_RULES.MATCH_ROUNDS_TO_WIN,
     match_winner_player_id: null,
     battle_number: 0,
     freeplay_enabled: false,
@@ -128,8 +127,8 @@ function create_game() {
     pending_interaction: null,
     pending_interaction_stack: [],
     force_end_turn: false,
+    initial_state_raising: null,
     combat_log: [],
-    game_state_version: 0
   };
 }
 

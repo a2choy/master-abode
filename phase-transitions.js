@@ -26,7 +26,6 @@ function transition_to_phase(game, next_phase) {
   }
 
   game.current_phase = next_phase;
-  game.game_state_version += 1;
   return { success: true };
 }
 

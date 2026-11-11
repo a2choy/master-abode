@@ -1,17 +1,134 @@
+const GAME_RULES = require('../constants');
 const { GAME_PHASES } = require('../game-state');
+const { transition_to_phase } = require('../phase-transitions');
+
+function failure(error_code, message) {
+  return {
+    success: false,
+    state_changed: false,
+    error_code,
+    message
+  };
+}
 
 function drafting_phase(game) {
   game.current_phase = GAME_PHASES.DRAFTING;
   game.active_player_id = null;
+  game.pending_interaction = null;
+
+  ['p1', 'p2'].forEach(player_id => {
+    const player = game.players[player_id];
+    if (player) {
+      player.is_ready = false;
+    }
+  });
 }
 
-function handle_drafting_action() {
-  return {
-    success: false,
-    state_changed: false,
-    error_code: 'DRAFTING_NOT_IMPLEMENTED',
-    message: 'Drafting actions have not been implemented yet.'
-  };
+function handle_drafting_action(game, player_id, action, payload = {}) {
+  const player = game.players[player_id];
+  if (!player) {
+    return failure('INVALID_PLAYER', 'Player not found.');
+  }
+
+  if (game.current_phase !== GAME_PHASES.DRAFTING) {
+    return failure('INVALID_PHASE', 'Drafting phase is not active.');
+  }
+
+  const minimum_size = GAME_RULES.MIN_MONSTER_HEART_SIZE;
+
+  function normalize_heart_and_sideboard() {
+    if (Array.isArray(payload.heart) && Array.isArray(payload.sideboard)) {
+      return {
+        heart: [...payload.heart],
+        sideboard: [...payload.sideboard]
+      };
+    }
+
+    const selected_indices = Array.isArray(payload.selected_indices)
+      ? payload.selected_indices
+      : [];
+
+    const draft_pool = [...player.draft_pool_cards];
+    const selected_cards = selected_indices
+      .map(index => draft_pool[Number(index)])
+      .filter(Boolean);
+
+    const selected_ids = new Set(
+      selected_cards.map(card => card.instance_id || card.id || JSON.stringify(card))
+    );
+
+    return {
+      heart: selected_cards,
+      sideboard: draft_pool.filter(card => !selected_ids.has(card.instance_id || card.id || JSON.stringify(card)))
+    };
+  }
+
+  if (action === 'SELECT_HEART_CARDS') {
+    if (player.draft_pool_cards.length < minimum_size) {
+      return failure(
+        'INVALID_DECK_SIZE',
+        `Select at least ${minimum_size} cards for your Monster Heart.`
+      );
+    }
+
+    const { heart, sideboard } = normalize_heart_and_sideboard();
+    const selected_count = heart.length;
+
+    if (selected_count < minimum_size) {
+      return failure(
+        'INVALID_DECK_SIZE',
+        `Select at least ${minimum_size} cards for your Monster Heart.`
+      );
+    }
+
+    player.monster_heart_cards = [...heart];
+    player.draft_pool_cards = [...sideboard];
+    game.pending_interaction = null;
+
+    return {
+      success: true,
+      state_changed: true,
+      selected_cards: heart,
+      monster_heart_cards: player.monster_heart_cards,
+      draft_pool_cards: player.draft_pool_cards
+    };
+  }
+
+  if (action === 'SUBMIT_DECK') {
+    const { heart, sideboard } = normalize_heart_and_sideboard();
+
+    if (heart.length < minimum_size) {
+      return failure(
+        'INVALID_DECK_SIZE',
+        `Your Monster Heart must contain at least ${minimum_size} cards.`
+      );
+    }
+
+    player.monster_heart_cards = [...heart];
+    player.sideboard_cards = [...sideboard];
+    player.draft_pool_cards = [];
+    player.is_ready = true;
+    game.pending_interaction = null;
+
+    const both_players_ready = game.players.p1.is_ready && game.players.p2.is_ready;
+    if (both_players_ready) {
+      transition_to_phase(game, GAME_PHASES.BATTLE);
+    }
+
+    return {
+      success: true,
+      state_changed: true,
+      monster_heart_cards: player.monster_heart_cards,
+      sideboard_cards: player.sideboard_cards,
+      ready: player.is_ready,
+      both_players_ready
+    };
+  }
+
+  return failure(
+    'DRAFTING_ACTION_NOT_IMPLEMENTED',
+    `Drafting action ${action} is not implemented yet.`
+  );
 }
 
 module.exports = { drafting_phase, handle_drafting_action };
