@@ -220,32 +220,33 @@ const DiscardDraftOverlay = ({ discardPile, xp_cost, onSelect, onClose }) => (
 );
 
 const WorkDistributionOverlay = ({ pending_work_reward, onSubmit }) => {
-  const [reward_type, setRewardType] = useState('xp');
+  const [allocations, setAllocations] = useState([]);
 
   useEffect(() => {
-    if (pending_work_reward) setRewardType('xp');
+    if (pending_work_reward) setAllocations(pending_work_reward.work_rolls.map(() => 'XP'));
   }, [pending_work_reward]);
 
   if (!pending_work_reward) return null;
 
-  const total_reward = pending_work_reward.total_reward;
-  const handleSubmit = () => {
-    if (reward_type === 'gold') onSubmit(total_reward, 0);
-    else onSubmit(0, total_reward);
-  };
+  const { work_rolls } = pending_work_reward;
+  const set_allocation = (roll_index, resource) => setAllocations(
+    allocations.map((allocation, index) => (index === roll_index ? resource : allocation))
+  );
   const toggle_style = selected => ({ padding: '10px 20px', border: '2px solid black', fontWeight: 'bold', cursor: 'pointer', fontSize: '16px', backgroundColor: selected ? 'black' : 'white', color: selected ? 'white' : 'black' });
 
   return (
     <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.8)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 7000 }}>
       <div style={{ backgroundColor: 'white', padding: '30px', border: '4px solid black', display: 'flex', flexDirection: 'column', gap: '15px', alignItems: 'center', minWidth: '300px' }}>
         <h2>DISTRIBUTE WORK</h2>
-        <div>You rolled a <strong>{pending_work_reward.first_roll}</strong> and a <strong>{pending_work_reward.second_roll}</strong>!</div>
-        <div style={{ fontSize: '18px', margin: '10px 0' }}>Total to Distribute: <strong>{total_reward}</strong></div>
-        <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
-          <button onClick={() => setRewardType('xp')} style={toggle_style(reward_type === 'xp')}>{total_reward} XP</button>
-          <button onClick={() => setRewardType('gold')} style={toggle_style(reward_type === 'gold')}>{total_reward} Gold</button>
-        </div>
-        <button onClick={handleSubmit} style={{ padding: '10px 30px', border: '2px solid black', backgroundColor: 'black', color: 'white', fontWeight: 'bold', cursor: 'pointer', fontSize: '16px' }}>CONFIRM</button>
+        <div>You rolled a <strong>{work_rolls[0].raw}</strong> and a <strong>{work_rolls[1].raw}</strong>!</div>
+        {work_rolls.map((roll, index) => (
+          <div key={index} style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
+            <div style={{ width: '90px', fontSize: '28px' }}>d{roll.raw}{roll.bonus > 0 ? `+${roll.bonus}` : ''}</div>
+            <button onClick={() => set_allocation(index, 'XP')} style={toggle_style(allocations[index] === 'XP')}>+{roll.value} xp</button>
+            <button onClick={() => set_allocation(index, 'GOLD')} style={toggle_style(allocations[index] === 'GOLD')}>+{roll.value} g</button>
+          </div>
+        ))}
+        <button onClick={() => onSubmit(allocations)} style={{ padding: '10px 30px', border: '2px solid black', backgroundColor: 'black', color: 'white', fontWeight: 'bold', cursor: 'pointer', fontSize: '16px' }}>CONFIRM</button>
       </div>
     </div>
   );
@@ -634,10 +635,7 @@ export default function App() {
 
         <WorkDistributionOverlay 
           pending_work_reward={myState.pending_work_reward} 
-          onSubmit={(gold_amount, experience_points) => sendAction('DISTRIBUTE_WORK', {
-            gold_amount,
-            experience_points
-          })}
+          onSubmit={allocations => sendAction('DISTRIBUTE_WORK', { allocations })}
         />
 
         {(gameState.current_phase === 'DECK_BUILDING' || (gameState.current_phase === 'FREEPLAY_DRAFT' && gameState.freeplay_enabled)) && (

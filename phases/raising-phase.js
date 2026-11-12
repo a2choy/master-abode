@@ -148,11 +148,8 @@ function perform_work(game, player_id, payload = {}) {
 
   const work_rolls = roll_work_dice(player, GAME_RULES.DICE_WORK_REWARDS);
   const fatigue = roll_dice(GAME_RULES.DICE_WORK_FATIGUE);
-  const total_reward = work_rolls.reduce((total, roll) => total + roll.value, 0);
   player.pending_work_reward = {
-    first_roll: work_rolls[0].value,
-    second_roll: work_rolls[1].value,
-    total_reward,
+    work_rolls,
     fatigue
   };
   player.has_taken_main_raising_action = true;
@@ -182,19 +179,22 @@ function distribute_work(game, player_id, payload = {}) {
     );
   }
 
-  const { total_reward, fatigue } = player.pending_work_reward;
-  const gold_amount = payload.gold_amount;
-  const experience_points = payload.experience_points;
+  const { work_rolls, fatigue } = player.pending_work_reward;
+  const allocations = payload.allocations;
 
-  if (!validate_work_allocation(total_reward, gold_amount, experience_points)) {
+  if (!validate_work_allocations(work_rolls, allocations)) {
     return failure(
       'INVALID_WORK_ALLOCATION',
-      'Work reward must be allocated entirely to gold or entirely to experience.'
+      'Each Work die must be allocated to either XP or GOLD.'
     );
   }
 
-  const gold_gain = gain_gold(player, gold_amount);
-  const exp_gain = gain_exp(player, experience_points);
+  const sum_allocated = resource => work_rolls.reduce(
+    (total, roll, index) => (allocations[index] === resource ? total + roll.value : total),
+    0
+  );
+  const gold_gain = gain_gold(player, sum_allocated('GOLD'));
+  const exp_gain = gain_exp(player, sum_allocated('XP'));
   decrease_vitality(player, fatigue);
   player.stats.current.vitality = Math.max(0, player.stats.current.vitality);
 
@@ -686,13 +686,10 @@ function can_take_main_raising_action(game, player_id) {
   return { success: true };
 }
 
-function validate_work_allocation(total_reward, gold_amount, experience_points) {
-  return Number.isInteger(gold_amount)
-    && Number.isInteger(experience_points)
-    && gold_amount >= 0
-    && experience_points >= 0
-    && (gold_amount === 0 || experience_points === 0)
-    && gold_amount + experience_points === total_reward;
+function validate_work_allocations(work_rolls, allocations) {
+  return Array.isArray(allocations)
+    && allocations.length === work_rolls.length
+    && allocations.every(allocation => allocation === 'XP' || allocation === 'GOLD');
 }
 
 function get_current_monster_vitality(player) {
