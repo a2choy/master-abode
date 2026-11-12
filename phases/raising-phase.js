@@ -189,7 +189,7 @@ function distribute_work(game, player_id, payload = {}) {
   if (!validate_work_allocation(total_reward, gold_amount, experience_points)) {
     return failure(
       'INVALID_WORK_ALLOCATION',
-      'Gold and experience allocation must equal the Work reward.'
+      'Work reward must be allocated entirely to gold or entirely to experience.'
     );
   }
 
@@ -327,7 +327,6 @@ function draft_discard_during_raising(game, player_id, payload = {}) {
   if (!result.success || !result.drafted_card) return result;
 
   spend_exp(player, GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD);
-  player.has_taken_main_raising_action = true;
   log_action(game, player, 'DRAFT_DISCARD', payload, {
     drafted_card: {
       id: result.drafted_card.id,
@@ -692,6 +691,7 @@ function validate_work_allocation(total_reward, gold_amount, experience_points) 
     && Number.isInteger(experience_points)
     && gold_amount >= 0
     && experience_points >= 0
+    && (gold_amount === 0 || experience_points === 0)
     && gold_amount + experience_points === total_reward;
 }
 

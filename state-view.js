@@ -27,8 +27,6 @@ function create_player_state_view(game, requesting_player_id) {
   opponent_player.hand_cards = opponent_player.hand_cards.map(() => ({ hidden: true }));
   opponent_player.monster_heart_cards = opponent_player.monster_heart_cards
     .map(() => ({ hidden: true }));
-  opponent_player.inventory_items = opponent_player.inventory_items
-    .map(() => ({ hidden: true }));
   if (view.current_phase === GAME_PHASES.MONSTER_SELECTION) {
     opponent_player.selected_monster = opponent_player.selected_monster
       ? { hidden: true }

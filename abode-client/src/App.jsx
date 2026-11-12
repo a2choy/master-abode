@@ -220,46 +220,31 @@ const DiscardDraftOverlay = ({ discardPile, xp_cost, onSelect, onClose }) => (
 );
 
 const WorkDistributionOverlay = ({ pending_work_reward, onSubmit }) => {
-  const [gold, setGold] = useState(0);
-  const [xp, setXp] = useState(0);
-  const [workError, setWorkError] = useState('');
+  const [reward_type, setRewardType] = useState('xp');
 
   useEffect(() => {
-    if (pending_work_reward) {
-      setXp(pending_work_reward.total_reward);
-      setGold(0);
-      setWorkError('');
-    }
+    if (pending_work_reward) setRewardType('xp');
   }, [pending_work_reward]);
 
   if (!pending_work_reward) return null;
 
+  const total_reward = pending_work_reward.total_reward;
   const handleSubmit = () => {
-    if (gold < 0 || xp < 0) return setWorkError("Values cannot be negative.");
-    if (gold + xp !== pending_work_reward.total_reward) {
-      return setWorkError(
-        `Values must equal exactly ${pending_work_reward.total_reward}. Try again.`
-      );
-    }
-    setWorkError('');
-    onSubmit(gold, xp);
+    if (reward_type === 'gold') onSubmit(total_reward, 0);
+    else onSubmit(0, total_reward);
   };
+  const toggle_style = selected => ({ padding: '10px 20px', border: '2px solid black', fontWeight: 'bold', cursor: 'pointer', fontSize: '16px', backgroundColor: selected ? 'black' : 'white', color: selected ? 'white' : 'black' });
 
   return (
     <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.8)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 7000 }}>
       <div style={{ backgroundColor: 'white', padding: '30px', border: '4px solid black', display: 'flex', flexDirection: 'column', gap: '15px', alignItems: 'center', minWidth: '300px' }}>
         <h2>DISTRIBUTE WORK</h2>
         <div>You rolled a <strong>{pending_work_reward.first_roll}</strong> and a <strong>{pending_work_reward.second_roll}</strong>!</div>
-        <div style={{ fontSize: '18px', margin: '10px 0' }}>Total to Distribute: <strong>{pending_work_reward.total_reward}</strong></div>
+        <div style={{ fontSize: '18px', margin: '10px 0' }}>Total to Distribute: <strong>{total_reward}</strong></div>
         <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
-          <label><strong>XP: </strong> 
-            <input type="number" value={xp} onChange={(e) => { let v = Math.min(pending_work_reward.total_reward, Math.max(0, parseInt(e.target.value)||0)); setXp(v); setGold(pending_work_reward.total_reward-v); }} style={{ width: '60px', padding: '5px', fontSize: '16px', border: '2px solid black' }}/>
-          </label>
-          <label><strong>Gold: </strong> 
-            <input type="number" value={gold} onChange={(e) => { let v = Math.min(pending_work_reward.total_reward, Math.max(0, parseInt(e.target.value)||0)); setGold(v); setXp(pending_work_reward.total_reward-v); }} style={{ width: '60px', padding: '5px', fontSize: '16px', border: '2px solid black' }}/>
-          </label>
+          <button onClick={() => setRewardType('xp')} style={toggle_style(reward_type === 'xp')}>{total_reward} XP</button>
+          <button onClick={() => setRewardType('gold')} style={toggle_style(reward_type === 'gold')}>{total_reward} Gold</button>
         </div>
-        <div style={{ color: 'red', fontWeight: 'bold', minHeight: '20px' }}>{workError}</div>
         <button onClick={handleSubmit} style={{ padding: '10px 30px', border: '2px solid black', backgroundColor: 'black', color: 'white', fontWeight: 'bold', cursor: 'pointer', fontSize: '16px' }}>CONFIRM</button>
       </div>
     </div>
@@ -287,7 +272,8 @@ const DeckBuildingOverlay = ({
   isFreeplayWinner,
   onDraftFreeplayCard,
   onEndFreeplayTurn,
-  onFinishFreeplayDraft
+  onFinishFreeplayDraft,
+  monsterPanel
 }) => {
   const [selectedCardIds, setSelectedCardIds] = useState(() => new Set(initialHeartIds));
 
@@ -386,9 +372,12 @@ const DeckBuildingOverlay = ({
         onSelectionChange={keys => setSelectedCardIds(new Set(keys))}
         onConfirm={submit}
         renderFooter={({ canConfirm }) => !freeplayDraftMode && (
-          <button disabled={!canSubmit || !canConfirm} onClick={submit} style={{ marginTop: '10px', padding: '10px 30px', border: '2px solid black', backgroundColor: canSubmit && canConfirm ? 'black' : '#777', color: 'white', fontWeight: 'bold', cursor: canSubmit && canConfirm ? 'pointer' : 'not-allowed', fontSize: '16px' }}>
-            LOCK IN HEART
-          </button>
+          <>
+            <button disabled={!canSubmit || !canConfirm} onClick={submit} style={{ marginTop: '10px', padding: '10px 30px', border: '2px solid black', backgroundColor: canSubmit && canConfirm ? 'black' : '#777', color: 'white', fontWeight: 'bold', cursor: canSubmit && canConfirm ? 'pointer' : 'not-allowed', fontSize: '16px' }}>
+              LOCK IN HEART
+            </button>
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '15px' }}>{monsterPanel}</div>
+          </>
         )}
       />
     </div>
@@ -657,6 +646,7 @@ export default function App() {
               ? `FREEPLAY:${gameState.battleNumber || 0}`
               : `${gameState.deckBuildingMode || 'INITIAL'}:${gameState.battleNumber || 0}:${(myState.selectedHeartIds || []).join(',')}`}
             draftPool={myState.draft_pool_cards}
+            monsterPanel={<MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode} />}
             minimumSize={gameState.rules.minimum_monster_heart_size}
             isReady={myState.is_ready} 
             initialHeartIds={myState.selectedHeartIds || []}
@@ -930,6 +920,17 @@ export default function App() {
               <div style={{ fontSize: '10px', border: '1px solid black', padding: '5px', textAlign: 'center' }}>Reliquary ({oppState.reliquary_cards.length})</div> 
             </div> 
           </div> 
+          <section style={{ border: '1px solid black', padding: '6px' }}>
+            <strong>INVENTORY</strong>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '5px' }}>
+              {oppState.inventory_items.map((item, index) => (
+                <div key={`${item.id || item.name}-${index}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                  <GameCard card={item} />
+                </div>
+              ))}
+              {oppState.inventory_items.length === 0 && <span>Empty</span>}
+            </div>
+          </section>
         </div>  
 
         {/* CENTER AREA */}
@@ -1044,7 +1045,7 @@ export default function App() {
                 <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.experience_points >= gameState.rules.xp_cost_transmutation_alignment) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.experience_points < gameState.rules.xp_cost_transmutation_alignment} onClick={() => sendAction('TRANSMUTE_ALIGNMENT_DURING_RAISING', { alignment: selectedAlign })}>NEW ALIGNMENT ({gameState.rules.xp_cost_transmutation_alignment} XP)</button>
               </div>
 
-              <button style={{ border: '1px solid black', padding: '5px', cursor: (canDraftThisTurn && myState.experience_points >= gameState.rules.xp_cost_draft_river_discard) ? 'pointer' : 'not-allowed' }} disabled={!canDraftThisTurn || myState.experience_points < gameState.rules.xp_cost_draft_river_discard} onClick={() => setShowDiscard(true)}>DRAFT CARD ({gameState.rules.xp_cost_draft_river_discard} XP)</button>
+              <button style={{ border: '1px solid black', padding: '5px', cursor: (isMyTurn && myState.experience_points >= gameState.rules.xp_cost_draft_river_discard) ? 'pointer' : 'not-allowed' }} disabled={!isMyTurn || myState.experience_points < gameState.rules.xp_cost_draft_river_discard} onClick={() => setShowDiscard(true)}>DRAFT CARD ({gameState.rules.xp_cost_draft_river_discard} XP)</button>
               <button style={{ border: '1px solid black', padding: '5px', cursor: (isMyTurn && myState.experience_points >= gameState.rules.xp_cost_transmutation_full) ? 'pointer' : 'not-allowed' }} disabled={!isMyTurn || myState.experience_points < gameState.rules.xp_cost_transmutation_full} onClick={() => setShowTransmute(true)}>NEW MONSTER ({gameState.rules.xp_cost_transmutation_full} XP)</button>
             </div> 
           )}  
