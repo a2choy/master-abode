@@ -36,7 +36,6 @@ function create_player_state_view(game, requesting_player_id) {
   }
 
   view.monster_selection_deck = [];
-  view.monster_card_database = [];
   view.item_deck = [];
   view.abode_deck = [];
   view.pending_interaction_stack = [];

@@ -8,7 +8,8 @@ const BATTLE_HIGHLIGHTS = GAME_UI_COLORS.BATTLE_HIGHLIGHTS;
 const FACE_DOWN_IMAGE = '/images/facedown/cardback_map_1.webp';
 
 const formatCardCost = (cost) => {
-  if (typeof cost === 'string' || typeof cost === 'number') return cost;
+  if (typeof cost === 'number') return `${cost}G`;
+  if (typeof cost === 'string') return cost;
   if (!cost || typeof cost !== 'object') return null;
 
   const resources = ['mana', 'faith', 'vitality'];
@@ -26,10 +27,10 @@ const formatCardCost = (cost) => {
 const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, isSelected, isTarget, highlightColor, gmMode, costColor }) => {
   const [preview, setPreview] = useState(null);
   const hoverTimer = useRef(null);
-  const cardIsFaceDown = Boolean(isFaceDown || card?.isFaceDown);
+  const cardIsFaceDown = Boolean(isFaceDown || card?.is_face_down);
   const displayedCost = formatCardCost(card?.cost);
-  const displayedType = card?.type || card?.subType;
-  const displayedEffect = card?.description || card?.effectText || card?.logTemplate;
+  const displayedType = card?.type || card?.sub_type;
+  const displayedEffect = card?.description || card?.effect_text || card?.log_template;
   const baseStyle = {
     width: '90px', height: '130px',
     border: isSelected ? '3px solid black' : isTarget ? '2px dashed black' : (gmMode ? '1px solid red' : '1px solid black'),

@@ -43,15 +43,15 @@ Excluded:
 
 - `id` — stable card identifier.
 - `name` — display name.
-- `subType` — category such as `SPELL`, `TREASURE`, `GEOMANCY`, or `ATTACK`.
+- `sub_type` — category such as `SPELL`, `TREASURE`, `GEOMANCY`, or `ATTACK`.
 - `cost` — resource cost.
-- `effectType` — generic effect-dispatcher key.
-- `handlerName` — custom effect-handler key.
+- `effect_type` — generic effect-dispatcher key.
+- `handler_name` — custom effect-handler key.
 - `params` — effect-specific configuration.
 - `alignment` — Monster or Geomancy alignment.
 - `stats` — Monster base statistics.
 - `triggers` — Monster event-trigger definitions.
-- `logKey` — combat-log template key.
+- `log_key` — combat-log template key.
 - `image` — optional card image path.
 
 ---

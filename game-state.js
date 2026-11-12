@@ -6,7 +6,7 @@ const GAME_PHASES = Object.freeze({
   WAITING_FOR_PLAYERS: 'WAITING_FOR_PLAYERS',
   MONSTER_SELECTION: 'MONSTER_SELECTION',
   RAISING: 'RAISING',
-  DRAFTING: 'DRAFTING',
+  DECK_BUILDING: 'DECK_BUILDING',
   BATTLE: 'BATTLE',
   MATCH_COMPLETE: 'MATCH_COMPLETE'
 });
@@ -96,6 +96,15 @@ function create_game() {
   return {
     current_phase: GAME_PHASES.MONSTER_SELECTION,
     active_player_id: null,
+    rules: {
+      alignments: [...GAME_RULES.ALIGNMENTS],
+      minimum_monster_heart_size: GAME_RULES.MIN_MONSTER_HEART_SIZE,
+      maximum_inventory_items: GAME_RULES.MAX_INVENTORY_ITEMS,
+      xp_cost_level_up: GAME_RULES.XP_COST_LEVEL_UP,
+      xp_cost_draft_river_discard: GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD,
+      xp_cost_transmutation_full: GAME_RULES.XP_COST_TRANSMUTATION_FULL,
+      xp_cost_transmutation_alignment: GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT
+    },
     players: {
       p1: create_player_state('p1'),
       p2: create_player_state('p2')

@@ -81,7 +81,7 @@ function spend_mana(player, value) {
 
 function consume_bonus_details(player, bonus_key) {
   const bonuses = player.bonuses[bonus_key];
-  const bonus_id = bonuses[0].id;
+  const bonus_id = bonuses.length === 0 ? null : bonuses[0].id;
   const bonus_amount = bonuses.reduce((total, bonus) => {
     if (bonus.remaining_uses !== null) {
       bonus.remaining_uses -= 1;

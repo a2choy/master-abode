@@ -13,7 +13,7 @@ const {
   handle_monster_selection_action
 } = require('./phases/monster-selection-phase');
 const { handle_raising_action } = require('./phases/raising-phase');
-const { handle_drafting_action } = require('./phases/drafting-phase');
+const { handle_deck_building_action } = require('./phases/deck-building-phase');
 const { handle_battle_action } = require('./phases/battle-phase');
 
 const default_room_code = 'room code';
@@ -143,8 +143,8 @@ function route_action(game, player_id, request) {
   if (game.current_phase === GAME_PHASES.RAISING) {
     return handle_raising_action(game, player_id, action, payload);
   }
-  if (game.current_phase === GAME_PHASES.DRAFTING) {
-    return handle_drafting_action(game, player_id, action, payload);
+  if (game.current_phase === GAME_PHASES.DECK_BUILDING) {
+    return handle_deck_building_action(game, player_id, action, payload);
   }
   if (game.current_phase === GAME_PHASES.BATTLE) {
     return handle_battle_action(game, player_id, action, payload);

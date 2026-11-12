@@ -3,6 +3,7 @@ const card_database = require('../cards');
 const { GAME_PHASES } = require('../game-state');
 const { create_card_deck, shuffle_array } = require('../decks');
 const { transition_to_phase } = require('../phase-transitions');
+const { deck_building_phase } = require('./deck-building-phase');
 const { roll_dice, roll_work_dice } = require('../dice-helper');
 const { log_action, log_system_text } = require('../log-and-replay');
 const { request_deck_selection } = require('../decks');
@@ -10,7 +11,9 @@ const {
   decrease_vitality,
   heal_vitality,
   gain_gold,
+  spend_gold,
   gain_exp,
+  spend_exp,
   level_up_stat
 } = require('../player-statistics');
 
@@ -90,8 +93,22 @@ function fill_item_market(game) {
 }
 
 function handle_raising_action(game, player_id, action, payload = {}) {
+  if (game.active_player_id !== player_id) {
+    return failure('INVALID_ACTIVE_PLAYER', 'Only the active player can act during their turn.');
+  }
+  if (game.pending_interaction && action !== game.pending_interaction.type) {
+    return failure('PENDING_INTERACTION', 'Resolve the pending interaction first.');
+  }
+  if (game.players[player_id].pending_work_reward && action !== 'DISTRIBUTE_WORK') {
+    return failure('PENDING_WORK_REWARD', 'Allocate the pending Work reward first.');
+  }
+
   if (action === 'END_TURN') {
     return end_raising_turn(game, player_id);
+  }
+
+  if (action === 'SKIP_RAISING') {
+    return skip_raising_phase(game, player_id);
   }
 
   const action_handlers = {
@@ -99,7 +116,7 @@ function handle_raising_action(game, player_id, action, payload = {}) {
     DISTRIBUTE_WORK: distribute_work,
     REST: perform_rest,
     DRAFT_RIVER: draft_river,
-    DRAFT_DISCARD: draft_discard,
+    DRAFT_DISCARD: draft_discard_during_raising,
     BUY_ITEM: buy_item,
     LEVEL_UP: level_up,
     TRANSMUTE_ALIGNMENT_DURING_RAISING: transmute_alignment_during_raising,
@@ -267,12 +284,11 @@ function draft_river(game, player_id, payload = {}) {
     );
   }
 
-  drafted_card.isPublic = true;
+  drafted_card.is_public = true;
   player.draft_pool_cards.push(drafted_card);
   player.has_taken_main_raising_action = true;
 
-  const is_final_raising_round = game.current_season_number >= GAME_RULES.RAISING_SEASONS_COUNT
-    && game.current_raising_round_number >= GAME_RULES.RAISING_ROUNDS_PER_SEASON;
+  const is_final_raising_round = game.current_raising_round_number >= GAME_RULES.RAISING_ROUNDS_PER_SEASON;
 
   if (!is_final_raising_round) {
     fill_river(game);
@@ -296,23 +312,64 @@ function draft_river(game, player_id, payload = {}) {
   };
 }
 
+function draft_discard_during_raising(game, player_id, payload = {}) {
+  const player = game.players[player_id];
+  if (player.experience_points < GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD) {
+    return failure('INSUFFICIENT_XP', 'Player does not have enough experience to draft from the discard pile.');
+  }
+  if (game.pending_interaction
+      && (game.pending_interaction.type !== 'DRAFT_DISCARD'
+        || game.pending_interaction.player_id !== player_id)) {
+    return failure('PENDING_INTERACTION', 'Another interaction must be resolved first.');
+  }
+
+  const result = draft_discard(game, player_id, payload);
+  if (!result.success || !result.drafted_card) return result;
+
+  spend_exp(player, GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD);
+  player.has_taken_main_raising_action = true;
+  log_action(game, player, 'DRAFT_DISCARD', payload, {
+    drafted_card: {
+      id: result.drafted_card.id,
+      name: result.drafted_card.name
+    }
+  });
+
+  return result;
+}
+
 function draft_discard(game, player_id, payload = {}) {
   const player = game.players[player_id];
   if (!player) {
     return failure('INVALID_PLAYER', 'Player not found.');
   }
 
-  if (!Array.isArray(game.river_discard_pile) || game.river_discard_pile.length === 0) {
+  if (game.river_discard_pile.length === 0) {
     return failure(
       'NO_DISCARD_CARDS',
       'There are no cards in the river discard pile.'
     );
   }
 
-  if (Array.isArray(payload.selected_indices) && payload.selected_indices.length > 0) {
-    const selection = game.pending_interaction && game.pending_interaction.type === 'DRAFT_DISCARD'
-      && game.pending_interaction.player_id === player_id
-      ? game.pending_interaction.selection
+  const pending_interaction = game.pending_interaction;
+  const pending_discard_selection = pending_interaction
+    && pending_interaction.type === 'DRAFT_DISCARD'
+    && pending_interaction.player_id === player_id;
+
+  if (payload.selected_indices !== undefined) {
+    if (!Array.isArray(payload.selected_indices)
+        || payload.selected_indices.length !== 1
+        || !Number.isInteger(payload.selected_indices[0])
+        || payload.selected_indices[0] < 0
+        || payload.selected_indices[0] >= game.river_discard_pile.length) {
+      return failure(
+        'INVALID_DISCARD_SELECTION',
+        'Select a valid card from the river discard pile.'
+      );
+    }
+
+    const selection = pending_discard_selection
+      ? pending_interaction.selection
       : request_deck_selection(
         game.river_discard_pile,
         player.draft_pool_cards,
@@ -323,31 +380,20 @@ function draft_discard(game, player_id, payload = {}) {
     const result = selection.resolve(payload.selected_indices);
     const drafted_card = result.selected_cards[0];
 
-    if (!drafted_card) {
-      return failure(
-        'INVALID_DISCARD_SELECTION',
-        'Select a valid card from the river discard pile.'
-      );
-    }
-
-    if (game.pending_interaction && game.pending_interaction.type === 'DRAFT_DISCARD') {
+    drafted_card.is_public = true;
+    if (pending_discard_selection) {
       game.pending_interaction = null;
     }
-
-    player.has_taken_main_raising_action = true;
-
-    log_action(game, player, 'DRAFT_DISCARD', payload, {
-      drafted_card: {
-        id: drafted_card.id,
-        name: drafted_card.name
-      }
-    });
 
     return {
       success: true,
       state_changed: true,
       drafted_card
     };
+  }
+
+  if (pending_interaction && !pending_discard_selection) {
+    return failure('PENDING_INTERACTION', 'Another interaction must be resolved first.');
   }
 
   const selection = request_deck_selection(
@@ -394,6 +440,10 @@ function buy_item(game, player_id, payload = {}) {
   const purchased_item = game.item_market_cards[selected_index];
   const item_cost = purchased_item.cost;
 
+  if (!Number.isSafeInteger(item_cost) || item_cost < 0) {
+    return failure('INVALID_ITEM_COST', 'The item has an invalid gold cost.');
+  }
+
   if (player.gold_amount < item_cost) {
     return failure(
       'INSUFFICIENT_GOLD',
@@ -409,9 +459,9 @@ function buy_item(game, player_id, payload = {}) {
   }
 
   game.item_market_cards.splice(selected_index, 1);
-  player.gold_amount -= item_cost;
+  spend_gold(player, item_cost);
   player.inventory_items.push(purchased_item);
-  purchased_item.isPublic = true;
+  purchased_item.is_public = true;
 
   fill_item_market(game);
 
@@ -473,7 +523,7 @@ function transmute_alignment_during_raising(game, player_id, payload = {}) {
     return failure('INVALID_PLAYER', 'Player not found.');
   }
 
-  if (player.experience_points < 15) {
+  if (player.experience_points < GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT) {
     return failure('INSUFFICIENT_XP', 'Not enough experience to transmute alignment.');
   }
 
@@ -486,12 +536,12 @@ function transmute_alignment_during_raising(game, player_id, payload = {}) {
     return result;
   }
 
-  player.experience_points -= 15;
+  spend_exp(player, GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT);
 
   log_action(game, player, 'TRANSMUTE_ALIGNMENT_DURING_RAISING', { alignment }, {
     player_id: player.player_id,
     alignment,
-    exp_spent: 15
+    exp_spent: GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT
   });
 
   return {
@@ -503,29 +553,36 @@ function transmute_alignment_during_raising(game, player_id, payload = {}) {
 
 function transmute_monster_during_raising(game, player_id, payload = {}) {
   const player = game.players[player_id];
-  const monster_identifier = payload.monster_name || payload.monster_id || payload.monster || payload.monsterId;
 
   if (!player) {
     return failure('INVALID_PLAYER', 'Player not found.');
   }
 
-  if (player.experience_points < 20) {
+  if (game.current_phase !== GAME_PHASES.RAISING || game.active_player_id !== player_id) {
+    return failure('INVALID_ACTIVE_PLAYER', 'Only the active player can transmute their monster.');
+  }
+
+  if (player.experience_points < GAME_RULES.XP_COST_TRANSMUTATION_FULL) {
     return failure('INSUFFICIENT_XP', 'Not enough experience to transmute monster.');
   }
 
-  const result = transmute_monster(player, monster_identifier);
+  if (['p1', 'p2'].some(id => game.players[id].selected_monster.id === payload.monster_id)) {
+    return failure('MONSTER_IN_USE', 'That monster is already in use.');
+  }
+
+  const result = transmute_monster(player, payload.monster_id);
   if (!result.success) {
     return result;
   }
 
-  player.experience_points -= 20;
+  spend_exp(player, GAME_RULES.XP_COST_TRANSMUTATION_FULL);
 
   log_action(game, player, 'TRANSMUTE_MONSTER_DURING_RAISING', {
     monster: result.monster.name
   }, {
     player_id: player.player_id,
     monster: result.monster,
-    exp_spent: 20
+    exp_spent: GAME_RULES.XP_COST_TRANSMUTATION_FULL
   });
 
   return {
@@ -545,16 +602,26 @@ function transmute_alignment(player, alignment) {
   };
 }
 
-function transmute_monster(player, monster_name_or_id) {
-  const monster = card_database.monsters.find(candidate => 
-    candidate.id === monster_name_or_id || candidate.name === monster_name_or_id
-  );
+function transmute_monster(player, monster_id) {
+  const monster = card_database.monsters.find(candidate => candidate.id === monster_id);
 
   if (!monster) {
     return failure('INVALID_MONSTER', 'Monster not found.');
   }
 
+  const damage = player.stats.current.maximum_vitality - player.stats.current.vitality;
+  const maximum_vitality = monster.stats.maximum_vitality + player.stats.raising.maximum_vitality;
+
   player.selected_monster = JSON.parse(JSON.stringify(monster));
+  player.stats.current = {
+    power: monster.stats.power + player.stats.raising.power,
+    resolve: monster.stats.resolve + player.stats.raising.resolve,
+    speed: monster.stats.speed + player.stats.raising.speed,
+    mana: monster.stats.mana + player.stats.raising.mana,
+    faith: monster.stats.faith + player.stats.raising.faith,
+    vitality: maximum_vitality - damage,
+    maximum_vitality
+  };
 
   return {
     success: true,
@@ -584,6 +651,21 @@ function end_raising_turn(game, player_id) {
   }
 
   return { success: true, state_changed: true };
+}
+
+function skip_raising_phase(game, player_id) {
+  if (game.current_phase !== GAME_PHASES.RAISING
+      || game.active_player_id !== player_id) {
+    return failure('INVALID_ACTIVE_PLAYER', 'Only the active player can skip the Raising phase.');
+  }
+
+  const result = finish_raising_phase(game);
+  if (!result.success) return result;
+
+  game.players.p1.pending_work_reward = null;
+  game.players.p2.pending_work_reward = null;
+  log_system_text(game, 'RAISING_SKIPPED', 'The Raising phase was skipped.');
+  return result;
 }
 
 function can_take_main_raising_action(game, player_id) {
@@ -627,12 +709,8 @@ function set_current_stats_from_monster(player) {
     mana: Number(monster_statistics.mana),
     faith: Number(monster_statistics.faith),
     vitality: get_current_monster_vitality(player),
-    maximum_vitality: get_maximum_monster_vitality(player)
+    maximum_vitality: player.selected_monster.stats.maximum_vitality
   };
-}
-
-function get_maximum_monster_vitality(player) {
-  return Number(player.selected_monster.stats.maximum_vitality);
 }
 
 function advance_raising_round(game) {
@@ -674,13 +752,13 @@ function finish_raising_phase(game) {
     const player = game.players[player_id];
     const monster_statistics = player.selected_monster.stats;
     player.stats.battle_base = {
-      power: Number(monster_statistics.power),
-      resolve: Number(monster_statistics.resolve),
-      speed: Number(monster_statistics.speed),
-      mana: Number(monster_statistics.mana),
-      faith: Number(monster_statistics.faith),
+      power: Number(monster_statistics.power) + player.stats.raising.power,
+      resolve: Number(monster_statistics.resolve) + player.stats.raising.resolve,
+      speed: Number(monster_statistics.speed) + player.stats.raising.speed,
+      mana: Number(monster_statistics.mana) + player.stats.raising.mana,
+      faith: Number(monster_statistics.faith) + player.stats.raising.faith,
       vitality: Number(monster_statistics.vitality),
-      maximum_vitality: get_maximum_monster_vitality(player)
+      maximum_vitality: player.selected_monster.stats.maximum_vitality
         + Number(player.stats.raising.maximum_vitality)
     };
     player.stats.current = {
@@ -694,9 +772,10 @@ function finish_raising_phase(game) {
     };
   });
 
-  const transition_result = transition_to_phase(game, GAME_PHASES.DRAFTING);
+  const transition_result = transition_to_phase(game, GAME_PHASES.DECK_BUILDING);
   if (!transition_result.success) return transition_result;
-  game.active_player_id = null;
+  deck_building_phase(game);
+  return { success: true, state_changed: true };
 }
 
 function failure(error_code, message) {
@@ -717,6 +796,7 @@ function raising_action_not_implemented(action) {
 module.exports = {
   raising_phase,
   handle_raising_action,
+  draft_discard,
   end_raising_turn,
   advance_raising_round,
   fill_river,

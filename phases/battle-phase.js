@@ -1,7 +1,4 @@
-const { GAME_PHASES } = require('../game-state');
-
 function battle_phase(game) {
-  game.current_phase = GAME_PHASES.BATTLE;
   game.current_battle_turn_number = 1;
   game.active_player_id = 'p1';
   game.battle_number += 1;

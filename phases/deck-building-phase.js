@@ -1,6 +1,7 @@
 const GAME_RULES = require('../constants');
 const { GAME_PHASES } = require('../game-state');
 const { transition_to_phase } = require('../phase-transitions');
+const { battle_phase } = require('./battle-phase');
 
 function failure(error_code, message) {
   return {
@@ -11,8 +12,7 @@ function failure(error_code, message) {
   };
 }
 
-function drafting_phase(game) {
-  game.current_phase = GAME_PHASES.DRAFTING;
+function deck_building_phase(game) {
   game.active_player_id = null;
   game.pending_interaction = null;
 
@@ -24,14 +24,14 @@ function drafting_phase(game) {
   });
 }
 
-function handle_drafting_action(game, player_id, action, payload = {}) {
+function handle_deck_building_action(game, player_id, action, payload = {}) {
   const player = game.players[player_id];
   if (!player) {
     return failure('INVALID_PLAYER', 'Player not found.');
   }
 
-  if (game.current_phase !== GAME_PHASES.DRAFTING) {
-    return failure('INVALID_PHASE', 'Drafting phase is not active.');
+  if (game.current_phase !== GAME_PHASES.DECK_BUILDING) {
+    return failure('INVALID_PHASE', 'Deck building phase is not active.');
   }
 
   const minimum_size = GAME_RULES.MIN_MONSTER_HEART_SIZE;
@@ -112,7 +112,9 @@ function handle_drafting_action(game, player_id, action, payload = {}) {
 
     const both_players_ready = game.players.p1.is_ready && game.players.p2.is_ready;
     if (both_players_ready) {
-      transition_to_phase(game, GAME_PHASES.BATTLE);
+      const transition_result = transition_to_phase(game, GAME_PHASES.BATTLE);
+      if (!transition_result.success) return transition_result;
+      battle_phase(game);
     }
 
     return {
@@ -126,9 +128,9 @@ function handle_drafting_action(game, player_id, action, payload = {}) {
   }
 
   return failure(
-    'DRAFTING_ACTION_NOT_IMPLEMENTED',
-    `Drafting action ${action} is not implemented yet.`
+    'DECK_BUILDING_ACTION_NOT_IMPLEMENTED',
+    `Deck building action ${action} is not implemented yet.`
   );
 }
 
-module.exports = { drafting_phase, handle_drafting_action };
+module.exports = { deck_building_phase, handle_deck_building_action };

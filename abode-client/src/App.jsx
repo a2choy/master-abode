@@ -2,7 +2,6 @@
 import React, { useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
 import GAME_UI_COLORS from '../../shared/ui-colors.json';
-import GAME_RULES from '../../constants.js';
 import { CardTileGrid, GameCard } from './CardTiles.jsx';
 import PendingInteractionOverlay, { FieldCardActionPrompt } from './PendingInteractionOverlay.jsx';
 
@@ -75,11 +74,12 @@ const StatDisplay = ({ label, current, base, playerId, statId, sendAction, gmMod
 };
 
 const renderHP = (stats) => {
-  if (!stats) return "0/0";
-  const vitality = stats.vitality || 0;
-  const maxVitality = stats.maximum_vitality ?? stats.maxVitality ?? 0;
-  const color = vitality > maxVitality ? UI_COLORS.HP_HIGH : (vitality < maxVitality ? UI_COLORS.HP_LOW : UI_COLORS.TEXT_DEFAULT);
-  return <><span style={{color, fontWeight:'bold'}}>{vitality}</span>/{maxVitality}</>;
+  const { vitality, maximum_vitality } = stats;
+  if (!Number.isFinite(vitality) || !Number.isFinite(maximum_vitality)) {
+    throw new Error('Current vitality and maximum_vitality must be finite numbers.');
+  }
+  const color = vitality > maximum_vitality ? UI_COLORS.HP_HIGH : (vitality < maximum_vitality ? UI_COLORS.HP_LOW : UI_COLORS.TEXT_DEFAULT);
+  return <><span style={{color, fontWeight:'bold'}}>{vitality}</span>/{maximum_vitality}</>;
 };
 
 const getHeartCount = (player, phase) => (
@@ -88,11 +88,11 @@ const getHeartCount = (player, phase) => (
     : player.monster_heart_cards.length
 );
 
-const hasOpponentDamageTarget = card => card?.subType === 'ATTACK'
-  || ['DEAL_SPELL_DAMAGE', 'DISCARD_AND_DAMAGE'].includes(card?.effectType)
-  || Boolean(card?.params?.damageDice || card?.params?.endTurnDamageScaling)
+const hasOpponentDamageTarget = card => card?.sub_type === 'ATTACK'
+  || ['DEAL_SPELL_DAMAGE', 'DISCARD_AND_DAMAGE'].includes(card?.effect_type)
+  || Boolean(card?.params?.damage_dice || card?.params?.end_turn_damage_scaling)
   || Boolean(card?.params?.choices?.includes('damage'))
-  || /damage/i.test(card?.logTemplate || '');
+  || /damage/i.test(card?.log_template || '');
 
 const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode }) => {
   const selected_monster = player.selected_monster;
@@ -136,9 +136,7 @@ const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode }) => {
   );
 };
 
-const alignmentOptions = GAME_RULES.ALIGNMENTS;
-
-const MonsterAbilityControls = ({ player, turnNumber, isEnabled, selectedAlign, onAlignChange, sendAction }) => {
+const MonsterAbilityControls = ({ player, turnNumber, isEnabled, selectedAlign, onAlignChange, sendAction, alignment_options }) => {
   if (!isEnabled || !player?.selected_monster) return null;
   const monsterName = player.selected_monster.name;
   const counters = player.abilityCounters || {};
@@ -150,7 +148,7 @@ const MonsterAbilityControls = ({ player, turnNumber, isEnabled, selectedAlign, 
     return (
       <div style={{ display: 'flex', justifyContent: 'center', gap: '6px', margin: '6px' }}>
         <select value={selectedAlign} onChange={event => onAlignChange(event.target.value)}>
-          {alignmentOptions.map(alignment => <option key={alignment} value={alignment}>{alignment}</option>)}
+          {alignment_options.map(alignment => <option key={alignment} value={alignment}>{alignment}</option>)}
         </select>
         <button onClick={() => sendAction('ACTIVATE_MONSTER_ABILITY', {
           ability: 'CHANGE_ALIGNMENT',
@@ -195,7 +193,7 @@ const MonsterSelectionOverlay = ({ options, onSelect, isReady, title = "SELECT Y
   );
 
   return (
-    <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(255,255,255,0.95)', zIndex: 2000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(255,255,255,0.95)', zIndex: 7000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
       <h2 style={{ marginBottom: '20px' }}>{title}</h2>
       <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', justifyContent: 'center', overflowY: 'auto', maxHeight: '70vh' }}>
         {options.map((monster, idx) => (
@@ -207,9 +205,9 @@ const MonsterSelectionOverlay = ({ options, onSelect, isReady, title = "SELECT Y
   );
 };
 
-const DiscardDraftOverlay = ({ discardPile, onSelect, onClose }) => (
-  <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(255,255,255,0.95)', zIndex: 2000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-    <h2 style={{ marginBottom: '20px' }}>DRAFT FROM DISCARD (20 XP)</h2>
+const DiscardDraftOverlay = ({ discardPile, xp_cost, onSelect, onClose }) => (
+  <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(255,255,255,0.95)', zIndex: 7000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+    <h2 style={{ marginBottom: '20px' }}>DRAFT FROM DISCARD ({xp_cost} XP)</h2>
     <CardTileGrid
       cards={discardPile.map((card, index) => ({ key: index, card, value: index }))}
       minSelectable={1}
@@ -248,7 +246,7 @@ const WorkDistributionOverlay = ({ pending_work_reward, onSubmit }) => {
   };
 
   return (
-    <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.8)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 3000 }}>
+    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.8)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 7000 }}>
       <div style={{ backgroundColor: 'white', padding: '30px', border: '4px solid black', display: 'flex', flexDirection: 'column', gap: '15px', alignItems: 'center', minWidth: '300px' }}>
         <h2>DISTRIBUTE WORK</h2>
         <div>You rolled a <strong>{pending_work_reward.first_roll}</strong> and a <strong>{pending_work_reward.second_roll}</strong>!</div>
@@ -299,19 +297,19 @@ const DeckBuildingOverlay = ({
     </div>
   );
 
-  const draftCards = draftPool.map((card, index) => ({
-    key: card.instanceId || `draft-${index}`,
+  const draftCards = draftPool.map(card => ({
+    key: card.instance_id,
     card,
-    isTarget: card.instanceId === mandatoryHeartCardId,
-    disabled: card.instanceId === mandatoryHeartCardId
+    isTarget: card.instance_id === mandatoryHeartCardId,
+    disabled: card.instance_id === mandatoryHeartCardId
   }));
   const selectedKeys = [...new Set([
     ...selectedCardIds,
     ...(mandatoryHeartCardId ? [mandatoryHeartCardId] : [])
   ])];
   const submit = () => {
-    const isInHeart = (card, index) => selectedCardIds.has(card.instanceId || `draft-${index}`)
-      || card.instanceId === mandatoryHeartCardId;
+    const isInHeart = card => selectedCardIds.has(card.instance_id)
+      || card.instance_id === mandatoryHeartCardId;
     const selectedCards = draftPool.filter(isInHeart);
     if (selectedCards.length < minimumSize) return alert(`You must select at least ${minimumSize} cards for your Monster Heart.`);
     const heart = selectedCards;
@@ -338,7 +336,7 @@ const DeckBuildingOverlay = ({
               <strong>{sourceLabels[source]} ({cards.length})</strong>
               <CardTileGrid
                 cards={cards.map((card, index) => ({
-                  key: card.instanceId || `${source}-${index}`,
+                  key: card.instance_id,
                   card,
                   value: index
                 }))}
@@ -362,7 +360,7 @@ const DeckBuildingOverlay = ({
               <strong>{sourceLabels[source]}</strong>
               <CardTileGrid
                 cards={cards.map((card, index) => ({
-                  key: card.instanceId || `${source}-${index}`,
+                  key: card.instance_id,
                   card,
                   value: index
                 }))}
@@ -592,7 +590,7 @@ export default function App() {
     || FACE_DOWN_CARD_BACK_OPTIONS[0];
   const canTakeMainAction = isMyTurn && !myState.has_taken_main_raising_action;
   const canDraftThisTurn = canTakeMainAction;
-  const transmutationOptions = (gameState.monster_card_database || []).filter(monster => (
+  const transmutationOptions = gameState.monster_card_database.filter(monster => (
     !['p1', 'p2'].some(playerId => gameState.players[playerId].selected_monster?.id === monster.id)
   ));
   const canUseItems = ['RAISING', 'BATTLE'].includes(gameState.current_phase);
@@ -602,7 +600,7 @@ export default function App() {
   const selectedCard = selectedHandIdx === null ? null : myState.hand_cards[selectedHandIdx];
   const selectedDamageTarget = Boolean(selectedCard
     && selectedBattleOptions?.canPlay
-    && ['ATTACK', 'SPELL', 'INSTANT'].includes(selectedCard.subType)
+    && ['ATTACK', 'SPELL', 'INSTANT'].includes(selectedCard.sub_type)
     && hasOpponentDamageTarget(selectedCard));
   return (
     <div style={{ display: 'flex', height: '100vh', width: '100vw', fontFamily: 'monospace', backgroundColor: 'white', color: 'black', margin: 0, padding: 0 }}>
@@ -628,19 +626,20 @@ export default function App() {
 
         {showTransmute && (
           <MonsterSelectionOverlay 
-            title="TRANSMUTE NEW MONSTER (30 XP)"
+            title={`TRANSMUTE NEW MONSTER (${gameState.rules.xp_cost_transmutation_full} XP)`}
             options={transmutationOptions}
             canCancel={true}
             onCancel={() => setShowTransmute(false)}
-            onSelect={(monster) => { sendAction('TRANSMUTE_MONSTER', { monsterId: monster.id }); setShowTransmute(false); }} 
+            onSelect={(monster) => { sendAction('TRANSMUTE_MONSTER_DURING_RAISING', { monster_id: monster.id }); setShowTransmute(false); }}
           />
         )}
 
         {showDiscard && (
            <DiscardDraftOverlay 
              discardPile={gameState.river_discard_pile} 
+             xp_cost={gameState.rules.xp_cost_draft_river_discard}
              onClose={() => setShowDiscard(false)} 
-             onSelect={(idx) => { sendAction('DRAFT_DISCARD', { index: idx }); setShowDiscard(false); }} 
+             onSelect={(idx) => { sendAction('DRAFT_DISCARD', { selected_indices: [idx] }); setShowDiscard(false); }}
            />
         )}
 
@@ -649,7 +648,7 @@ export default function App() {
           onSubmit={(gold_amount, experience_points) => sendAction('DISTRIBUTE_WORK', {
             gold_amount,
             experience_points
-          })} 
+          })}
         />
 
         {(gameState.current_phase === 'DECK_BUILDING' || (gameState.current_phase === 'FREEPLAY_DRAFT' && gameState.freeplay_enabled)) && (
@@ -658,7 +657,7 @@ export default function App() {
               ? `FREEPLAY:${gameState.battleNumber || 0}`
               : `${gameState.deckBuildingMode || 'INITIAL'}:${gameState.battleNumber || 0}:${(myState.selectedHeartIds || []).join(',')}`}
             draftPool={myState.draft_pool_cards}
-                        minimumSize={gameState.minMonsterHeartSize}
+            minimumSize={gameState.rules.minimum_monster_heart_size}
             isReady={myState.is_ready} 
             initialHeartIds={myState.selectedHeartIds || []}
             mandatoryHeartCardId={myState.bonusHeartCardId}
@@ -726,7 +725,7 @@ export default function App() {
 
         <PendingInteractionOverlay
           key={gameState.pendingInteraction
-            ? `${gameState.pendingInteraction.type}:${gameState.pendingInteraction.card?.instanceId || gameState.pendingInteraction.card?.id || gameState.pendingInteraction.damageTaken || ''}`
+            ? `${gameState.pendingInteraction.type}:${gameState.pendingInteraction.card?.instance_id || gameState.pendingInteraction.card?.id || gameState.pendingInteraction.damageTaken || ''}`
             : 'no-interaction'}
           interaction={gameState.pendingInteraction}
           role={role}
@@ -741,15 +740,15 @@ export default function App() {
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 6000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
             <div style={{ background: 'white', border: '2px solid black', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <strong>Place {selectedCard.name} in field zone {placementFieldIndex + 1}</strong>
-              {selectedCard.subType !== 'GEOMANCY' && (
+              {selectedCard.sub_type !== 'GEOMANCY' && (
                 <button
                   disabled={!isMyTurn
                     || gameState.pendingInteraction
-                    || (selectedCard.subType === 'TREASURE' || selectedCard.type === 'TREASURE'
+                    || (selectedCard.sub_type === 'TREASURE' || selectedCard.type === 'TREASURE'
                       ? !selectedBattleOptions?.fieldSlots.includes(placementFieldIndex)
                       : !selectedBattleOptions?.canPlay)}
                   onClick={() => {
-                  if (selectedCard.subType === 'TREASURE' || selectedCard.type === 'TREASURE') {
+                  if (selectedCard.sub_type === 'TREASURE' || selectedCard.type === 'TREASURE') {
                     sendAction('PLACE_CARD', { cardIndex: selectedHandIdx, zoneIndex: placementFieldIndex, faceUp: true });
                   } else {
                     sendAction('PLAY_CARD', { cardIndex: selectedHandIdx });
@@ -882,7 +881,7 @@ export default function App() {
             <strong>{selectedDamageTarget ? 'OPPONENT - DAMAGE TARGET' : 'OPPONENT'}</strong>
             | G: {oppState.gold_amount} <GMStatAdjust playerId={oppRole} stat="gold_amount" current={oppState.gold_amount} sendAction={sendAction} gmMode={gmMode} />
             | XP: {oppState.experience_points} <GMStatAdjust playerId={oppRole} stat="experience_points" current={oppState.experience_points} sendAction={sendAction} gmMode={gmMode} />
-            | HP: {renderHP(oppState.stats?.current)} <GMStatAdjust playerId={oppRole} stat="vitality" current={oppState.stats?.current?.vitality} sendAction={sendAction} gmMode={gmMode} />
+            | HP: {renderHP(oppState.stats.current)} <GMStatAdjust playerId={oppRole} stat="vitality" current={oppState.stats.current.vitality} sendAction={sendAction} gmMode={gmMode} />
           </div>
           {gameState.current_phase === 'BATTLE' && (
             <div style={{ borderTop: '1px solid #ccc', paddingTop: '6px', marginTop: '4px' }}>
@@ -919,7 +918,7 @@ export default function App() {
             }}>
               {gameState.current_phase === 'RAISING' 
                 ? oppState.draft_pool_cards.map((card, idx) => (
-                    <GameCard key={idx} card={card} isFaceDown={!card.isPublic} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.draftPool`, idx, card, null)} />
+                    <GameCard key={idx} card={card} isFaceDown={!card.is_public} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.draftPool`, idx, card, null)} />
                   ))
                 : oppState.field_card_slots.map((card, idx) => (
                     <GameCard key={idx} card={card} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.fieldZones`, idx, card, null)} />
@@ -941,7 +940,7 @@ export default function App() {
                 <strong>TECH CARDS</strong>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 90px)', gap: '10px', justifyContent: 'center', margin: '10px auto', width: '490px', maxWidth: '100%' }}>
                   {(gameState.river_cards || []).map((card, idx) => (
-                    <GameCard key={card.instanceId || idx} card={card} gmMode={gmMode} onClick={() => handleCardClick('river', idx, card, () => canDraftThisTurn && sendAction('DRAFT_RIVER', { index: idx }))} />
+                    <GameCard key={card.instance_id} card={card} gmMode={gmMode} onClick={() => handleCardClick('river', idx, card, () => canDraftThisTurn && sendAction('DRAFT_RIVER', { index: idx }))} />
                   ))}
                 </div>
               </section>
@@ -949,12 +948,14 @@ export default function App() {
                 <strong>ITEMS</strong>
                 <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}>
                   {(gameState.item_market_cards || []).map((item, idx) => {
-                    const itemCost = Number.parseInt(item.cost, 10);
-                    const canAfford = myState.gold_amount >= itemCost
-                      && myState.inventory_items.length < gameState.maximum_inventory_item_count;
+                    if (!Number.isSafeInteger(item.cost) || item.cost < 0) {
+                      throw new Error(`Invalid gold cost for item ${item.id}.`);
+                    }
+                    const canAfford = myState.gold_amount >= item.cost
+                      && myState.inventory_items.length < gameState.rules.maximum_inventory_items;
                     return (
                       <GameCard
-                        key={item.id}
+                        key={item.instance_id}
                         card={item}
                                                 costColor={canAfford ? UI_COLORS.TEXT_DEFAULT : UI_COLORS.HP_LOW}
                         onClick={() => isMyTurn && canAfford && sendAction('BUY_ITEM', { index: idx })}
@@ -979,14 +980,14 @@ export default function App() {
                   onClick={() => {
                       handleCardClick('centerAbodes', idx, abode.geomancyOnTop, () => {
                         if (isMyTurn
-                            && selectedCard?.subType === 'GEOMANCY'
+                            && selectedCard?.sub_type === 'GEOMANCY'
                             && selectedBattleOptions?.abodeSlots.includes(idx)) {
                           sendAction('PLAY_GEOMANCY', {
                             cardIndex: selectedHandIdx,
                             abodeSlot: idx
                           });
                           setSelectedHandIdx(null);
-                        } else if (isMyTurn && abode.geomancyOnTop?.controllerId === role) {
+                        } else if (isMyTurn && abode.geomancyOnTop?.controller_id === role) {
                           setGeomancyActionIndex(idx);
                         }
                       });
@@ -1019,7 +1020,7 @@ export default function App() {
           </section>
           {gameState.current_phase === 'RAISING' && ( 
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', marginBottom: '10px', flexWrap: 'wrap', alignItems: 'center' }}> 
-              <button style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b' }} onClick={() => sendAction('SKIP_RAISING')}>SKIP RAISING PHASE</button>
+              <button style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b', cursor: isMyTurn ? 'pointer' : 'not-allowed' }} disabled={!isMyTurn} onClick={() => sendAction('SKIP_RAISING')}>SKIP RAISING PHASE</button>
               <button style={{ border: '1px solid black', padding: '5px', cursor: canTakeMainAction ? 'pointer' : 'not-allowed' }} disabled={!canTakeMainAction} onClick={() => sendAction('WORK')}>WORK</button>
               <button style={{ border: '1px solid black', padding: '5px', cursor: canTakeMainAction ? 'pointer' : 'not-allowed' }} disabled={!canTakeMainAction} onClick={() => sendAction('REST')}>REST</button>
               {myState.has_taken_main_raising_action && <strong>Main action used this turn.</strong>}
@@ -1028,23 +1029,23 @@ export default function App() {
                 <select value={selectedStat} onChange={(e) => setSelectedStat(e.target.value)} style={{ border: 'none', outline: 'none', padding: '5px' }}>
                   <option value="power">POWER</option>
                   <option value="resolve">RESOLVE</option>
-                  <option value="speed">SPD</option>
                   <option value="mana">MANA</option>
                   <option value="faith">FAITH</option>
+                  <option value="speed">SPEED</option>
                   <option value="maximum_vitality">VITALITY</option>
                 </select>
-                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.experience_points >= 10) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.experience_points < 10} onClick={() => sendAction('LEVEL_UP', { stat: selectedStat })}>+1 STAT (10 XP)</button>
+                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.experience_points >= gameState.rules.xp_cost_level_up) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.experience_points < gameState.rules.xp_cost_level_up} onClick={() => sendAction('LEVEL_UP', { stat: selectedStat })}>+1 STAT ({gameState.rules.xp_cost_level_up} XP)</button>
               </div>
 
               <div style={{ display: 'flex', border: '1px solid black' }}>
                 <select value={selectedAlign} onChange={(e) => setSelectedAlign(e.target.value)} style={{ border: 'none', outline: 'none', padding: '5px' }}>
-                  {alignmentOptions.map(el => <option key={el} value={el}>{el}</option>)}
+                  {gameState.rules.alignments.map(el => <option key={el} value={el}>{el}</option>)}
                 </select>
-                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.experience_points >= 15) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.experience_points < 15} onClick={() => sendAction('TRANSMUTE_ALIGNMENT_DURING_RAISING', { alignment: selectedAlign })}>NEW ALIGNMENT (15 XP)</button>
+                <button style={{ borderLeft: '1px solid black', border: 'none', padding: '5px', cursor: (isMyTurn && myState.experience_points >= gameState.rules.xp_cost_transmutation_alignment) ? 'pointer' : 'not-allowed', backgroundColor: '#eee' }} disabled={!isMyTurn || myState.experience_points < gameState.rules.xp_cost_transmutation_alignment} onClick={() => sendAction('TRANSMUTE_ALIGNMENT_DURING_RAISING', { alignment: selectedAlign })}>NEW ALIGNMENT ({gameState.rules.xp_cost_transmutation_alignment} XP)</button>
               </div>
 
-              <button style={{ border: '1px solid black', padding: '5px', cursor: (canDraftThisTurn && myState.experience_points >= 20) ? 'pointer' : 'not-allowed' }} disabled={!canDraftThisTurn || myState.experience_points < 20} onClick={() => setShowDiscard(true)}>DRAFT CARD (20 XP)</button>
-              <button style={{ border: '1px solid black', padding: '5px', cursor: (isMyTurn && myState.experience_points >= 30) ? 'pointer' : 'not-allowed' }} disabled={!isMyTurn || myState.experience_points < 30} onClick={() => setShowTransmute(true)}>NEW MONSTER (30 XP)</button> 
+              <button style={{ border: '1px solid black', padding: '5px', cursor: (canDraftThisTurn && myState.experience_points >= gameState.rules.xp_cost_draft_river_discard) ? 'pointer' : 'not-allowed' }} disabled={!canDraftThisTurn || myState.experience_points < gameState.rules.xp_cost_draft_river_discard} onClick={() => setShowDiscard(true)}>DRAFT CARD ({gameState.rules.xp_cost_draft_river_discard} XP)</button>
+              <button style={{ border: '1px solid black', padding: '5px', cursor: (isMyTurn && myState.experience_points >= gameState.rules.xp_cost_transmutation_full) ? 'pointer' : 'not-allowed' }} disabled={!isMyTurn || myState.experience_points < gameState.rules.xp_cost_transmutation_full} onClick={() => setShowTransmute(true)}>NEW MONSTER ({gameState.rules.xp_cost_transmutation_full} XP)</button>
             </div> 
           )}  
 
@@ -1054,6 +1055,7 @@ export default function App() {
               turnNumber={gameState.turnNumber}
               isEnabled={isMyTurn && !gameState.pendingInteraction}
               selectedAlign={selectedAlign}
+              alignment_options={gameState.rules.alignments}
               onAlignChange={setSelectedAlign}
               sendAction={sendAction}
             />
@@ -1085,7 +1087,7 @@ export default function App() {
                     return <GameCard
                       key={idx}
                       card={card}
-                      isFaceDown={card?.isFaceDown}
+                      isFaceDown={card?.is_face_down}
                       faceDownImage={myState.faceDownCardBackImage}
                       isTarget={isTarget}
                                             highlightColor={isTarget ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
@@ -1126,8 +1128,8 @@ export default function App() {
           <div style={{ textAlign: 'center', fontSize: '12px', marginTop: '5px' }}> 
             <strong>YOU</strong> | G: {myState.gold_amount}{' '}
             <GMStatAdjust playerId={role} stat="gold_amount" current={myState.gold_amount} sendAction={sendAction} gmMode={gmMode} /> | XP: {myState.experience_points}{' '}
-            <GMStatAdjust playerId={role} stat="experience_points" current={myState.experience_points} sendAction={sendAction} gmMode={gmMode} /> | HP: {renderHP(myState.stats?.current)}{' '}
-            <GMStatAdjust playerId={role} stat="vitality" current={myState.stats?.current?.vitality} sendAction={sendAction} gmMode={gmMode} />
+            <GMStatAdjust playerId={role} stat="experience_points" current={myState.experience_points} sendAction={sendAction} gmMode={gmMode} /> | HP: {renderHP(myState.stats.current)}{' '}
+            <GMStatAdjust playerId={role} stat="vitality" current={myState.stats.current.vitality} sendAction={sendAction} gmMode={gmMode} />
           </div> 
         </div>  
 
@@ -1140,7 +1142,7 @@ export default function App() {
                 const cardCostColor = cardOptions?.canPayCost === false ? UI_COLORS.HP_LOW : undefined;
                 return (
                 <GameCard
-                  key={card.instanceId || idx}
+                  key={card.instance_id}
                   card={card}
                   isSelected={selectedHandIdx === idx}
                   gmMode={gmMode}

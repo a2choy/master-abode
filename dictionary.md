@@ -40,7 +40,7 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 | **Treasure** | A persistent Field card. The engine allows its owner to activate it once per Battle turn, and it remains on the Field after activation. |
 | **Counter** | A card subtype commonly used for face-down responses. Its exact response timing and effect depend on its handler and the response rules. |
 | **Interrupt / response** | An effect played during a permitted response window rather than as the active player's ordinary card play. Whether an interrupt is enabled depends on the rules and card. |
-| **Resolve an effect** | Apply the result defined by the card's `effectType`, parameters, and any required choices. A prompt is part of resolution when the card asks the player to choose a target or option. |
+| **Resolve an effect** | Apply the result defined by the card's `effect_type`, parameters, and any required choices. A prompt is part of resolution when the card asks the player to choose a target or option. |
 | **Pending interaction / choice prompt** | A choice the game is waiting for before it can continue an effect or other game event. The server validates the submitted choice; the client prompt only presents the available options. |
 | **Target** | The player, card, stat, Field slot, or Abode that an effect is allowed to affect. Only the targets listed by that effect are valid. |
 
@@ -94,7 +94,7 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 |---|---|
 | **Tech card** | A card in the card database that may be placed in a Monster Heart and played from Hand. `cards.js` stores the card's name, subtype, cost, effect type, parameters, and log text. |
 | **Subtype** | The play category, such as ATTACK, SPELL, INSTANT, GEOMANCY, or TREASURE. Subtype affects when/how a card can be played. |
-| **`effectType`** | The resolver category used by the engine to select the card's generic effect implementation. |
+| **`effect_type`** | The resolver category used by the engine to select the card's generic effect implementation. |
 | **`params`** | Configuration values for an effect, such as a dice expression, amount, target Alignment, scaling rule, or list of choices. |
 | **`CUSTOM_HANDLER`** | An effect category delegated to a card-specific handler rather than the generic resolver. These cards are being reviewed separately. |
 | **Dice expression** | A notation such as `1d4` or `2d4`: roll the indicated number of dice with the indicated number of sides and total the result, subject to any specified bonuses. |

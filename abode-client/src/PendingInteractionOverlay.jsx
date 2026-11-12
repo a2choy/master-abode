@@ -52,8 +52,8 @@ const ReactionPrompt = ({ interaction, hand, onReaction, onInterrupt }) => (
       </button>
     ))}
     {interaction.allowInterruptPlays && hand
-      .map((card, index) => card.canInterrupt ? (
-        <button key={`interrupt-${card.instanceId || card.id || index}`} onClick={() => onInterrupt(index)}>
+      .map((card, index) => card.can_interrupt ? (
+        <button key={`interrupt-${card.instance_id}`} onClick={() => onInterrupt(index)}>
           Interrupt with {card.name}
         </button>
       ) : null)}
@@ -473,7 +473,7 @@ const MonsterAbilityPrompt = ({ interaction, onResolve }) => {
 
 const FieldCardActionPrompt = ({ card, canActivate, canAct, onActivate, onDiscard, onClose }) => (
   <>
-    <h2 style={{ margin: 0 }}>{card?.isFaceDown ? 'FACE-DOWN CARD' : card?.name}</h2>
+    <h2 style={{ margin: 0 }}>{card?.is_face_down ? 'FACE-DOWN CARD' : card?.name}</h2>
     {canActivate && <button disabled={!canAct} onClick={onActivate}>Activate this Tech</button>}
     <button disabled={!canAct} onClick={onDiscard}>Discard to Reliquary</button>
     <button onClick={onClose}>Cancel</button>
@@ -497,7 +497,7 @@ const ItemStatChoicePrompt = ({ interaction, onResolve }) => (
   <>
     <h2 style={{ margin: 0 }}>{interaction.item.name}</h2>
     <div>Choose a stat to {interaction.type === 'ITEM_LEVEL_UP' ? 'increase' : 'decrease'}.</div>
-    {['power', 'resolve', 'speed', 'mana', 'faith', 'maxVitality', 'vitality'].map(stat => (
+    {['power', 'resolve', 'speed', 'mana', 'faith', 'maximum_vitality', 'vitality'].map(stat => (
       <button key={stat} onClick={() => onResolve({ stat })}>
         {interaction.type === 'ITEM_LEVEL_UP' ? '+' : '-'}1 {stat.toUpperCase()}
       </button>
@@ -669,7 +669,7 @@ const CounterAttackSearchPrompt = ({ interaction, onResolve }) => (
     <CardTileGrid
       cards={interaction.attacks.map(item => ({
         key: item.index,
-        card: item.card || { name: item.name, subType: 'ATTACK' },
+        card: item.card || { name: item.name, sub_type: 'ATTACK' },
         value: item.index
       }))}
       minSelectable={1}
