@@ -42,7 +42,7 @@ const GAME_RULES = {
   // ==========================================
   BATTLE_STARTING_DRAW_COUNT: 2,
   BATTLE_FIRST_TURN_DAMAGE_IMMUNITY: true,
-  ATTACK_HEAL_ROUND_UP: true,
+  ROUND_UP: true,
   // Interrupt-speed plays require ENABLE_OPPONENT_INTERRUPT_PLAYS and a card's canInterrupt flag.
   ENABLE_OPPONENT_INTERRUPT_PLAYS: false,
   DECKOUT_RESHUFFLE_VITALITY_PENALTY: 1,

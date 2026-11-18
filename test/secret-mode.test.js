@@ -111,6 +111,31 @@ test('secret room supports mirror selection, custom Raising, and regular deck bu
   assert.equal(game.current_phase, GAME_PHASES.BATTLE);
   assert.equal(game.players.p1.stats.current.power, 20);
   assert.equal(game.players.p2.stats.current.power, 11);
+
+  const active_id = game.active_player_id;
+  const active_socket = active_id === 'p1' ? p1 : p2;
+  const other_socket = active_id === 'p1' ? p2 : p1;
+  const active_player = game.players[active_id];
+  const faith_before = active_player.stats.current.faith;
+  active_player.hand_cards.unshift({
+    ...structuredClone(card_database.techs.find(card => card.id === 'T014')),
+    owner_id: active_id, instance_id: 'socket-ritual'
+  });
+  const active_choice = wait_for_state(active_socket, state => state.game.pending_interaction?.type === 'BATTLE_CHOICE');
+  const other_choice = wait_for_state(other_socket, state => state.game.pending_interaction?.type === 'BATTLE_CHOICE');
+  assert.equal((await action(active_socket, 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  })).success, true);
+  const [active_view, other_view] = await Promise.all([active_choice, other_choice]);
+  assert.deepEqual(active_view.game.pending_interaction.options.map(option => option.id), ['mana', 'faith']);
+  assert.equal(other_view.game.pending_interaction.options, undefined);
+  const finished_choice = wait_for_state(active_socket, state => (
+    state.game.pending_interaction === null
+      && state.game.players[active_id].reliquary_cards.some(card => card.instance_id === 'socket-ritual')
+  ));
+  assert.equal((await action(active_socket, 'RESOLVE_INTERACTION', { choice: 'faith' })).success, true);
+  await finished_choice;
+  assert.equal(active_player.stats.current.faith, faith_before + 1);
 });
 
 test('normal rooms do not use secret routing and the secret mode can be disabled', t => {

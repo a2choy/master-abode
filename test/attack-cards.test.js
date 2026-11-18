@@ -135,7 +135,7 @@ for (const [card_id, hit_threshold, crit_threshold, speed_multiplier] of [
             expected_damage = Math.max(0, attacker_power - 2 + forest_count - defender_resolve);
             if (outcome === 'CRIT') {
               const half_damage = expected_damage / 2;
-              expected_attacker_vitality += GAME_RULES.ATTACK_HEAL_ROUND_UP
+              expected_attacker_vitality += GAME_RULES.ROUND_UP
                 ? Math.ceil(half_damage) : Math.floor(half_damage);
               expected_effects.push(['HEAL_DAMAGE', 'p1', 'after_damage', 'vitality', 40, expected_attacker_vitality]);
             }
@@ -306,8 +306,8 @@ test('set Attacks can only be activated on a later turn and use the same resolut
   assert.equal(player.reliquary_cards[0].instance_id, 'set-slash');
 });
 
-test('other Tech subtypes fail without moving cards', () => {
-  for (const id of ['T001', 'T013', 'T020', 'T021', 'T057']) {
+test('unimplemented Tech subtypes fail without moving cards', () => {
+  for (const id of ['T001', 'T020', 'T036']) {
     const game = battle_game();
     game.players.p1.hand_cards.push({ ...card(id), owner_id: 'p1', instance_id: id });
     const before = structuredClone(game);
@@ -687,10 +687,10 @@ test('stat changes use Mana and Faith helpers and can affect maximum Vitality', 
 
 test('Drain Root heals based on actual damage and the configured rounding direction', t => {
   t.mock.method(Math, 'random', () => 10 / 20);
-  const original_rounding = GAME_RULES.ATTACK_HEAL_ROUND_UP;
-  t.after(() => { GAME_RULES.ATTACK_HEAL_ROUND_UP = original_rounding; });
+  const original_rounding = GAME_RULES.ROUND_UP;
+  t.after(() => { GAME_RULES.ROUND_UP = original_rounding; });
   for (const round_up of [true, false]) {
-    GAME_RULES.ATTACK_HEAL_ROUND_UP = round_up;
+    GAME_RULES.ROUND_UP = round_up;
     const game = battle_game();
     const forest = count_alignment(game, ['FOREST']);
     game.players.p1.stats.current.power = 7 - forest;

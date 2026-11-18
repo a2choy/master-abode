@@ -25,7 +25,7 @@ const formatCardCost = (cost) => {
   return parts.length ? parts.join(', ') : 'Special cost';
 };
 
-const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, isSelected, isTarget, highlightColor, gmMode, costColor, allowFaceDownPreview, disablePreview = false }) => {
+const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, isSelected, isTarget, is_board_target, highlightColor, gmMode, costColor, allowFaceDownPreview, disablePreview = false }) => {
   const [preview, setPreview] = useState(null);
   const hoverTimer = useRef(null);
   const cardIsFaceDown = Boolean(isFaceDown || card?.is_face_down);
@@ -34,7 +34,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
   const displayedEffect = card?.description || card?.effect_text || card?.log_template;
   const baseStyle = {
     width: '90px', height: '130px',
-    border: isSelected ? '3px solid black' : isTarget ? '2px dashed black' : (gmMode ? '1px solid red' : '1px solid black'),
+    border: is_board_target ? '4px solid #16a34a' : isSelected ? '3px solid black' : isTarget ? '2px dashed black' : (gmMode ? '1px solid red' : '1px solid black'),
     display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', 
     textAlign: 'center', padding: '5px', boxSizing: 'border-box', cursor: onClick ? 'pointer' : 'default', 
     backgroundColor: isSelected ? BATTLE_HIGHLIGHTS.SELECTED_CARD : highlightColor || (isTarget ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : 'white'),
@@ -55,6 +55,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
       const width = 280;
       const height = 420;
       setPreview({
+        card,
         left: Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8)),
         top: Math.max(8, Math.min(rect.top + rect.height / 2 - height / 2, window.innerHeight - height - 8))
       });
@@ -66,11 +67,22 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
   };
   useEffect(() => () => {
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
-  }, []);
+  }, [card?.instance_id, card?.id, card?.name]);
+
+  const is_previewed_card = preview && card
+    && preview.card.instance_id === card.instance_id
+    && preview.card.id === card.id
+    && preview.card.name === card.name;
 
   if (cardIsFaceDown && !gmMode && !allowFaceDownPreview) {
     return (
-      <div onClick={onClick} style={{ ...baseStyle, padding: 0, backgroundColor: '#222' }}>
+      <div onClick={onClick} role={is_board_target ? 'button' : undefined}
+        aria-label={is_board_target ? 'Select face-down card' : undefined}
+        tabIndex={is_board_target ? 0 : undefined}
+        onKeyDown={is_board_target ? event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick(); }
+        } : undefined}
+        style={{ ...baseStyle, padding: 0, backgroundColor: '#222' }}>
         <img src={faceDownImage} alt="Face-down card" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       </div>
     );
@@ -84,11 +96,17 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
         onMouseLeave={handleMouseLeave}
         onFocus={handleMouseEnter}
         onBlur={handleMouseLeave}
-        tabIndex={card && (!cardIsFaceDown || allowFaceDownPreview) ? 0 : undefined}
+        role={is_board_target ? 'button' : undefined}
+        aria-label={is_board_target ? `Select ${cardIsFaceDown ? 'face-down card' : card.name}` : undefined}
+        tabIndex={is_board_target || (card && (!cardIsFaceDown || allowFaceDownPreview)) ? 0 : undefined}
+        onKeyDown={is_board_target ? event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick(); }
+        } : undefined}
         style={{
           ...baseStyle,
           padding: 0,
-          ...(cardIsFaceDown && gmMode ? { backgroundColor: '#e5e7eb', border: '2px solid #9ca3af', color: '#4b5563' } : {})
+          ...(cardIsFaceDown && gmMode ? { backgroundColor: '#e5e7eb', color: '#4b5563',
+            ...(is_board_target ? {} : { border: '2px solid #9ca3af' }) } : {})
         }}
       >
       {cardIsFaceDown ? (
@@ -110,7 +128,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
         </>
       )}
       </div>
-      {preview && createPortal(
+      {is_previewed_card && createPortal(
         <div
           aria-hidden="true"
           style={{

@@ -49,10 +49,25 @@ function create_player_state_view(game, requesting_player_id) {
   view.abode_deck = [];
   view.pending_interaction_stack = [];
   if (view.pending_interaction && view.pending_interaction.type === 'BATTLE_CHOICE') {
-    const { type, player_id, options } = view.pending_interaction;
+    const { type, player_id, options, selection, number, continuation } = view.pending_interaction;
     view.pending_interaction = { type, player_id };
+    if (continuation.type === 'CARD_EFFECT'
+        && (['DISCARD_TARGET', 'TERRAFORM_TARGET', 'SHUFFLE_ALIGNMENT_TARGET', 'SHUFFLE_ABODE_TARGET', 'SHUFFLE_MATCHING_TARGET']
+          .includes(continuation.context.step)
+          || (continuation.context.step === 'ACTION_CHOICE' && options.every(option => (
+            option.id === 'DONE' || option.target || (option.action_id && Number.isInteger(option.index))
+          ))))) {
+      view.pending_interaction.presentation = 'BOARD_TARGETS';
+    }
     if (player_id === requesting_player_id) {
-      view.pending_interaction.options = options.map(({ id, label }) => ({ id, label }));
+      if (number) {
+        view.pending_interaction.number = number;
+      } else {
+        view.pending_interaction.options = options.map(({ id, label, disabled }) => (
+          disabled === undefined ? { id, label } : { id, label, disabled }
+        ));
+        view.pending_interaction.selection = selection;
+      }
     }
   }
 

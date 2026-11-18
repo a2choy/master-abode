@@ -74,6 +74,37 @@ function format_attack_effect(game, effect) {
   throw new Error(`Unsupported Attack log effect: ${effect.type}`);
 }
 
+function format_dice_rolls(dice_rolls) {
+  return dice_rolls.map(dice => {
+    const rolls = dice.rolls.map(roll => `${roll.raw} + ${roll.bonus} = ${roll.value}`).join(', ');
+    return `Player ${dice.player_id} ${dice.purpose} ${dice.expression}: [${rolls}] = ${dice.total}`;
+  }).join('; ');
+}
+
+function format_card_choice_effect(game, effect) {
+  if (effect.type === 'PAYMENT') return `paid ${effect.amount} ${effect.resource}`;
+  if (effect.type === 'STAT_BONUS') return `gained ${effect.amount} ${effect.stat} for Attack calculations this turn`;
+  if (effect.type === 'BONUS') {
+    return `gave Player ${game.players[effect.target_id].name} ${effect.amount} ${effect.bonus.replace('_', ' ')} for ${effect.remaining_uses} use(s)`;
+  }
+  if (effect.type === 'STAT_CHANGE') {
+    const verb = effect.amount < 0 ? 'lost' : 'gained';
+    return `${verb} ${Math.abs(effect.amount)} ${effect.stat} (${effect.before} -> ${effect.after})`;
+  }
+  if (effect.type === 'DISCARD') return `discarded ${effect.target}`;
+  if (effect.type === 'DRAW') return `drew ${effect.count} ${effect.count === 1 ? 'card' : 'cards'}`;
+  if (effect.type === 'DAMAGE') {
+    const damage_type = effect.damage_type[0] + effect.damage_type.slice(1).toLowerCase();
+    return `dealt ${effect.damage} ${damage_type} damage to Player ${game.players[effect.target_id].name}`;
+  }
+  if (effect.type === 'TERRAFORM') return `terraformed Abode ${effect.index + 1} to ${effect.alignment}`;
+  if (effect.type === 'ALIGNMENT') return `changed Monster Alignment to ${effect.alignment}`;
+  if (effect.type === 'SHUFFLE_ALIGNMENT') return `shuffled ${effect.target}`;
+  if (effect.type === 'SHUFFLE_ABODE') return `shuffled Abode ${effect.index + 1}`;
+  if (effect.type === 'SEARCH') return 'added a card from the Heart to the Hand';
+  throw new Error(`Unsupported card choice log effect: ${effect.type}`);
+}
+
 function log_action(game, player, action, payload, result) {
   let text = '';
   switch (action) {
@@ -113,12 +144,47 @@ function log_action(game, player, action, payload, result) {
     case 'PLAY_CARD':
       text = `Player ${player.name} played ${card_database.techs.find(card => card.id === result.card_id).name}.`;
       break;
+    case 'PLAY_GEOMANCY_ALIGNMENT':
+      text = `Player ${player.name} played ${card_database.techs.find(card => card.id === result.card_id).name} and set their Monster's Alignment to ${result.alignment}.`;
+      break;
+    case 'TRIGGER_EFFECT': {
+      const name = card_database.techs.find(card => card.id === result.card_id).name;
+      const details = [format_dice_rolls(result.dice_rolls), ...result.effects.map(effect => format_card_choice_effect(game, effect))]
+        .filter(Boolean);
+      text = `Player ${player.name} resolved ${name}: ${details.join('; ')}.`;
+      break;
+    }
+    case 'PLAY_EFFECT': {
+      const name = card_database.techs.find(card => card.id === result.card_id).name;
+      const details = [];
+      if (result.payment !== null) {
+        const payments = Array.isArray(result.payment) ? result.payment : [result.payment];
+        details.push(...payments.map(payment => `paid ${payment.amount} ${payment.resource}`));
+      }
+      const dice_text = format_dice_rolls(result.dice_rolls);
+      if (dice_text) details.push(dice_text);
+      if (result.type === 'NO_EFFECT') {
+        details.push(`no effect: no ${result.alignment} Alignment`);
+      } else if (result.type === 'STAT_CHANGE') {
+        const verb = result.amount < 0 ? 'lost' : 'gained';
+        details.push(`${verb} ${Math.abs(result.amount)} ${result.stat} (${result.before} -> ${result.after})`);
+      } else if (result.type === 'HEAL') {
+        details.push(result.amount < 0
+          ? `lost ${-result.amount} Vitality while healing (${result.before} -> ${result.after})`
+          : `healed ${result.amount} Vitality (${result.before} -> ${result.after})`);
+      } else if (result.type === 'DAMAGE') {
+        details.push(`dealt ${result.damage} Spell damage to Player ${game.players[result.target_id].name}`);
+      } else if (result.type === 'CHOICE_EFFECT') {
+        details.push(...result.effects.map(effect => format_card_choice_effect(game, effect)));
+      } else {
+        throw new Error(`Unsupported card log effect: ${result.type}`);
+      }
+      text = `Player ${player.name} played ${name}: ${details.join('; ')}.`;
+      break;
+    }
     case 'PLAY_ATTACK': {
       const name = card_database.techs.find(card => card.id === result.card_id).name;
-      const dice_text = result.dice_rolls.map(dice => {
-        const rolls = dice.rolls.map(roll => `${roll.raw} + ${roll.bonus} = ${roll.value}`).join(', ');
-        return `Player ${dice.player_id} ${dice.purpose} ${dice.expression}: [${rolls}] = ${dice.total}`;
-      }).join('; ');
+      const dice_text = format_dice_rolls(result.dice_rolls);
       const before_effects = result.effect_changes
         .filter(effect => effect.timing === 'before_damage').map(effect => format_attack_effect(game, effect));
       const after_effects = result.effect_changes

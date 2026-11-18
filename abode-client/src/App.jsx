@@ -160,8 +160,17 @@ const getHeartCount = (player, phase) => (
     : player.monster_heart_cards.length
 );
 
+const has_opponent_damage_effect = effect => {
+  if (effect.type === 'DAMAGE') return effect.target === 'OPPONENT';
+  if (effect.type === 'ROLL_DAMAGE') return has_opponent_damage_effect(effect.damage);
+  if (effect.type === 'CHOOSE') return Object.values(effect.actions).some(has_opponent_damage_effect);
+  if (effect.type === 'ACTION_CHOICE') return effect.options.some(option => has_opponent_damage_effect(option.effect));
+  return false;
+};
+
 const hasOpponentDamageTarget = card => card?.sub_type === 'ATTACK'
   || ['DEAL_SPELL_DAMAGE', 'DISCARD_AND_DAMAGE'].includes(card?.effect_type)
+  || (card?.effect_type === 'CARD_EFFECTS' && card.params.effects.some(has_opponent_damage_effect))
   || Boolean(card?.params?.damage_dice || card?.params?.end_turn_damage_scaling)
   || Boolean(card?.params?.choices?.includes('damage'))
   || /damage/i.test(card?.log_template || '');
@@ -274,6 +283,66 @@ const MonsterSelectionOverlay = ({ options, onSelect, isReady, title = "SELECT Y
       </div>
       {canCancel && <button onClick={onCancel} style={{ marginTop: '20px', padding: '10px 20px', cursor: 'pointer' }}>Cancel</button>}
     </div>
+  );
+};
+
+const BattleNumberChoice = ({ number, onSubmit }) => {
+  const [text, set_text] = useState(String(number.minimum));
+  const [slider_value, set_slider_value] = useState(number.minimum);
+  const value = Number(text);
+  const valid = text.trim() !== '' && Number.isInteger(value)
+    && value >= number.minimum && value <= number.maximum;
+  const update_text = next_text => {
+    set_text(next_text);
+    const next_value = Number(next_text);
+    if (next_text.trim() !== '' && Number.isInteger(next_value)
+        && next_value >= number.minimum && next_value <= number.maximum) {
+      set_slider_value(next_value);
+    }
+  };
+  return (
+    <>
+      <label>
+        {number.resource} to pay ({number.minimum}–{number.maximum})
+        <input type="range" aria-label={`${number.resource} payment slider`}
+          min={number.minimum} max={number.maximum} step="1" value={slider_value}
+          onChange={event => update_text(event.target.value)} />
+      </label>
+      <input type="number" aria-label={`${number.resource} payment amount`}
+        min={number.minimum} max={number.maximum} step="1" value={text}
+        onChange={event => update_text(event.target.value)} />
+      <button type="button" disabled={!valid} onClick={() => onSubmit(value)}>Submit</button>
+    </>
+  );
+};
+
+const BattleChoiceOverlay = ({ interaction, role, onSubmit }) => {
+  const [selected, set_selected] = useState([]);
+  if (interaction.player_id !== role) {
+    return <strong>Waiting for the opponent to respond...</strong>;
+  }
+  if (interaction.number) return <BattleNumberChoice number={interaction.number} onSubmit={onSubmit} />;
+  const { minimum, maximum } = interaction.selection;
+  const toggle_option = id => set_selected(current => (
+    current.includes(id) ? current.filter(value => value !== id)
+      : current.length < maximum ? [...current, id] : current
+  ));
+  const can_submit = selected.length >= minimum && selected.length <= maximum;
+  return (
+    <>
+      {interaction.options.map(option => (
+        <button key={option.id} type="button" disabled={option.disabled}
+          aria-pressed={selected.includes(option.id)} onClick={() => toggle_option(option.id)}
+          style={{ background: 'white', border: selected.includes(option.id) ? '4px solid black' : '1px solid black',
+            padding: '10px', cursor: option.disabled ? 'not-allowed' : 'pointer' }}>
+          {option.label}
+        </button>
+      ))}
+      <button type="button" disabled={!can_submit} onClick={() => {
+        onSubmit(selected);
+        set_selected([]);
+      }}>Submit</button>
+    </>
   );
 };
 
@@ -673,6 +742,13 @@ export default function App() {
     && selectedBattleOptions?.canPlay
     && ['ATTACK', 'SPELL', 'INSTANT'].includes(selectedCard.sub_type)
     && hasOpponentDamageTarget(selectedCard));
+  const battle_choice = gameState.pending_interaction;
+  const board_targeting = battle_choice?.type === 'BATTLE_CHOICE'
+    && battle_choice.presentation === 'BOARD_TARGETS';
+  const board_options = board_targeting && battle_choice.player_id === role ? battle_choice.options : [];
+  const board_target_ids = new Set(board_options.map(option => option.id));
+  const finish_board_choice = board_options.find(option => option.id === 'DONE');
+  const select_board_target = choice => sendAction('RESOLVE_INTERACTION', { choice });
   return (
     <div style={{ display: 'flex', height: '100vh', width: '100vw', fontFamily: 'monospace', backgroundColor: 'white', color: 'black', margin: 0, padding: 0 }}>
       
@@ -799,16 +875,15 @@ export default function App() {
           </div>
         )}
 
-        {gameState.pending_interaction?.type === 'BATTLE_CHOICE' && (
+        {gameState.pending_interaction?.type === 'BATTLE_CHOICE' && !board_targeting && (
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
             <div style={{ background: 'white', padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {gameState.pending_interaction.player_id === role
-                ? gameState.pending_interaction.options.map(option => (
-                  <button key={option.id} onClick={() => sendAction('RESOLVE_INTERACTION', { choice: option.id })}>
-                    {option.label}
-                  </button>
-                ))
-                : <strong>Waiting for the opponent to respond...</strong>}
+              <BattleChoiceOverlay
+                key={JSON.stringify([gameState.pending_interaction.player_id, gameState.pending_interaction.options,
+                  gameState.pending_interaction.number])}
+                interaction={gameState.pending_interaction} role={role}
+                onSubmit={choice => sendAction('RESOLVE_INTERACTION', { choice })}
+              />
             </div>
           </div>
         )}
@@ -913,6 +988,9 @@ export default function App() {
             {actionError && <div role="alert" style={{ color: UI_COLORS.HP_LOW, fontWeight: 'bold' }}>{actionError}</div>}
           </div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+            {finish_board_choice && (
+              <button onClick={() => select_board_target(finish_board_choice.id)}>{finish_board_choice.label}</button>
+            )}
             <select
               aria-label="Choose face-down card color"
               value={selectedCardBack.key}
@@ -1017,9 +1095,15 @@ export default function App() {
                 ? oppState.draft_pool_cards.map((card, idx) => (
                     <GameCard key={idx} card={card} isFaceDown={!card.is_public} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.draftPool`, idx, card, null)} />
                   ))
-                : oppState.field_card_slots.map((card, idx) => (
-                    <GameCard key={idx} card={card} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.fieldZones`, idx, card, null)} />
-                  )) 
+                : oppState.field_card_slots.map((card, idx) => {
+                    const target_id = `FIELD:${oppRole}:${idx}`;
+                    const is_board_target = board_target_ids.has(target_id);
+                    return <GameCard key={idx} card={card} faceDownImage={oppState.faceDownCardBackImage}
+                      gmMode={gmMode} is_board_target={is_board_target}
+                      onClick={board_targeting
+                        ? (is_board_target ? () => select_board_target(target_id) : undefined)
+                        : () => handleCardClick(`players.${oppRole}.fieldZones`, idx, card, null)} />;
+                  })
               } 
             </div> 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}> 
@@ -1078,12 +1162,21 @@ export default function App() {
           ) : (
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}>
               {gameState.center_abode_slots.map((abode, idx) => {
-                const is_target = Boolean(selectedBattleOptions?.abodeSlots.includes(idx));
+                const is_target = !board_targeting && Boolean(selectedBattleOptions?.abodeSlots.includes(idx));
+                const abode_target_id = `ABODE:${idx}`;
+                const geomancy_target_id = `GEOMANCY:${idx}`;
+                const is_abode_target = board_target_ids.has(abode_target_id);
+                const is_geomancy_target = board_target_ids.has(geomancy_target_id);
                 const geomancy_stack = abode
                   ? [...abode.covered_geomancies, ...(abode.geomancy_on_top ? [abode.geomancy_on_top] : [])]
                   : [];
                 const stack_offset = geomancy_stack.length * 4;
                 const on_click = is_exposed_geomancy => {
+                  if (board_targeting) {
+                    const target_id = is_exposed_geomancy ? geomancy_target_id : abode_target_id;
+                    if (board_target_ids.has(target_id)) select_board_target(target_id);
+                    return;
+                  }
                   handleCardClick('center_abode_slots', idx, is_exposed_geomancy ? abode.geomancy_on_top : null, () => {
                     if (isMyTurn && selectedCard?.sub_type === 'GEOMANCY' && is_target) {
                       sendAction('PLAY_GEOMANCY', { cardIndex: selectedHandIdx, abodeSlot: idx });
@@ -1099,8 +1192,9 @@ export default function App() {
                       card={abode && { name: abode.base_alignment, image: ABODE_IMAGES[abode.base_alignment] }}
                       gmMode={gmMode}
                       isTarget={is_target}
+                      is_board_target={is_abode_target}
                       highlightColor={is_target ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
-                      onClick={() => on_click(false)}
+                      onClick={!board_targeting || is_abode_target ? () => on_click(false) : undefined}
                     />
                     {geomancy_stack.map((geomancy_card, stack_index) => {
                       const card_offset = (stack_index + 1) * 4;
@@ -1110,8 +1204,10 @@ export default function App() {
                             card={geomancy_card}
                             gmMode={gmMode}
                             isTarget={is_target}
+                            is_board_target={is_geomancy_target && stack_index === geomancy_stack.length - 1}
                             highlightColor={is_target ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
-                            onClick={() => on_click(stack_index === geomancy_stack.length - 1)}
+                            onClick={!board_targeting || (is_geomancy_target && stack_index === geomancy_stack.length - 1)
+                              ? () => on_click(stack_index === geomancy_stack.length - 1) : undefined}
                           />
                         </div>
                       );
@@ -1213,7 +1309,9 @@ export default function App() {
                     <GameCard key={idx} card={card} gmMode={gmMode} onClick={() => handleCardClick(`players.${role}.draftPool`, idx, card, null)} />
                   ))
                 : myState.field_card_slots.map((card, idx) => {
-                    const isTarget = Boolean(selectedBattleOptions?.fieldSlots.includes(idx));
+                    const target_id = `FIELD:${role}:${idx}`;
+                    const is_board_target = board_target_ids.has(target_id);
+                    const isTarget = !board_targeting && Boolean(selectedBattleOptions?.fieldSlots.includes(idx));
                     return <GameCard
                       key={idx}
                       card={card}
@@ -1221,9 +1319,11 @@ export default function App() {
                       allowFaceDownPreview
                       faceDownImage={myState.faceDownCardBackImage}
                       isTarget={isTarget}
+                      is_board_target={is_board_target}
                                             highlightColor={isTarget ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
                       gmMode={gmMode}
-                      onClick={() => handleCardClick(`players.${role}.fieldZones`, idx, card, () => {
+                      onClick={board_targeting ? (is_board_target ? () => select_board_target(target_id) : undefined)
+                        : () => handleCardClick(`players.${role}.fieldZones`, idx, card, () => {
                         if (!isMyTurn) return;
                         if (card) setFieldActionIndex(idx);
                         else if (isTarget) setPlacementFieldIndex(idx);

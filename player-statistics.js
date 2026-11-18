@@ -7,6 +7,16 @@ function get_stat_gap(game, stat) {
   return Math.abs(p1_stats[stat] - p2_stats[stat]);
 }
 
+function transmute_alignment(player, alignment) {
+  player.selected_monster.alignment = alignment;
+
+  return {
+    success: true,
+    state_changed: true,
+    alignment
+  };
+}
+
 function increase_power(player, value) {
   player.stats.current.power = Math.max(0, player.stats.current.power + value);
 }
@@ -99,16 +109,22 @@ function spend_faith(player, value) {
   return true;
 }
 
-function pay_card_cost(player, resource, amount) {
+function get_card_cost(player, resource, amount) {
   if (!['mana', 'faith', 'vitality'].includes(resource)) {
     throw new Error(`Unknown card cost resource: ${resource}`);
   }
   const bonuses = resource === 'vitality' ? [] : player.bonuses[resource];
   const cost_bonuses = bonuses.filter(bonus => bonus.type === 'cost');
-  const adjusted_cost = Math.max(0, amount + cost_bonuses.reduce((total, bonus) => total + bonus.amount, 0));
+  return Math.max(0, amount + cost_bonuses.reduce((total, bonus) => total + bonus.amount, 0));
+}
+
+function pay_card_cost(player, resource, amount) {
+  const adjusted_cost = get_card_cost(player, resource, amount);
   if (player.stats.current[resource] < adjusted_cost) return false;
 
   player.stats.current[resource] -= adjusted_cost;
+  const bonuses = resource === 'vitality' ? [] : player.bonuses[resource];
+  const cost_bonuses = bonuses.filter(bonus => bonus.type === 'cost');
   for (const bonus of cost_bonuses) {
     if (bonus.remaining_uses !== null) bonus.remaining_uses -= 1;
   }
@@ -183,6 +199,7 @@ function spend_exp(player, value) {
 
 module.exports = {
   get_stat_gap,
+  transmute_alignment,
   increase_power,
   decrease_power,
   increase_resolve,
@@ -199,6 +216,7 @@ module.exports = {
   spend_mana,
   gain_faith,
   spend_faith,
+  get_card_cost,
   pay_card_cost,
   gain_gold,
   spend_gold,

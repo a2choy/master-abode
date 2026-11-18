@@ -14,7 +14,8 @@ const {
   spend_gold,
   gain_exp,
   spend_exp,
-  level_up_stat
+  level_up_stat,
+  transmute_alignment
 } = require('../player-statistics');
 
 function raising_phase(game) {
@@ -588,16 +589,6 @@ function transmute_monster_during_raising(game, player_id, payload = {}) {
     success: true,
     state_changed: true,
     monster: result.monster
-  };
-}
-
-function transmute_alignment(player, alignment) {
-  player.selected_monster.alignment = alignment;
-
-  return {
-    success: true,
-    state_changed: true,
-    alignment
   };
 }
 

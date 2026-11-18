@@ -280,7 +280,9 @@ const cards = {
     },
     {
       id: "T011", name: "Bait Trap G", sub_type: "COUNTER",
-      effect_type: "CUSTOM_HANDLER", handler_name: "handle_bait_trap",
+      effect_type: "COUNTER",
+      triggers: [{ event: "DISCARDED_FROM_FIELD", condition: "ANY_POSITION", caused_by: "OPPONENT",
+        effects: [{ type: "DAMAGE", target: "OPPONENT", damage_type: "SPELL", dice: "1d8" }] }],
       log_key: "T011",
     },
     {
@@ -290,12 +292,16 @@ const cards = {
     },
     {
       id: "T013", name: "Dispel", sub_type: "INSTANT", cost: null,
-      effect_type: "DISCARD_FIELD", params: { target_type: "any", count: 1 },
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "DISCARD", target: "BOARD", count: 1, exclude_source: true }
+      ] },
       log_key: "T013",
     },
     {
       id: "T014", name: "Ritual", sub_type: "INSTANT", cost: null,
-      effect_type: "GAIN_RESOURCE", params: { choices: ["mana", "faith"], amount: 1 },
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "STAT_CHOICE", target: "SELF", choices: ["mana", "faith"], count: 1, amount: 1, duration: "permanent" }
+      ] },
       log_key: "T014",
     },
     {
@@ -330,7 +336,17 @@ const cards = {
     },
     {
       id: "T021", name: "Alchemical Transmutation", sub_type: "SPELL", cost: { mana: 1 },
-      effect_type: "TERRAFORM_AND_ALIGN", params: { exclude_exposed_geomancy: true },
+      effect_type: "CARD_EFFECTS", params: { effects: [{
+        type: "CHOOSE", minimum: 1, maximum: 2, resolution_order: "OPTIONS",
+        options: [
+          { id: "TERRAFORM", label: "Terraform an Abode", actions: ["terraform"] },
+          { id: "MONSTER", label: "Change Monster Alignment", actions: ["monster"] }
+        ],
+        actions: {
+          terraform: { type: "TERRAFORM", target: "UNCOVERED_ABODE", alignment: "CHOOSE" },
+          monster: { type: "CHANGE_ALIGNMENT", target: "SELF", alignment: "CHOOSE" }
+        }
+      }] },
       log_key: "T021",
     },
     {
@@ -345,12 +361,17 @@ const cards = {
     },
     {
       id: "T024", name: "Wish on Star", sub_type: "INSTANT", cost: null,
-      effect_type: "SHUFFLE_AND_SEARCH", params: { target_alignment: "STAR" },
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "SHUFFLE_ALIGNMENT", alignment: "STAR", count: 1 },
+        { type: "SEARCH_HEART", count: 1, destination: "HAND" }
+      ] },
       log_key: "T024",
     },
     {
       id: "T025", name: "Raise Power Level", sub_type: "INSTANT", cost: null,
-      effect_type: "MODIFY_STAT", params: { choices: ["power", "resolve"], amount: 1, duration: "permanent" },
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "STAT_CHOICE", target: "SELF", choices: ["power", "resolve"], count: 1, amount: 1, duration: "permanent" }
+      ] },
       log_key: "T025",
     },
     {
@@ -360,7 +381,10 @@ const cards = {
     },
     {
       id: "T027", name: "Mana Bolt", sub_type: "SPELL", cost: { mana: 3 },
-      effect_type: "DISCARD_AND_DAMAGE", params: { discard_count: 1, dice: "1d6" },
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "DISCARD", target: "BOARD", count: 1, exclude_source: true },
+        { type: "DAMAGE", target: "OPPONENT", damage_type: "SPELL", dice: "1d6" }
+      ] },
       log_key: "T027",
     },
     {
@@ -374,18 +398,26 @@ const cards = {
       log_key: "T029",
     },
     {
-      id: "T030", name: "Breath Weapon", sub_type: "SPELL", cost: { mana: 4 },
+      id: "T030", name: "Breath Weapon", sub_type: "SPELL", cost: { faith: 2 },
       effect_type: "DEAL_SPELL_DAMAGE", params: { scaling: "unique_alignments" },
       log_key: "T030",
     },
     {
       id: "T031", name: "Space Shooter", sub_type: "SPELL", cost: { mana: 2 },
-      effect_type: "CUSTOM_HANDLER", handler_name: "handle_space_shooter",
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "SHUFFLE_MATCHING", alignments: ["STAR", "MOON", "SUN"], store: "shuffled_count", done_label: "Finish" },
+        { type: "DAMAGE", target: "OPPONENT", damage_type: "SPELL",
+          amount: { source: "shuffled_count", divisor: 1, rounding: "RULE" } }
+      ] },
       log_key: "T031",
     },
     {
-      id: "T032", name: "Mana Burn?", sub_type: "SPELL", cost: { mana: "variable" },
-      effect_type: "CUSTOM_HANDLER", handler_name: "handle_mana_burn",
+      id: "T032", name: "Mana Burn?", sub_type: "SPELL",
+      cost: { type: "VARIABLE", resource: "mana", minimum: 1, store: "mana_paid" },
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "STAT_REDUCTION_CHOICE", target: "OPPONENT", choices: ["faith", "mana", "power", "resolve", "speed"],
+          amount: { source: "mana_paid", offset: 2 } }
+      ] },
       log_key: "T032",
     },
     {
@@ -400,8 +432,18 @@ const cards = {
     },
     {
       id: "T035", name: "Geoglyph", sub_type: "TREASURE", cost: null,
-      effect_type: "TREASURE_DISCARD_SPELL_MODIFIER",
-      params: { amount: 2 },
+      effect_type: "TREASURE",
+      triggers: [{ event: "DISCARDED_FROM_FIELD", condition: "FACE_UP", caused_by: "ANY", effects: [{
+        type: "CHOOSE", minimum: 1, maximum: 1, resolution_order: "SELECTION",
+        options: [
+          { id: "increase", label: "Increase your next Spell damage", actions: ["increase"] },
+          { id: "decrease", label: "Decrease opponent's next Spell damage", actions: ["decrease"] }
+        ],
+        actions: {
+          increase: { type: "ADD_BONUS", target: "SELF", bonus: "spell_damage", amount: 2, remaining_uses: 1 },
+          decrease: { type: "ADD_BONUS", target: "OPPONENT", bonus: "spell_damage", amount: -2, remaining_uses: 1 }
+        }
+      }] }],
       log_key: "T035",
     },
     {
@@ -438,7 +480,19 @@ const cards = {
     },
     {
       id: "T039", name: "Brick Breaker", sub_type: "SPELL", cost: { mana: 1 },
-      effect_type: "CHOICE_EFFECT", params: { choices: ["discard", "draw", "damage"], count: 2 },
+      effect_type: "CARD_EFFECTS", params: { effects: [{
+        type: "CHOOSE", minimum: 2, maximum: 2, resolution_order: "SELECTION",
+        options: [
+          { id: "discard", label: "discard", actions: ["discard"] },
+          { id: "draw", label: "draw", actions: ["draw"] },
+          { id: "damage", label: "damage", actions: ["damage"] }
+        ],
+        actions: {
+          discard: { type: "DISCARD", target: "BOARD", count: 1, exclude_source: true },
+          draw: { type: "DRAW", target: "SELF", count: 1 },
+          damage: { type: "DAMAGE", target: "OPPONENT", damage_type: "SPELL", amount: 2 }
+        }
+      }] },
       log_key: "T039",
     },
     {
@@ -448,17 +502,24 @@ const cards = {
     },
     {
       id: "T042", name: "Super Combination", sub_type: "SPELL", cost: { mana: 2 },
-      effect_type: "MODIFY_STAT", params: { stats: ["power", "speed"], amount: 3, duration: "turn_calculation" },
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "STAT_BONUS", target: "SELF", stats: ["power", "speed"], amount: 3, duration: "TURN", scope: "ATTACK" }
+      ] },
       log_key: "T042",
     },
     {
-      id: "T044", name: "Necromancy x10", sub_type: "SPELL", cost: { mana: 10, discount_scaling: "reliquary_size" },
-      effect_type: "CUSTOM_HANDLER", handler_name: "handle_necromancy",
+      id: "T044", name: "Necromancy x10", sub_type: "SPELL",
+      cost: { mana: 10, discount_scaling: "reliquary_size", discount_per: 1 },
+      effect_type: "DEAL_SPELL_DAMAGE", params: { scaling: "reliquary_size" },
       log_key: "T044",
     },
     {
       id: "T045", name: "Extinguish Life", sub_type: "SPELL", cost: { mana: 4 },
-      effect_type: "CUSTOM_HANDLER", handler_name: "handle_extinguish_life",
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "PAY_AMOUNT", resource: "vitality", minimum: 0, reserve: 1, store: "paid_vitality" },
+        { type: "DAMAGE", target: "OPPONENT", damage_type: "SPELL",
+          amount: { source: "paid_vitality", divisor: 2, rounding: "RULE" } }
+      ] },
       log_key: "T045",
     },
     {
@@ -467,13 +528,20 @@ const cards = {
       log_key: "T046",
     },
     {
-      id: "T047", name: "Thunder Storm", sub_type: "SPELL", cost: { mana: 4 },
-      effect_type: "CUSTOM_HANDLER", handler_name: "handle_thunder_storm", params: { alignments: ["WATER", "MOUNTAIN", "METAL"] },
+      id: "T047", name: "Thunder Storm", sub_type: "SPELL", cost: { faith: 4 },
+      effect_type: "CARD_EFFECTS", params: { effects: [{
+        type: "ROLL_DAMAGE", alignments: ["WATER", "MOUNTAIN", "METAL"], sides: 4,
+        success_values: [3, 4], damage: { type: "DAMAGE", target: "OPPONENT", damage_type: "SPELL", amount: 2 }
+      }] },
       log_key: "T047",
     },
     {
-      id: "T048", name: "Wind Storm", sub_type: "SPELL", cost: { mana: 3 },
-      effect_type: "CUSTOM_HANDLER", handler_name: "handle_wind_storm",
+      id: "T048", name: "Wind Storm", sub_type: "SPELL", cost: { faith: 3 },
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "DISCARD_ALL", target: "BOARD", exclude_source: true, store: "discarded_count" },
+        { type: "DAMAGE", target: "OPPONENT", damage_type: "SPELL",
+          amount: { source: "discarded_count", divisor: 1, rounding: "RULE" } }
+      ] },
       log_key: "T048",
     },
     {
@@ -491,7 +559,15 @@ const cards = {
     },
     {
       id: "T051", name: "Typhoon", sub_type: "SPELL", cost: { faith: 1 },
-      effect_type: "SHUFFLE_AND_DISCARD", params: { shuffle_target: "abodes", shuffle_max: 2, discard_max: 1 },
+      effect_type: "CARD_EFFECTS", params: { effects: [{
+        type: "ACTION_CHOICE", minimum: 1, done_label: "Finish without discarding",
+        options: [
+          { id: "SHUFFLE", label: "Shuffle", maximum: 2, target_in_choice: true, finish_after: false,
+            effect: { type: "SHUFFLE_ABODE", target: "UNCOVERED_ABODE" } },
+          { id: "DISCARD", label: "Discard a card", maximum: 1, target_in_choice: false, finish_after: true,
+            effect: { type: "DISCARD", target: "BOARD", count: 1, exclude_source: true } }
+        ]
+      }] },
       log_key: "T051",
     },
     {
@@ -515,48 +591,55 @@ const cards = {
       log_key: "T055",
     },
     {
-      id: "T056", name: "Offerings", sub_type: "SPELL", cost: null,
-      effect_type: "CUSTOM_HANDLER", handler_name: "handle_offerings",
+      id: "T056", name: "Offerings", sub_type: "SPELL",
+      cost: { type: "RESOURCE_CHOICE", minimum: 1, store: "costs_paid", choices: [
+        { resource: "mana", amount: 1, reserve: 0 },
+        { resource: "faith", amount: 1, reserve: 0 },
+        { resource: "vitality", amount: 1, reserve: 1 }
+      ] },
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "DRAW", target: "SELF", count: { source: "costs_paid" } }
+      ] },
       log_key: "T056",
     },
     {
       id: "T057", name: "Geomancy of Water", sub_type: "GEOMANCY", cost: null,
-      effect_type: "GEOMANCY", params: { alignment: "WATER" },
+      effect_type: "CHANGE_MONSTER_ALIGNMENT", params: { alignment: "WATER" },
       log_key: "T057",
     },
     {
       id: "T058", name: "Geomancy of Forest", sub_type: "GEOMANCY", cost: null,
-      effect_type: "GEOMANCY", params: { alignment: "FOREST" },
+      effect_type: "CHANGE_MONSTER_ALIGNMENT", params: { alignment: "FOREST" },
       log_key: "T058",
     },
     {
       id: "T059", name: "Geomancy of Fire", sub_type: "GEOMANCY", cost: null,
-      effect_type: "GEOMANCY", params: { alignment: "FIRE" },
+      effect_type: "CHANGE_MONSTER_ALIGNMENT", params: { alignment: "FIRE" },
       log_key: "T059",
     },
     {
       id: "T060", name: "Geomancy of Mountain", sub_type: "GEOMANCY", cost: null,
-      effect_type: "GEOMANCY", params: { alignment: "MOUNTAIN" },
+      effect_type: "CHANGE_MONSTER_ALIGNMENT", params: { alignment: "MOUNTAIN" },
       log_key: "T060",
     },
     {
       id: "T061", name: "Geomancy of Metal", sub_type: "GEOMANCY", cost: null,
-      effect_type: "GEOMANCY", params: { alignment: "METAL" },
+      effect_type: "CHANGE_MONSTER_ALIGNMENT", params: { alignment: "METAL" },
       log_key: "T061",
     },
     {
       id: "T062", name: "Geomancy of Star", sub_type: "GEOMANCY", cost: null,
-      effect_type: "GEOMANCY", params: { alignment: "STAR" },
+      effect_type: "CHANGE_MONSTER_ALIGNMENT", params: { alignment: "STAR" },
       log_key: "T062",
     },
     {
       id: "T063", name: "Geomancy of Moon", sub_type: "GEOMANCY", cost: null,
-      effect_type: "GEOMANCY", params: { alignment: "MOON" },
+      effect_type: "CHANGE_MONSTER_ALIGNMENT", params: { alignment: "MOON" },
       log_key: "T063",
     },
     {
       id: "T064", name: "Geomancy of Sun", sub_type: "GEOMANCY", cost: null,
-      effect_type: "GEOMANCY", params: { alignment: "SUN" },
+      effect_type: "CHANGE_MONSTER_ALIGNMENT", params: { alignment: "SUN" },
       log_key: "T064",
     }
   ]

@@ -68,9 +68,6 @@ function validate_tech_discard(game, source) {
   if (!['p1', 'p2'].includes(card.owner_id)) {
     return { success: false, state_changed: false, error_code: 'INVALID_CARD_OWNER', message: 'The card must have a valid owner.' };
   }
-  if (zone === 'FIELD' && tech.effect_type === 'TREASURE_DISCARD_SPELL_MODIFIER') {
-    return { success: false, state_changed: false, error_code: 'DISCARD_EFFECT_NOT_IMPLEMENTED', message: "This card's discard effect is not implemented yet." };
-  }
   return { success: true, card };
 }
 
