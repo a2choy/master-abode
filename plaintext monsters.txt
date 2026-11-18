@@ -1,0 +1,220 @@
+001 Sleyeme
+WATER Align
+Power 5
+Reslv 5
+Vital 18
+Mana  1
+Faith 1
+Speed 0
+Ability: Alignment Fluidity - Sleyeme can change its Alignment freely during its Turns.
+
+002 Banyan
+FOREST Align
+Power 2
+Reslv 8
+Vital 16
+Mana  3
+Faith 1
+Speed 0
+Ability: Taotaomo'na - Banyan can Heal past its maximum Vitality. 
+
+003 Mara
+FIRE Align
+Power 6
+Reslv 6
+Vital 16
+Mana  0
+Faith 2
+Speed 0
+Ability: Desire Field - Mara gains SPEED equal to the gap in FAITH between it and its opponent. 
+
+004 Mahoraga
+MOUNTAIN Align
+Power 7
+Reslv 4
+Vital 16
+Mana  1
+Faith 0
+Speed 2
+Ability: Spell Ruler - Mahoraga inflicts -1 Spell Damage the first time it casts a Spell each Turn.
+
+005 Deva
+METAL Align
+Power 0
+Reslv 10
+Vital 18
+Mana  0
+Faith 2
+Speed 0
+Ability: World Shaper - Deva can pay -2 FAITH to Terraform an Abode. 
+
+006 Ayuyu
+WATER Align
+Power 7
+Reslv 6
+Vital 14
+Mana  0
+Faith 0
+Speed 3
+Ability: Go Fish - Once per Turn, whenever an instance of WATER is created, Ayuyu gains +2^.  
+[[Buffed to +2, creating Water comes up way less often than you'd think. Keeping 1pt for future-proofing]]
+
+007 Horangi
+FOREST Align
+Power 7
+Reslv 5
+Vital 14
+Mana  0
+Faith 0
+Speed 4
+Ability: Hunting Eyes - When Horangi declares an Attack, you may Discard 1 from the Field. 
+
+008 - Djinn
+FIRE Align
+Power 4
+Reslv 6
+Vital 15
+Mana  3
+Faith 0
+Speed 2
+Ability: Wish - Three times per Battle, but not on its first Turn and not if it did this last Turn; Djinn can skip its Draw to instead Search 2, or gain +2^. 
+
+009 Garuda
+MOUNTAIN Align
+Power 6
+Reslv 7
+Vital 17
+Mana  0
+Faith 0
+Speed 0
+Ability: Air Speed - Garuda gains SPEED equal to the combined presence of STAR, MOON and SUN.
+
+010 Armor
+METAL Align
+Power 6
+Reslv 8
+Vital 12
+Mana  0
+Faith 0
+Speed 4
+Ability: Armor - Whenever Armor would take 2 or more Damage from any source, it takes -1 less. 
+
+011 World Turtle
+WATER Align
+Power 0
+Reslv 12
+Vital 16
+Mana  1
+Faith 1
+Speed 0
+Ability: Turtle Island - World Turtle counts as three presences of its Alignment, instead of just one. 
+
+012 Sylph
+FOREST Align
+Power 3
+Reslv 3
+Vital 16
+Mana  3
+Faith 3
+Speed 2
+Ability: Sylph's Breath - Sylph gains +1 POWER and RESOLVE for each Abode or Geomancy matching its Alignment. 
+
+013 Salamander
+FIRE Align
+Power 6
+Reslv 9
+Vital 12
+Mana  2
+Faith 0
+Speed 1
+Ability: Feasts-on-Flames - Whenever Salamander takes Spell Damage, it gains +2^. 
+[[I think it is okay that this only procs on Spell Damage - it makes it into Jinzo. It's NOT 1pt, so either your opponent avoids using Spells, or you win. Buffed to +2.]] 
+
+014 Mo'ai
+MOUNTAIN Align
+Power 3
+Reslv 7
+Vital 18
+Mana  1
+Faith 1
+Speed 0
+Ability: Secrets of Mo'ai - Once per Turn, up to five times a Battle, and not if it did this last Turn; Mo'ai can Discard 1 from its Field and Set 1 from its Reliquary. 
+[[May need a clause that you can't activate the Set tech that Turn.]]
+
+015 Mimic
+METAL Align
+Power 4
+Reslv 4
+Vital 19
+Mana  3
+Faith 0
+Speed 0
+Ability: Mimic Treasure - At Battle Start, Mimic may Set from its Monster Heart. 
+
+016 Sea Creature
+WATER Align
+Power 7
+Reslv 12
+Vital 9
+Mana  0
+Faith 0
+Speed 2
+Ability: Tidal Rave - When Sea Creature Attacks, Terraform an Abode to Water. 
+[[Removed the clause that it takes damage if there isn't enough Water.]]
+
+017 Mushroomin
+FOREST Align
+Power 2
+Reslv 9
+Vital 15
+Mana  4
+Faith 0
+Speed 0
+Ability: Toxic Spores - The first time each Turn that Mushroomin takes Damage, roll 1d4 and activate the following effect based on the die result.
+d1 - Opponent loses -2 health.
+d2 - Discard 1 from the opponent's Field (if able.) 
+d3 - Terraform an Abode.
+d4 - Opponent draws -1 less next turn.
+[[Mushroomin's kit has been retooled in exchange for activating on all types of damage.]]
+
+018 Wisp 
+FIRE Align
+Power 6
+Reslv 4
+Vital 10
+Mana  2
+Faith 2
+Speed 6
+Ability: Ghostly Light - At Battle Start, Mana's MANA becomes equal to its VITALITY. During Battle, any change in either Stat is immediately reflected in the other. 
+
+019 Laddy
+MOUNTAIN Align
+Power 7
+Reslv 7
+Vital 15
+Mana  1
+Faith 0
+Speed 0
+Ability: Monolith Guard - Once per Turn, Laddy can lose -2 health to cancel an effect that would Discard something from the Field. 
+
+020 Automobile
+METAL Align
+Power 6
+Reslv 5
+Vital 12
+Mana  0
+Faith 0
+Speed 7
+Ability: Manual Transmission - Automobile gains +1 MANA for each individual card it draws. If Automobile has 5 or more Mana at any point, it immediately loses all MANA and an equal amount of health, and skips its next Turn.
+[[Cap has been made lower and changed effect slightly in case a future interaction allows it to reach 6 Mana on its opponent's Turn.]]
+
+021 Celestial Maiden
+CELESTIAL Align
+Power 0
+Reslv 3
+Vital 21
+Mana  3
+Faith 3
+Speed 0
+Ability: Infinite Mercy - All Attack Damage is reduced by -1. All Monsters heal +1 at the start of their Turns. 
+[[Celestial Align counts as +1 of every Align. Changed to reduce Attack Damage by -1, not reduce it to 1.]]

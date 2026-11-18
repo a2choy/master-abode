@@ -183,8 +183,8 @@ const cards = {
       id: "T002", name: "Slash", sub_type: "ATTACK",
       effect_type: "ATTACK", params: { attack: {
         accuracy: { hit_threshold: 8, crit_threshold: 14, attacker_speed_multiplier: 1 },
-        defense_stat: "resolve",
-        on_crit: { damage_multiplier: 2 }
+        on_hit: { damage: { type: "STAT", attack_stat: "power", defense_stat: "resolve" }, modifiers: [], before_damage: [], after_damage: [] },
+        on_crit: { damage: null, damage_multiplier: 2, modifiers: [], before_damage: [], after_damage: [] }
       } },
       log_key: "T002",
     },
@@ -192,8 +192,11 @@ const cards = {
       id: "T003", name: "Impact", sub_type: "ATTACK",
       effect_type: "ATTACK", params: { attack: {
         accuracy: { hit_threshold: 5, crit_threshold: 17, attacker_speed_multiplier: 1 },
-        defense_stat: "resolve",
-        on_crit: { power_modifier: { flat: 2, dice: "1d12" } }
+        on_hit: { damage: { type: "STAT", attack_stat: "power", defense_stat: "resolve" }, modifiers: [], before_damage: [], after_damage: [] },
+        on_crit: { damage: null, modifiers: [
+          { target: "attacker", stat: "power", type: "FLAT", amount: 2 },
+          { target: "attacker", stat: "power", type: "DICE", dice: "1d12" }
+        ], before_damage: [], after_damage: [] }
       } },
       log_key: "T003",
     },
@@ -201,13 +204,12 @@ const cards = {
       id: "T004", name: "Jab", sub_type: "ATTACK",
       effect_type: "ATTACK", params: { attack: {
         accuracy: { hit_threshold: 3, crit_threshold: 6, attacker_speed_multiplier: 1 },
-        defense_stat: "resolve",
-        on_hit: { power_modifier: { flat: -3 } },
-        on_crit: {
-          permanent_stat_changes: [
-            { target: "attacker", stat: "power", amount: 2, timing: "afterDamage" }
-          ]
-        }
+        on_hit: { damage: { type: "STAT", attack_stat: "power", defense_stat: "resolve" }, modifiers: [
+          { target: "attacker", stat: "power", type: "FLAT", amount: -3 }
+        ], before_damage: [], after_damage: [] },
+        on_crit: { damage: null, modifiers: [], before_damage: [], after_damage: [
+          { type: "STAT_CHANGE", target: "attacker", stat: "power", amount: 2 }
+        ] }
       } },
       log_key: "T004",
     },
@@ -215,12 +217,10 @@ const cards = {
       id: "T005", name: "Besiege", sub_type: "ATTACK",
       effect_type: "ATTACK", params: { attack: {
         accuracy: { hit_threshold: 5, crit_threshold: 7, attacker_speed_multiplier: 1 },
-        defense_stat: "resolve",
-        on_crit: {
-          permanent_stat_changes: [
-            { target: "defender", stat: "resolve", amount: -1, timing: "beforeDamage" }
-          ]
-        }
+        on_hit: { damage: { type: "STAT", attack_stat: "power", defense_stat: "resolve" }, modifiers: [], before_damage: [], after_damage: [] },
+        on_crit: { damage: null, modifiers: [], before_damage: [
+          { type: "STAT_CHANGE", target: "defender", stat: "resolve", amount: -1 }
+        ], after_damage: [] }
       } },
       log_key: "T005",
     },
@@ -228,12 +228,12 @@ const cards = {
       id: "T006", name: "Overwhelm", sub_type: "ATTACK",
       effect_type: "ATTACK", params: { attack: {
         accuracy: { hit_threshold: 10, crit_threshold: 17, attacker_speed_multiplier: 1 },
-        defense_stat: "power",
-        on_crit: {
-          permanent_stat_changes: [
-            { target: "defender", stat: "power", amount: -2, timing: "beforeDamage" }
-          ]
-        }
+        on_hit: { damage: { type: "STAT", attack_stat: "power", defense_stat: "power" }, modifiers: [], before_damage: [], after_damage: [
+          { type: "STAT_CHANGE", target: "defender", stat: "power", amount: -1 }
+        ] },
+        on_crit: { damage: null, modifiers: [], before_damage: [
+          { type: "STAT_CHANGE", target: "defender", stat: "power", amount: -1 }
+        ], after_damage: [] }
       } },
       log_key: "T006",
     },
@@ -241,9 +241,8 @@ const cards = {
       id: "T007", name: "Stinger", sub_type: "ATTACK",
       effect_type: "ATTACK", params: { attack: {
         accuracy: { hit_threshold: 3, crit_threshold: 20, attacker_speed_multiplier: 1 },
-        defense_stat: "resolve",
-        on_hit: { damage_dice: "1d4" },
-        on_crit: { damage_dice: "2d4" }
+        on_hit: { damage: { type: "DICE", dice: "1d4" }, modifiers: [], before_damage: [], after_damage: [] },
+        on_crit: { damage: { type: "DICE", dice: "2d4" }, modifiers: [], before_damage: [], after_damage: [] }
       } },
       log_key: "T007",
     },
@@ -251,11 +250,12 @@ const cards = {
       id: "T008", name: "Blade", sub_type: "ATTACK",
       effect_type: "ATTACK", params: { attack: {
         accuracy: { hit_threshold: 15, crit_threshold: 16, attacker_speed_multiplier: 2 },
-        defense_stat: "resolve",
-        on_hit: { power_modifier: { flat: -2 } },
-        on_crit: {
-          power_modifier: { per_alignment: { alignment: "METAL", amount: 1 } }
-        }
+        on_hit: { damage: { type: "STAT", attack_stat: "resolve", defense_stat: "resolve" }, modifiers: [
+          { target: "attacker", stat: "resolve", type: "FLAT", amount: -2 }
+        ], before_damage: [], after_damage: [] },
+        on_crit: { damage: null, modifiers: [
+          { target: "attacker", stat: "resolve", type: "ALIGNMENT", alignments: ["METAL"], amount: 1 }
+        ], before_damage: [], after_damage: [] }
       } },
       log_key: "T008",
     },
@@ -263,11 +263,13 @@ const cards = {
       id: "T009", name: "Drain Root", sub_type: "ATTACK",
       effect_type: "ATTACK", params: { attack: {
         accuracy: { hit_threshold: 7, crit_threshold: 11, attacker_speed_multiplier: 1 },
-        defense_stat: "resolve",
-        on_hit: {
-          power_modifier: { flat: -2, per_alignment: { alignment: "FOREST", amount: 1 } }
-        },
-        on_crit: { heal_fraction_of_damage: 0.5 }
+        on_hit: { damage: { type: "STAT", attack_stat: "power", defense_stat: "resolve" }, modifiers: [
+          { target: "attacker", stat: "power", type: "FLAT", amount: -2 },
+          { target: "attacker", stat: "power", type: "ALIGNMENT", alignments: ["FOREST"], amount: 1 }
+        ], before_damage: [], after_damage: [] },
+        on_crit: { damage: null, modifiers: [], before_damage: [], after_damage: [
+          { type: "HEAL_DAMAGE", target: "attacker", fraction: 0.5 }
+        ] }
       } },
       log_key: "T009",
     },
@@ -478,11 +480,12 @@ const cards = {
       id: "T049", name: "Raptor Dive", sub_type: "ATTACK",
       effect_type: "ATTACK", params: { attack: {
         accuracy: { hit_threshold: 7, crit_threshold: 18, attacker_speed_multiplier: 1 },
-        defense_stat: "resolve",
-        on_crit: {
-          power_modifier: { add_stat: "speed" },
-          self_damage: 1
-        }
+        on_hit: { damage: { type: "STAT", attack_stat: "power", defense_stat: "resolve" }, modifiers: [], before_damage: [], after_damage: [] },
+        on_crit: { damage: null, modifiers: [
+          { target: "attacker", stat: "power", type: "STAT", source_stat: "speed" }
+        ], before_damage: [], after_damage: [
+          { type: "VITALITY_LOSS", target: "attacker", amount: 1 }
+        ] }
       } },
       log_key: "T049",
     },

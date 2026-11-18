@@ -248,7 +248,7 @@ Obscure Interactions and Rulings Tips
 	�  This has a wide range of implications on effects of the former category, such as 	them not triggering the condition of �#000: Pure Field� or Salamander�s
 	�Feasts on Flames� Monster Ability.
 
-�  �#035: Geoglyph� and the �Geomancy of� series of Techs both have effects that activate when they are discarded from the Field. These effects can be activated during either player�s Turn, and are one of the only ways to interact with the opponent�s Turn outside of a properly set Counter.
+�  �#035: Geoglyph� has an effect that activates when it is discarded from the Field. This effect can be activated during either player�s Turn, and is one of the only ways to interact with the opponent�s Turn outside of a properly set Counter. Discarding a Geomancy from an Abode has no special effect.
 
 �  At the start of your next Turn after playing �#055: Accumulation� while �#033: Odd Rock� is on the Field, draw four cards even if �Odd Rock� was activated second.
 	�  �#028: Psychic Damage� still makes you draw one less despite any 	combination of �Accumulation� and/or �Odd Rock�.

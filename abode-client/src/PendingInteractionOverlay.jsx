@@ -471,9 +471,9 @@ const MonsterAbilityPrompt = ({ interaction, onResolve }) => {
   return null;
 };
 
-const FieldCardActionPrompt = ({ card, canActivate, canAct, onActivate, onDiscard, onClose }) => (
+const FieldCardActionPrompt = ({ card, canActivate, canAct, onActivate, onDiscard, onClose, show_card_name = true }) => (
   <>
-    <h2 style={{ margin: 0 }}>{card?.is_face_down ? 'FACE-DOWN CARD' : card?.name}</h2>
+    {show_card_name && !card?.is_face_down && <h2 style={{ margin: 0 }}>{card?.name}</h2>}
     {canActivate && <button disabled={!canAct} onClick={onActivate}>Activate this Tech</button>}
     <button disabled={!canAct} onClick={onDiscard}>Discard to Reliquary</button>
     <button onClick={onClose}>Cancel</button>

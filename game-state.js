@@ -70,12 +70,23 @@ function create_player_state(player_id) {
     bonuses: { //{id: string (which card caused this bonus), amount: number, remaining_uses: number | null, type: gain, cost}
       roll: [],
       heal: [],
-      damage: [],
+      attack_damage: [],
+      spell_damage: [],
       mana: [],
       faith: [],
       gold: [],
-      exp: []
+      exp: [],
+      stats: {
+        power: [],
+        resolve: [],
+        speed: [],
+        mana: [],
+        faith: [],
+        vitality: [],
+        maximum_vitality: []
+      }
     },
+    treasures: [],
     draw_modifiers: [],
     action_bonuses: [],
     temporary_stat_modifiers: [],
@@ -126,7 +137,8 @@ function create_game() {
     item_discard_pile: [],
     current_battle_turn_number: 0,
     abode_deck: [],
-    center_abode_slots: [],
+    abode_discard_pile: [],
+    center_abode_slots: Array(GAME_RULES.CENTER_ABODE_COUNT).fill(null),
     battle_order_reason: null,
     deck_building_mode: null,
     bonus_draft_player_id: null,

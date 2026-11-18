@@ -1,0 +1,87 @@
+001 Green Tea
+Consumable
+4G
+Heal +6.
+
+002 Monster Fan
+Consumable
+8G
+Discard any amount from the River.
+
+003 Seafood Meal
+Consumable
+12G
+Heal 2d4. +3 to next Roll if you Healed to maximum Vitality. 
+[[I am not sure if Heal items should be allowable in Battle - seems potentially uber annoying. Technically they are worded to be able to do this.]]
+
+004 Gourmet Meal
+Consumable
+30G
+During Draft only, take an extra Turn. 
+
+005 Magic Mango
+Consumable
+20G
+Level Up!
+
+006 Offering Fruit
+Consumable
+24G
+Draft one Tech from the River Discard. 
+
+007 Looking Glass
+Consumable
+28G 
+Draft one Tech from the River Deck. 
+
+007 Looking Glass **PROPOSED BUFF**
+Consumable
+32G 
+Draft one Tech from the River Deck. 
+[[More expensive, but now a true Destiny Draw?]]
+
+008 Diamond Pickaxe
+Passive
+28G
+Working always costs only -1 Vitality. 
+
+009 Crystal Orb
+Passive
+38G
+Your Spells cost -1 less MANA to cast.
+
+010 Votive Figure
+Passive
+18G
++2 to all XP gains.
+
+011 Lucky Cat
+Passive
+16G
++2 to all G gains.
+
+012 Slingstone
+Passive
+22G
+Your Attacks deal +1 extra damage.
+
+013 Ichor
+Consumable
+44G
+In Battle, when your health reaches 0, consume this to revive with 1/2 your maximum Vitality. 
+
+014 Mulligan Cube
+Consumable
+18G
+Re-roll one Dice.
+[[Another Item that has major ramifications if usable in Battle...]]
+
+015 Fragrance
+Passive
+24G
+Heal +8 and gain +8 XP when a Season begins.
+
+016 Funny Flower
+Consumable
+6G
+Heal to maximum Vitality, then Level Down one Stat. 

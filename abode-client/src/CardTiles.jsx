@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import GAME_UI_COLORS from '../../shared/ui-colors.json';
+import UI_SETTINGS from '../../shared/ui-settings.json';
 
 const UI_COLORS = GAME_UI_COLORS.COLORS;
 const BATTLE_HIGHLIGHTS = GAME_UI_COLORS.BATTLE_HIGHLIGHTS;
@@ -24,7 +25,7 @@ const formatCardCost = (cost) => {
   return parts.length ? parts.join(', ') : 'Special cost';
 };
 
-const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, isSelected, isTarget, highlightColor, gmMode, costColor }) => {
+const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, isSelected, isTarget, highlightColor, gmMode, costColor, allowFaceDownPreview, disablePreview = false }) => {
   const [preview, setPreview] = useState(null);
   const hoverTimer = useRef(null);
   const cardIsFaceDown = Boolean(isFaceDown || card?.is_face_down);
@@ -47,7 +48,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
     }
   };
   const handleMouseEnter = event => {
-    if (cardIsFaceDown || !card) return;
+    if (disablePreview || (cardIsFaceDown && !allowFaceDownPreview) || !card) return;
     const rect = event.currentTarget.getBoundingClientRect();
     clearHoverTimer();
     hoverTimer.current = setTimeout(() => {
@@ -57,7 +58,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
         left: Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8)),
         top: Math.max(8, Math.min(rect.top + rect.height / 2 - height / 2, window.innerHeight - height - 8))
       });
-    }, 350);
+    }, UI_SETTINGS.CARD_HOVER_PREVIEW_DELAY_MS);
   };
   const handleMouseLeave = () => {
     clearHoverTimer();
@@ -67,7 +68,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
   }, []);
 
-  if (cardIsFaceDown && !gmMode) {
+  if (cardIsFaceDown && !gmMode && !allowFaceDownPreview) {
     return (
       <div onClick={onClick} style={{ ...baseStyle, padding: 0, backgroundColor: '#222' }}>
         <img src={faceDownImage} alt="Face-down card" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -83,7 +84,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
         onMouseLeave={handleMouseLeave}
         onFocus={handleMouseEnter}
         onBlur={handleMouseLeave}
-        tabIndex={card && !cardIsFaceDown ? 0 : undefined}
+        tabIndex={card && (!cardIsFaceDown || allowFaceDownPreview) ? 0 : undefined}
         style={{
           ...baseStyle,
           padding: 0,
@@ -134,7 +135,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
             pointerEvents: 'none'
           }}
         >
-          {cardIsFaceDown ? (
+          {cardIsFaceDown && !allowFaceDownPreview ? (
             <img src={faceDownImage} alt="Face-down card" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           ) : card.image ? (
             <img src={card.image} alt={card.name || 'Card'} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />

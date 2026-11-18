@@ -34,6 +34,15 @@ function handle_deck_building_action(game, player_id, action, payload = {}) {
     return failure('INVALID_PHASE', 'Deck building phase is not active.');
   }
 
+  if (game.deck_building_mode === 'INTER_BATTLE'
+      && game.bonus_draft_player_id !== null
+      && (!game.bonus_draft_completed || !game.battle_order_choice_completed)) {
+    return failure(
+      'INTER_BATTLE_CHOICES_NOT_IMPLEMENTED',
+      'The Battle loser must choose a bonus card and turn order; those choices are not implemented yet.'
+    );
+  }
+
   const minimum_size = GAME_RULES.MIN_MONSTER_HEART_SIZE;
 
   function normalize_heart_and_sideboard() {
@@ -104,8 +113,8 @@ function handle_deck_building_action(game, player_id, action, payload = {}) {
       );
     }
 
-    player.monster_heart_cards = [...heart];
-    player.sideboard_cards = [...sideboard];
+    player.monster_heart_cards = heart.map(card => ({ ...card, owner_id: player_id }));
+    player.sideboard_cards = sideboard.map(card => ({ ...card, owner_id: player_id }));
     player.draft_pool_cards = [];
     player.is_ready = true;
     game.pending_interaction = null;

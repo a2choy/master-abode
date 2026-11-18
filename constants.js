@@ -1,6 +1,8 @@
 const GAME_RULES = {
   ...require('./shared/ui-colors.json'),
   ALIGNMENTS: ['WATER', 'FOREST', 'FIRE', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'],
+  SECRET_LEVEL: 'ceesoft',
+  SECRET_LEVEL_ENABLED: true,
   // ==========================================
   // INVENTORY & SLOTS
   // ==========================================
@@ -40,6 +42,7 @@ const GAME_RULES = {
   // ==========================================
   BATTLE_STARTING_DRAW_COUNT: 2,
   BATTLE_FIRST_TURN_DAMAGE_IMMUNITY: true,
+  ATTACK_HEAL_ROUND_UP: true,
   // Interrupt-speed plays require ENABLE_OPPONENT_INTERRUPT_PLAYS and a card's canInterrupt flag.
   ENABLE_OPPONENT_INTERRUPT_PLAYS: false,
   DECKOUT_RESHUFFLE_VITALITY_PENALTY: 1,

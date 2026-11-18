@@ -1,5 +1,6 @@
 const { create_game } = require('./game-state');
 const { GAME_PHASES } = require('./game-state');
+const { get_battle_card_options, get_activatable_field_slots } = require('./phases/battle-phase');
 
 function clone_value(value) {
   return JSON.parse(JSON.stringify(value));
@@ -25,8 +26,18 @@ function create_player_state_view(game, requesting_player_id) {
   opponent_player.offered_monster_cards = opponent_player.offered_monster_cards
     .map(() => ({ hidden: true }));
   opponent_player.hand_cards = opponent_player.hand_cards.map(() => ({ hidden: true }));
+  opponent_player.reliquary_cards = opponent_player.reliquary_cards.map(() => ({ hidden: true }));
   opponent_player.monster_heart_cards = opponent_player.monster_heart_cards
     .map(() => ({ hidden: true }));
+  opponent_player.field_card_slots = opponent_player.field_card_slots
+    .map(card => card && card.is_face_down ? { is_face_down: true } : card);
+  if (view.current_phase === GAME_PHASES.DECK_BUILDING && view.deck_building_mode === 'INTER_BATTLE') {
+    opponent_player.draft_pool_cards = opponent_player.draft_pool_cards.map(() => ({ hidden: true }));
+  }
+  if (view.current_phase === GAME_PHASES.BATTLE) {
+    view.battleCardOptions = get_battle_card_options(game, requesting_player_id);
+    view.activatableFieldSlots = get_activatable_field_slots(game, requesting_player_id);
+  }
   if (view.current_phase === GAME_PHASES.MONSTER_SELECTION) {
     opponent_player.selected_monster = opponent_player.selected_monster
       ? { hidden: true }
@@ -37,6 +48,13 @@ function create_player_state_view(game, requesting_player_id) {
   view.item_deck = [];
   view.abode_deck = [];
   view.pending_interaction_stack = [];
+  if (view.pending_interaction && view.pending_interaction.type === 'BATTLE_CHOICE') {
+    const { type, player_id, options } = view.pending_interaction;
+    view.pending_interaction = { type, player_id };
+    if (player_id === requesting_player_id) {
+      view.pending_interaction.options = options.map(({ id, label }) => ({ id, label }));
+    }
+  }
 
   return {
     room_status: 'GAME_STARTED',

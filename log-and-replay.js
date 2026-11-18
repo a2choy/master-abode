@@ -56,6 +56,24 @@ function format_transmute_monster_log_text(player, payload = {}, result = {}) {
   return `Player ${player.name} transmuted their monster to ${monster_name}.`;
 }
 
+function format_attack_effect(game, effect) {
+  const name = game.players[effect.player_id].name;
+  const values = `(${effect.before} -> ${effect.after})`;
+  if (effect.type === 'STAT_CHANGE') {
+    const lost = effect.amount < 0 || (effect.amount === 0 && effect.requested_amount < 0);
+    return `Player ${name} ${lost ? 'lost' : 'gained'} ${Math.abs(effect.amount)} ${effect.stat.replace('_', ' ')} ${values}`;
+  }
+  if (effect.type === 'HEAL_DAMAGE') {
+    return effect.amount < 0
+      ? `Player ${name} lost ${-effect.amount} Vitality while healing ${values}`
+      : `Player ${name} healed ${effect.amount} Vitality ${values}`;
+  }
+  if (effect.type === 'VITALITY_LOSS') {
+    return `Player ${name} lost ${-effect.amount} Vitality ${values}`;
+  }
+  throw new Error(`Unsupported Attack log effect: ${effect.type}`);
+}
+
 function log_action(game, player, action, payload, result) {
   let text = '';
   switch (action) {
@@ -86,6 +104,34 @@ function log_action(game, player, action, payload, result) {
     case 'TRANSMUTE_MONSTER_DURING_RAISING':
       text = format_transmute_monster_log_text(player, payload, result);
       break;
+    case 'DRAW':
+      text = `Player ${player.name} drew ${result.count} ${result.count === 1 ? 'card' : 'cards'}.`;
+      break;
+    case 'DECKOUT_RESHUFFLE':
+      text = `Player ${player.name} shuffled their Reliquary into their Heart and lost ${result.vitality_lost} Vitality.`;
+      break;
+    case 'PLAY_CARD':
+      text = `Player ${player.name} played ${card_database.techs.find(card => card.id === result.card_id).name}.`;
+      break;
+    case 'PLAY_ATTACK': {
+      const name = card_database.techs.find(card => card.id === result.card_id).name;
+      const dice_text = result.dice_rolls.map(dice => {
+        const rolls = dice.rolls.map(roll => `${roll.raw} + ${roll.bonus} = ${roll.value}`).join(', ');
+        return `Player ${dice.player_id} ${dice.purpose} ${dice.expression}: [${rolls}] = ${dice.total}`;
+      }).join('; ');
+      const before_effects = result.effect_changes
+        .filter(effect => effect.timing === 'before_damage').map(effect => format_attack_effect(game, effect));
+      const after_effects = result.effect_changes
+        .filter(effect => effect.timing === 'after_damage').map(effect => format_attack_effect(game, effect));
+      const details = [
+        ...before_effects,
+        ...(dice_text ? [dice_text] : []),
+        `dealt ${result.damage} Attack damage`,
+        ...after_effects
+      ].join('; ');
+      text = `Player ${player.name} used ${name}: rolled ${result.roll.raw} + ${result.roll.bonus} + Speed ${result.modifiers.attacker_speed} - Speed ${result.modifiers.defender_speed} = ${result.total} (${result.outcome}); ${details}.`;
+      break;
+    }
     default:
       text = '';
       break;

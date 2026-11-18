@@ -1,33 +1,42 @@
+function get_stat_gap(game, stat) {
+  const p1_stats = game.players.p1.stats.current;
+  const p2_stats = game.players.p2.stats.current;
+  if (!Object.hasOwn(p1_stats, stat)) {
+    throw new Error(`Unknown player stat: ${stat}`);
+  }
+  return Math.abs(p1_stats[stat] - p2_stats[stat]);
+}
+
 function increase_power(player, value) {
-  player.stats.current.power += value;
+  player.stats.current.power = Math.max(0, player.stats.current.power + value);
 }
 
 function decrease_power(player, value) {
-  player.stats.current.power -= value;
+  player.stats.current.power = Math.max(0, player.stats.current.power - value);
 }
 
 function increase_resolve(player, value) {
-  player.stats.current.resolve += value;
+  player.stats.current.resolve = Math.max(0, player.stats.current.resolve + value);
 }
 
 function decrease_resolve(player, value) {
-  player.stats.current.resolve -= value;
+  player.stats.current.resolve = Math.max(0, player.stats.current.resolve - value);
 }
 
 function increase_speed(player, value) {
-  player.stats.current.speed += value;
+  player.stats.current.speed = Math.max(0, player.stats.current.speed + value);
 }
 
 function decrease_speed(player, value) {
-  player.stats.current.speed -= value;
+  player.stats.current.speed = Math.max(0, player.stats.current.speed - value);
 }
 
 function increase_maximum_vitality(player, value) {
-  player.stats.current.maximum_vitality += value;
+  player.stats.current.maximum_vitality = Math.max(0, player.stats.current.maximum_vitality + value);
 }
 
 function decrease_maximum_vitality(player, value) {
-  player.stats.current.maximum_vitality -= value;
+  player.stats.current.maximum_vitality = Math.max(0, player.stats.current.maximum_vitality - value);
 }
 
 function level_up_stat(player, stat) {
@@ -69,18 +78,50 @@ function heal_vitality(player, value) {
 }
 
 function gain_mana(player, value) {
-  player.stats.current.mana += value;
+  player.stats.current.mana = Math.max(0, player.stats.current.mana + value);
 }
 
 function spend_mana(player, value) {
   if (player.stats.current.mana < value) return false;
 
-  player.stats.current.mana -= value;
+  player.stats.current.mana = Math.max(0, player.stats.current.mana - value);
   return true;
 }
 
-function consume_bonus_details(player, bonus_key) {
-  const bonuses = player.bonuses[bonus_key];
+function gain_faith(player, value) {
+  player.stats.current.faith = Math.max(0, player.stats.current.faith + value);
+}
+
+function spend_faith(player, value) {
+  if (player.stats.current.faith < value) return false;
+
+  player.stats.current.faith = Math.max(0, player.stats.current.faith - value);
+  return true;
+}
+
+function pay_card_cost(player, resource, amount) {
+  if (!['mana', 'faith', 'vitality'].includes(resource)) {
+    throw new Error(`Unknown card cost resource: ${resource}`);
+  }
+  const bonuses = resource === 'vitality' ? [] : player.bonuses[resource];
+  const cost_bonuses = bonuses.filter(bonus => bonus.type === 'cost');
+  const adjusted_cost = Math.max(0, amount + cost_bonuses.reduce((total, bonus) => total + bonus.amount, 0));
+  if (player.stats.current[resource] < adjusted_cost) return false;
+
+  player.stats.current[resource] -= adjusted_cost;
+  for (const bonus of cost_bonuses) {
+    if (bonus.remaining_uses !== null) bonus.remaining_uses -= 1;
+  }
+  if (resource !== 'vitality') {
+    player.bonuses[resource] = bonuses.filter(bonus => (
+      bonus.type !== 'cost' || bonus.remaining_uses === null || bonus.remaining_uses > 0
+    ));
+  }
+  return true;
+}
+
+function consume_bonus_details(player, bonus_key, bonus_group = player.bonuses) {
+  const bonuses = bonus_group[bonus_key];
   const bonus_id = bonuses.length === 0 ? null : bonuses[0].id;
   const bonus_amount = bonuses.reduce((total, bonus) => {
     if (bonus.remaining_uses !== null) {
@@ -90,7 +131,7 @@ function consume_bonus_details(player, bonus_key) {
     return total + bonus.amount;
   }, 0);
 
-  player.bonuses[bonus_key] = bonuses.filter(bonus => (
+  bonus_group[bonus_key] = bonuses.filter(bonus => (
     bonus.remaining_uses === null || bonus.remaining_uses > 0
   ));
 
@@ -141,6 +182,7 @@ function spend_exp(player, value) {
 }
 
 module.exports = {
+  get_stat_gap,
   increase_power,
   decrease_power,
   increase_resolve,
@@ -155,6 +197,9 @@ module.exports = {
   heal_vitality,
   gain_mana,
   spend_mana,
+  gain_faith,
+  spend_faith,
+  pay_card_cost,
   gain_gold,
   spend_gold,
   gain_exp,

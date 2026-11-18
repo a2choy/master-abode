@@ -1,0 +1,484 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const GAME_RULES = require('../constants');
+const card_database = require('../cards');
+const { create_game, GAME_PHASES } = require('../game-state');
+const { create_player_state_view } = require('../state-view');
+const { handle_deck_building_action } = require('../phases/deck-building-phase');
+const { fill_abode, abode_discard, draw_at_battle_turn_start, handle_battle_action } = require('../phases/battle-phase');
+const { discard_tech, mill_cards, draw_from_heart, search_heart } = require('../decks');
+
+test('submitting both Hearts initializes the battle board and first turn', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.DECK_BUILDING;
+  for (const player_id of ['p1', 'p2']) {
+    const heart = card_database.techs.slice(0, GAME_RULES.MIN_MONSTER_HEART_SIZE)
+      .map((card, index) => ({ ...card, instance_id: `${player_id}-${index}` }));
+    const result = handle_deck_building_action(game, player_id, 'SUBMIT_DECK', {
+      heart,
+      sideboard: [{ ...card_database.techs[GAME_RULES.MIN_MONSTER_HEART_SIZE] }]
+    });
+    assert.equal(result.success, true);
+  }
+
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE);
+  assert.equal(game.active_player_id, 'p1');
+  assert.equal(game.players.p1.hand_cards.length, GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
+  assert.equal(game.combat_log.at(-1).text, 'Player p1 drew 2 cards.');
+  assert.equal(game.players.p1.monster_heart_cards.length, GAME_RULES.MIN_MONSTER_HEART_SIZE - GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
+  assert.equal(game.players.p2.hand_cards.length, 0);
+  assert.equal(game.players.p2.monster_heart_cards.length, GAME_RULES.MIN_MONSTER_HEART_SIZE);
+  for (const player of Object.values(game.players)) {
+    assert.equal(player.field_card_slots.length, GAME_RULES.FIELD_ZONE_COUNT);
+    assert.equal(new Set([...player.monster_heart_cards, ...player.hand_cards].map(card => card.instance_id)).size, GAME_RULES.MIN_MONSTER_HEART_SIZE);
+    assert.ok([...player.monster_heart_cards, ...player.hand_cards].every(card => card.owner_id === player.player_id));
+    assert.equal(player.sideboard_cards[0].owner_id, player.player_id);
+  }
+  assert.equal(game.center_abode_slots.length, GAME_RULES.CENTER_ABODE_COUNT);
+  assert.ok(game.center_abode_slots.every(slot => card_database.abodes.includes(slot.base_alignment)));
+  assert.equal(game.abode_deck.length, card_database.abodes.length * GAME_RULES.ABODE_CARD_COPY_LIMIT - GAME_RULES.CENTER_ABODE_COUNT);
+
+  const opponent_view = create_player_state_view(game, 'p2').game;
+  assert.equal(opponent_view.players.p1.monster_heart_cards.length, game.players.p1.monster_heart_cards.length);
+  assert.equal(opponent_view.players.p1.reliquary_cards.length, game.players.p1.reliquary_cards.length);
+  assert.deepEqual(opponent_view.center_abode_slots, game.center_abode_slots);
+});
+
+test('fill_abode preserves occupied slots and reshuffles discarded Abodes when needed', () => {
+  const game = create_game();
+  const existing = { base_alignment: 'WATER', geomancy_on_top: null, covered_geomancies: [] };
+  game.center_abode_slots = [existing, null, null, null, null];
+  game.abode_deck = ['FIRE'];
+  game.abode_discard_pile = ['FOREST', 'METAL', 'SUN'];
+
+  fill_abode(game);
+  assert.equal(game.center_abode_slots[0], existing);
+  assert.equal(game.center_abode_slots[1].base_alignment, 'FIRE');
+  assert.deepEqual(new Set(game.center_abode_slots.slice(2).map(slot => slot.base_alignment)), new Set(['FOREST', 'METAL', 'SUN']));
+  assert.equal(game.abode_discard_pile.length, 0);
+  game.center_abode_slots[1] = null;
+  assert.throws(() => fill_abode(game), /Not enough Abodes/);
+});
+
+test('turn-start draw uses a card-set baseline and accepts zero', () => {
+  const game = create_game();
+  const player = game.players.p1;
+  player.monster_heart_cards = [1, 2, 3, 4].map(id => ({ id }));
+  player.draw_modifiers.push({
+    target: 'TURN_START_DRAW',
+    operation: 'SET_BASELINE',
+    value: 0,
+    remaining_uses: 1
+  });
+  assert.equal(draw_at_battle_turn_start(game, 'p1').length, 0);
+  player.draw_modifiers[0].value = 3;
+  assert.equal(draw_at_battle_turn_start(game, 'p1').length, 3);
+  player.draw_modifiers[0].value = -1;
+  assert.throws(() => draw_at_battle_turn_start(game, 'p1'), /non-negative integer/);
+});
+
+test('turn-start draw honors a face-up draw baseline card', () => {
+  const game = create_game();
+  const player = game.players.p1;
+  player.monster_heart_cards = [1, 2, 3, 4].map(id => ({ id }));
+  player.field_card_slots[0] = card_database.techs.find(card => card.effect_type === 'TURN_START_DRAW_BASELINE');
+  assert.equal(draw_at_battle_turn_start(game, 'p1').length, 3);
+});
+
+test('draws log the actual count without exposing drawn cards', () => {
+  const game = create_game();
+  const player = game.players.p1;
+  player.name = 'Alex';
+  player.monster_heart_cards = [{ ...card_database.techs[0] }];
+
+  assert.equal(draw_from_heart(game, 'p1', 2).length, 1);
+  assert.deepEqual(game.combat_log, [{
+    player_id: 'p1',
+    pId: 'p1',
+    action: 'DRAW',
+    payload: {},
+    result: { count: 1 },
+    text: 'Player Alex drew 1 card.'
+  }]);
+  assert.deepEqual(create_player_state_view(game, 'p2').game.combat_log, game.combat_log);
+  assert.equal(draw_from_heart(game, 'p1', 1).length, 0);
+  assert.equal(game.combat_log[1].text, 'Player Alex drew 0 cards.');
+});
+
+test('deck-out logs the actual Vitality loss and the draw', () => {
+  const game = create_game();
+  const player = game.players.p1;
+  player.name = 'Alex';
+  player.stats.current.vitality = 5;
+  player.reliquary_cards = [{ ...card_database.techs[0] }, { ...card_database.techs[1] }];
+
+  assert.equal(draw_from_heart(game, 'p1', 2).length, 2);
+  assert.equal(player.stats.current.vitality, 4);
+  assert.deepEqual(game.combat_log, [
+    {
+      player_id: 'p1',
+      pId: 'p1',
+      action: 'DECKOUT_RESHUFFLE',
+      payload: {},
+      result: { vitality_lost: 1 },
+      text: 'Player Alex shuffled their Reliquary into their Heart and lost 1 Vitality.'
+    },
+    {
+      player_id: 'p1',
+      pId: 'p1',
+      action: 'DRAW',
+      payload: {},
+      result: { count: 2 },
+      text: 'Player Alex drew 2 cards.'
+    }
+  ]);
+});
+
+test('setting a Tech card moves it without paying and hides it only from the opponent', () => {
+  for (const player_id of ['p1', 'p2']) {
+    const game = create_game();
+    game.current_phase = GAME_PHASES.BATTLE;
+    game.active_player_id = player_id;
+    const player = game.players[player_id];
+    player.hand_cards = [{ ...card_database.techs.find(card => card.id === 'T027'), instance_id: 'test-card' }];
+    player.stats.current.mana = 0;
+    const options = create_player_state_view(game, player_id).game.battleCardOptions[0];
+    assert.deepEqual(options.fieldSlots, [0, 1, 2]);
+    assert.equal(options.canPlay, false);
+    const result = handle_battle_action(game, player_id, 'PLACE_CARD', { cardIndex: 0, zoneIndex: 1, faceUp: false });
+    assert.equal(result.success, true);
+    assert.equal(player.hand_cards.length, 0);
+    assert.equal(player.stats.current.mana, 0);
+    assert.equal(player.field_card_slots[1].id, 'T027');
+    assert.equal(player.field_card_slots[1].is_face_down, true);
+    assert.equal(create_player_state_view(game, player_id).game.players[player_id].field_card_slots[1].id, 'T027');
+    const opponent_id = player_id === 'p1' ? 'p2' : 'p1';
+    assert.deepEqual(create_player_state_view(game, opponent_id).game.players[player_id].field_card_slots[1], { is_face_down: true });
+    assert.deepEqual(create_player_state_view(game, opponent_id).game.combat_log, []);
+  }
+});
+
+test('placement rejects invalid actions and unimplemented play without changing state', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.players.p1.hand_cards = [{ ...card_database.techs[0] }];
+  const request = { cardIndex: 0, zoneIndex: 0, faceUp: false };
+  assert.equal(handle_battle_action(game, 'p2', 'PLACE_CARD', request).error_code, 'INVALID_ACTIVE_PLAYER');
+  game.pending_interaction = { type: 'REACTION', player_id: 'p2' };
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', request).error_code, 'PENDING_INTERACTION');
+  assert.deepEqual(create_player_state_view(game, 'p1').game.battleCardOptions[0].fieldSlots, []);
+  game.pending_interaction = null;
+  for (const invalid of [
+    { ...request, cardIndex: -1 },
+    { ...request, zoneIndex: 3 },
+    { ...request, zoneIndex: 0.5 },
+    { ...request, faceUp: 'false' }
+  ]) {
+    assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', invalid).success, false);
+  }
+  const before = structuredClone(game.players.p1);
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', { ...request, faceUp: true }).error_code, 'BATTLE_CARD_PLAY_NOT_IMPLEMENTED');
+  assert.deepEqual(game.players.p1, before);
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', request).success, true);
+  game.players.p1.hand_cards.push({ ...card_database.techs[1] });
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', request).error_code, 'INVALID_FIELD_SLOT');
+  assert.equal(game.players.p1.hand_cards.length, 1);
+});
+
+test('Geomancies stack on an Abode without replacing it or using a field slot', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.players.p1.stats.current.vitality = 10;
+  game.players.p2.stats.current.vitality = 10;
+  game.center_abode_slots[0] = { base_alignment: 'FIRE', geomancy_on_top: null, covered_geomancies: [] };
+  game.players.p1.hand_cards = [{ ...card_database.techs.find(card => card.id === 'T057'), instance_id: 'first' }];
+  game.players.p1.field_card_slots.fill({ id: 'occupied' });
+  let options = create_player_state_view(game, 'p1').game.battleCardOptions[0];
+  assert.deepEqual(options.abodeSlots, [0]);
+  assert.deepEqual(options.fieldSlots, []);
+  assert.equal(handle_battle_action(game, 'p1', 'PLAY_GEOMANCY', { cardIndex: 0, abodeSlot: 0 }).success, true);
+  const abode = game.center_abode_slots[0];
+  assert.equal(abode.base_alignment, 'FIRE');
+  assert.equal(abode.geomancy_on_top.instance_id, 'first');
+  assert.equal(abode.geomancy_on_top.controller_id, 'p1');
+  assert.equal(game.players.p1.hand_cards.length, 0);
+  assert.deepEqual(game.combat_log[0], {
+    player_id: 'p1',
+    pId: 'p1',
+    action: 'PLAY_CARD',
+    payload: {},
+    result: { card_id: 'T057', area: 'ABODE' },
+    text: 'Player p1 played Geomancy of Water.'
+  });
+
+  game.active_player_id = 'p2';
+  game.players.p2.hand_cards = [{ ...card_database.techs.find(card => card.id === 'T058'), instance_id: 'second' }];
+  options = create_player_state_view(game, 'p2').game.battleCardOptions[0];
+  assert.deepEqual(options.abodeSlots, [0]);
+  assert.equal(handle_battle_action(game, 'p2', 'PLAY_GEOMANCY', { cardIndex: 0, abodeSlot: 0 }).success, true);
+  assert.equal(abode.base_alignment, 'FIRE');
+  assert.equal(abode.geomancy_on_top.instance_id, 'second');
+  assert.equal(abode.geomancy_on_top.controller_id, 'p2');
+  assert.equal(abode.covered_geomancies[0].instance_id, 'first');
+  assert.equal(abode.covered_geomancies[0].controller_id, 'p1');
+  assert.equal(create_player_state_view(game, 'p1').game.center_abode_slots[0].geomancy_on_top.instance_id, 'second');
+});
+
+test('Geomancy placement rejects invalid requests without moving cards', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.center_abode_slots[0] = { base_alignment: 'WATER', geomancy_on_top: null, covered_geomancies: [] };
+  game.players.p1.hand_cards = [
+    { ...card_database.techs.find(card => card.id === 'T057') },
+    { ...card_database.techs.find(card => card.sub_type === 'ATTACK') }
+  ];
+  const before = structuredClone(game);
+  for (const [player_id, request] of [
+    ['p2', { cardIndex: 0, abodeSlot: 0 }],
+    ['p1', { cardIndex: 1, abodeSlot: 0 }],
+    ['p1', { cardIndex: -1, abodeSlot: 0 }],
+    ['p1', { cardIndex: 0, abodeSlot: 1 }],
+    ['p1', { cardIndex: 0, abodeSlot: 5 }],
+    ['p1', { cardIndex: 0, abodeSlot: 0.5 }]
+  ]) {
+    assert.equal(handle_battle_action(game, player_id, 'PLAY_GEOMANCY', request).success, false);
+    assert.deepEqual(game, before);
+  }
+  game.pending_interaction = { type: 'REACTION', player_id: 'p2' };
+  assert.equal(handle_battle_action(game, 'p1', 'PLAY_GEOMANCY', { cardIndex: 0, abodeSlot: 0 }).error_code, 'PENDING_INTERACTION');
+  assert.deepEqual(create_player_state_view(game, 'p1').game.battleCardOptions[0].abodeSlots, []);
+  game.pending_interaction = null;
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', { cardIndex: 0, zoneIndex: 0, faceUp: false }).success, true);
+  assert.equal(game.players.p1.field_card_slots[0].is_face_down, true);
+});
+
+test('ending each turn discards the hand and draws for the next player', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.current_battle_turn_number = 1;
+  game.active_player_id = 'p1';
+  const tech = card_database.techs[0];
+  game.players.p1.hand_cards = ['a', 'b'].map(instance_id => ({ ...tech, owner_id: 'p1', instance_id }));
+  game.players.p1.reliquary_cards = [{ ...tech, owner_id: 'p1', instance_id: 'old' }];
+  game.players.p1.field_card_slots[0] = { id: 'set', is_face_down: true };
+  game.players.p1.monster_heart_cards = ['p1-1', 'p1-2'].map(instance_id => ({ ...tech, owner_id: 'p1', instance_id }));
+  game.players.p2.monster_heart_cards = ['p2-1', 'p2-2', 'p2-3'].map(instance_id => ({ ...tech, owner_id: 'p2', instance_id }));
+
+  assert.equal(handle_battle_action(game, 'p1', 'END_TURN').success, true);
+  assert.deepEqual(game.players.p1.hand_cards, []);
+  assert.deepEqual(game.players.p1.reliquary_cards.map(card => card.instance_id), ['old', 'a', 'b']);
+  assert.equal(game.players.p1.field_card_slots[0].id, 'set');
+  assert.equal(game.active_player_id, 'p2');
+  assert.equal(game.current_battle_turn_number, 2);
+  assert.deepEqual(game.players.p2.hand_cards.map(card => card.instance_id), ['p2-3', 'p2-2']);
+  assert.equal(game.combat_log.at(-1).text, 'Player p2 drew 2 cards.');
+
+  assert.equal(handle_battle_action(game, 'p2', 'END_TURN').success, true);
+  assert.equal(game.active_player_id, 'p1');
+  assert.equal(game.current_battle_turn_number, 3);
+  assert.equal(game.players.p2.reliquary_cards.length, 2);
+  assert.equal(game.players.p1.hand_cards.length, 2);
+});
+
+test('end turn rejects inactive players, pending interactions, and unsupported turn effects without mutation', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.current_battle_turn_number = 1;
+  game.active_player_id = 'p1';
+  game.players.p1.hand_cards = [{ id: 'a' }];
+  const before = structuredClone(game);
+  assert.equal(handle_battle_action(game, 'p2', 'END_TURN').error_code, 'INVALID_ACTIVE_PLAYER');
+  assert.deepEqual(game, before);
+  game.pending_interaction = { type: 'REACTION', player_id: 'p2' };
+  assert.equal(handle_battle_action(game, 'p1', 'END_TURN').error_code, 'PENDING_INTERACTION');
+  game.pending_interaction = null;
+  game.players.p2.field_card_slots[0] = card_database.techs.find(card => card.effect_type === 'TURN_START_RESOURCE_CHOICE');
+  const before_start = structuredClone(game);
+  assert.equal(handle_battle_action(game, 'p1', 'END_TURN').error_code, 'START_TURN_EFFECT_NOT_IMPLEMENTED');
+  assert.deepEqual(game, before_start);
+  game.players.p2.field_card_slots[0] = null;
+  game.players.p2.draw_modifiers.push({ target: 'TURN_START_DRAW', operation: 'SET_BASELINE', value: -1, remaining_uses: 1 });
+  const before_invalid_draw = structuredClone(game);
+  assert.equal(handle_battle_action(game, 'p1', 'END_TURN').error_code, 'INVALID_BATTLE_DRAW_COUNT');
+  assert.deepEqual(game, before_invalid_draw);
+  game.players.p2.draw_modifiers = [];
+  game.center_abode_slots[0] = {
+    geomancy_on_top: {
+      controller_id: 'p2',
+      params: { end_turn_damage_scaling: 'face_up_treasures' }
+    }
+  };
+  const before_end = structuredClone(game);
+  assert.equal(handle_battle_action(game, 'p1', 'END_TURN').error_code, 'END_TURN_EFFECT_NOT_IMPLEMENTED');
+  assert.deepEqual(game, before_end);
+});
+
+test('hand and field discard actions move owned Techs to the Reliquary face down', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  const player = game.players.p1;
+  const tech = card_database.techs.find(card => card.id === 'T027');
+  player.hand_cards = [{ ...tech, owner_id: 'p1', instance_id: 'hand' }];
+  player.field_card_slots[1] = { ...tech, owner_id: 'p1', instance_id: 'field', is_face_down: true };
+
+  assert.equal(handle_battle_action(game, 'p1', 'DISCARD_HAND_CARD', { cardIndex: 0 }).success, true);
+  assert.equal(handle_battle_action(game, 'p1', 'DISCARD_FIELD_CARD', { zoneIndex: 1 }).success, true);
+  assert.deepEqual(player.hand_cards, []);
+  assert.equal(player.field_card_slots[1], null);
+  assert.deepEqual(player.reliquary_cards.map(card => card.instance_id), ['hand', 'field']);
+  assert.ok(player.reliquary_cards.every(card => card.is_face_down));
+  assert.equal(create_player_state_view(game, 'p1').game.players.p1.reliquary_cards[1].id, tech.id);
+  assert.deepEqual(create_player_state_view(game, 'p2').game.players.p1.reliquary_cards, [{ hidden: true }, { hidden: true }]);
+
+  draw_from_heart(game, 'p1', 1);
+  assert.equal(player.hand_cards[0].is_face_down, false);
+  search_heart(player, 1).resolve([0]);
+  assert.equal(player.hand_cards[1].is_face_down, false);
+});
+
+test('discard rejects invalid targets and deferred discard effects without mutation', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  const tech = card_database.techs.find(card => card.id === 'T027');
+  game.players.p1.hand_cards = [{ ...tech, owner_id: 'p2' }, { ...card_database.monsters[0], owner_id: 'p1' }, { ...tech }];
+  game.players.p1.field_card_slots[0] = { ...card_database.techs.find(card => card.id === 'T035'), owner_id: 'p1' };
+  game.center_abode_slots[0] = {
+    base_alignment: 'FIRE',
+    covered_geomancies: [],
+    geomancy_on_top: { ...card_database.techs.find(card => card.id === 'T057'), owner_id: 'p1' }
+  };
+  const before = structuredClone(game);
+  for (const [action, payload, error_code] of [
+    ['DISCARD_HAND_CARD', { cardIndex: -1 }, 'INVALID_CARD'],
+    ['DISCARD_HAND_CARD', { cardIndex: 0 }, 'INVALID_CARD_OWNER'],
+    ['DISCARD_HAND_CARD', { cardIndex: 1 }, 'INVALID_CARD'],
+    ['DISCARD_HAND_CARD', { cardIndex: 2 }, 'INVALID_CARD_OWNER'],
+    ['DISCARD_FIELD_CARD', { zoneIndex: 1 }, 'INVALID_CARD'],
+    ['DISCARD_FIELD_CARD', { zoneIndex: 0 }, 'DISCARD_EFFECT_NOT_IMPLEMENTED']
+  ]) {
+    assert.equal(handle_battle_action(game, 'p1', action, payload).error_code, error_code);
+    assert.deepEqual(game, before);
+  }
+  assert.equal(handle_battle_action(game, 'p2', 'DISCARD_FIELD_CARD', { zoneIndex: 0 }).error_code, 'INVALID_ACTIVE_PLAYER');
+  game.pending_interaction = { type: 'REACTION' };
+  assert.equal(handle_battle_action(game, 'p1', 'DISCARD_HAND_CARD', { cardIndex: 0 }).error_code, 'PENDING_INTERACTION');
+});
+
+test('Geomancy discard sends the exposed Tech to its owner and reveals the next layer', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  const lower = { ...card_database.techs.find(card => card.id === 'T058'), owner_id: 'p2', controller_id: 'p2' };
+  const upper = { ...card_database.techs.find(card => card.id === 'T057'), owner_id: 'p1', controller_id: 'p2' };
+  game.center_abode_slots[0] = {
+    base_alignment: 'FIRE',
+    covered_geomancies: [lower],
+    geomancy_on_top: upper
+  };
+  const abode = game.center_abode_slots[0];
+
+  assert.equal(handle_battle_action(game, 'p1', 'DISCARD_GEOMANCY', { abodeSlot: 0 }).success, true);
+  assert.equal(game.players.p1.reliquary_cards[0], upper);
+  assert.equal(upper.is_face_down, true);
+  assert.equal(abode.geomancy_on_top, lower);
+  assert.deepEqual(abode.covered_geomancies, []);
+  const before = structuredClone(game);
+  assert.equal(handle_battle_action(game, 'p1', 'DISCARD_GEOMANCY', { abodeSlot: 0 }).error_code, 'INVALID_CARD_OWNER');
+  assert.deepEqual(game, before);
+  game.active_player_id = 'p2';
+  assert.equal(handle_battle_action(game, 'p2', 'DISCARD_GEOMANCY', { abodeSlot: 0 }).success, true);
+  assert.equal(game.players.p2.reliquary_cards[0], lower);
+  assert.equal(abode.geomancy_on_top, null);
+  assert.equal(abode.base_alignment, 'FIRE');
+});
+
+test('generic Geomancy discard can remove an opponent-owned exposed Tech', () => {
+  const game = create_game();
+  const card = { ...card_database.techs.find(tech => tech.id === 'T057'), owner_id: 'p2' };
+  game.center_abode_slots[0] = { base_alignment: 'WATER', geomancy_on_top: card, covered_geomancies: [] };
+  assert.equal(discard_tech(game, { zone: 'GEOMANCY', index: 0 }).success, true);
+  assert.equal(game.players.p2.reliquary_cards[0], card);
+  assert.equal(game.center_abode_slots[0].geomancy_on_top, null);
+});
+
+test('generic discard uses card ownership rather than the field controller', () => {
+  const game = create_game();
+  const card = { ...card_database.techs.find(tech => tech.id === 'T027'), owner_id: 'p1', controller_id: 'p2' };
+  game.players.p2.field_card_slots[0] = card;
+  const result = discard_tech(game, { zone: 'FIELD', player_id: 'p2', index: 0 });
+  assert.equal(result.success, true);
+  assert.equal(game.players.p2.field_card_slots[0], null);
+  assert.equal(game.players.p1.reliquary_cards[0], card);
+  assert.deepEqual(game.players.p2.reliquary_cards, []);
+});
+
+test('milling uses Tech discard ownership and validates all cards before moving any', () => {
+  const game = create_game();
+  const tech = card_database.techs.find(card => card.id === 'T027');
+  const heart = game.players.p1.monster_heart_cards;
+  heart.push({ ...tech, owner_id: 'p1', instance_id: 'first' }, { ...tech, owner_id: 'p2', instance_id: 'second' });
+  assert.deepEqual(mill_cards(game, 'p1', 2).map(card => card.instance_id), ['first', 'second']);
+  assert.equal(game.players.p1.reliquary_cards[0].instance_id, 'first');
+  assert.equal(game.players.p2.reliquary_cards[0].instance_id, 'second');
+  heart.push({ ...tech, owner_id: 'p1' }, { ...card_database.monsters[0], owner_id: 'p1' });
+  const before = structuredClone(game);
+  assert.throws(() => mill_cards(game, 'p1', 2), /Only Tech cards/);
+  assert.deepEqual(game, before);
+});
+
+test('ending a turn does not partially discard an invalid hand', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.players.p1.hand_cards = [
+    { ...card_database.techs[0], owner_id: 'p1' },
+    { ...card_database.monsters[0], owner_id: 'p1' }
+  ];
+  const before = structuredClone(game);
+  assert.equal(handle_battle_action(game, 'p1', 'END_TURN').error_code, 'INVALID_CARD');
+  assert.deepEqual(game, before);
+});
+
+test('Abode discard shuffles the returned Abode into the deck before replacement', t => {
+  const game = create_game();
+  game.center_abode_slots = ['FIRE', 'STAR', 'MOON', 'SUN', 'METAL']
+    .map(base_alignment => ({ base_alignment, geomancy_on_top: null, covered_geomancies: [] }));
+  game.abode_deck = ['WATER', 'FOREST'];
+  t.mock.method(Math, 'random', () => 0);
+
+  assert.equal(abode_discard(game, 0).success, true);
+  assert.equal(game.center_abode_slots[0].base_alignment, 'FOREST');
+  assert.deepEqual(game.abode_deck, ['FIRE', 'WATER']);
+  assert.equal(game.center_abode_slots[1].base_alignment, 'STAR');
+});
+
+test('Abode discard rejects covered or invalid slots without mutation', () => {
+  const game = create_game();
+  game.center_abode_slots[0] = {
+    base_alignment: 'WATER',
+    geomancy_on_top: { ...card_database.techs.find(card => card.id === 'T057'), owner_id: 'p1' },
+    covered_geomancies: []
+  };
+  const before = structuredClone(game);
+  assert.equal(abode_discard(game, 0).error_code, 'ABODE_COVERED');
+  assert.equal(abode_discard(game, -1).error_code, 'INVALID_ABODE_SLOT');
+  assert.equal(abode_discard(game, 1).error_code, 'INVALID_ABODE_SLOT');
+  assert.deepEqual(game, before);
+});
+
+test('Abode discard can return the only Abode and rejects an unfillable board', () => {
+  const game = create_game();
+  game.center_abode_slots = card_database.abodes.slice(0, 5)
+    .map(base_alignment => ({ base_alignment, geomancy_on_top: null, covered_geomancies: [] }));
+  assert.equal(abode_discard(game, 0).success, true);
+  assert.equal(game.center_abode_slots[0].base_alignment, card_database.abodes[0]);
+  game.center_abode_slots[1] = null;
+  const before = structuredClone(game);
+  assert.equal(abode_discard(game, 0).error_code, 'INSUFFICIENT_ABODES');
+  assert.deepEqual(game, before);
+});

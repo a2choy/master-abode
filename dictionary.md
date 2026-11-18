@@ -28,20 +28,20 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 | **Discard from hand** | A distinct action that removes a card from a player's Hand and puts it in that player's Reliquary. Do not assume a card effect means this when it only says to discard a card; check the card's target rules. |
 | **Dispel (T013)** | A reference example for a board discard: it selects an occupied Field card or exposed Geomancy and removes it. It does not select a card from Hand or remove an Abode's base Alignment. |
 | **T027 Mana Bolt discard** | The player clarified that Mana Bolt's “discard” means removing an eligible card from either player's Field or from an Abode (an exposed Geomancy card), like Dispel. It does **not** mean discarding a card from the caster's Hand. |
-| **Shuffle an Abode** | Return the Abode's current base Alignment to the Abode deck, shuffle the deck, and use a drawn Alignment to replace that Abode. This is different from discarding a card and does not remove an exposed Geomancy unless the effect explicitly says so. |
+| **Shuffle an Abode** | Return an uncovered Abode's base Alignment to the Abode deck, shuffle the deck, and draw a replacement. An Abode covered by a Geomancy cannot be discarded this way. |
 | **Shuffle a card into a player's Heart** | Move the card from its current location into its owner's Monster Heart, then randomize that entire Heart. This is not the same as discarding the card to the Reliquary. |
 | **Shuffle (general)** | Randomize the order of the named deck or pile. If a card is shuffled into a deck, first move it into that deck, then randomize the deck. Shuffling an Abode is a separate board operation described above. |
 | **Search** | For a Tech-card effect, search the acting player's Monster Heart by default, unless the card or effect explicitly names a different deck or pile. Choose a card meeting the stated criteria and move it to the stated destination. A search is not automatically limited to cards matching the target used by an earlier part of the effect. |
 | **T024 Wish on Star** | Choose a Star Abode or exposed Star Geomancy to shuffle away. For a Star Abode, replace its base Alignment using the shuffled Abode deck. For a Star Geomancy, send that card to its owner's Reliquary. After a successful shuffle, search the player's Monster Heart for any one card and put it in their Hand. The Heart search is not restricted to Star-aligned Monsters. |
-| **Geomancy** | A card that is placed on an Abode and changes its exposed Alignment. Geomancy cards can be layered; removing the top card may expose a previously covered one. When a top Geomancy is removed, it normally goes to its owner's Reliquary. |
-| **Play a card** | Move a playable card out of Hand and resolve its effect, after satisfying its cost and timing requirements. A card may have an interaction or response window during resolution. |
+| **Geomancy** | A Tech card that can be layered on an Abode. Discarding an exposed Geomancy sends it to its owner's Reliquary, exposing the card or Abode underneath; this discard has no special effect. |
+| **Play a card** | Move a playable card out of Hand and resolve its effect, after satisfying its cost and timing requirements. Attack cards use an empty Field slot, then go to their owner's Reliquary; a face-down Attack can be activated starting on its owner's next turn. A card may have an interaction or response window during resolution. |
 | **Set a card** | Put a card face down in a Field slot. Setting is different from playing it face up from Hand; face-down cards can be hidden counters or other effects, with activation timing determined by their rules. |
 | **Face-down / face-up** | A Field card's visibility state. Face-down cards are hidden from the opponent in normal play; face-up cards are visible. This does not by itself define what the card does. |
 | **Treasure** | A persistent Field card. The engine allows its owner to activate it once per Battle turn, and it remains on the Field after activation. |
 | **Counter** | A card subtype commonly used for face-down responses. Its exact response timing and effect depend on its handler and the response rules. |
 | **Interrupt / response** | An effect played during a permitted response window rather than as the active player's ordinary card play. Whether an interrupt is enabled depends on the rules and card. |
 | **Resolve an effect** | Apply the result defined by the card's `effect_type`, parameters, and any required choices. A prompt is part of resolution when the card asks the player to choose a target or option. |
-| **Pending interaction / choice prompt** | A choice the game is waiting for before it can continue an effect or other game event. The server validates the submitted choice; the client prompt only presents the available options. |
+| **Pending interaction / choice prompt** | A choice the game is waiting for before it can continue an effect or other game event. Battle choices store serializable continuations; the server validates the chosen player and option, and other players cannot see the choices. |
 | **Target** | The player, card, stat, Field slot, or Abode that an effect is allowed to affect. Only the targets listed by that effect are valid. |
 
 ## Alignments, Alignment, and presence
@@ -52,9 +52,10 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 | **Alignment** | The Alignment associated with a Monster. Alignment is distinct from an Abode's Alignment, even though both can contribute to Alignment presence. |
 | **Active / exposed Alignment** | The Alignment currently showing for an Abode: the top Geomancy's Alignment if one is exposed, otherwise the Abode's base Alignment. |
 | **Alignment presence** | The count used by effects that scale or check for an Alignment. Current calculations can include both Monsters' Alignments, exposed Abode Alignments, and certain card effects or Monster abilities. Check the relevant helper/card text for special counting rules. |
+| **Crystal Terrarium alignment** | An active Crystal Terrarium in a player's `treasures` stores its selected Alignment in `chosen_alignment` and contributes one presence of that Alignment. |
 | **Condition Alignment** | An Alignment that must have the required presence for an effect to resolve. If the condition is not met, the effect may do nothing. |
 | **Scaling Alignment** | An Alignment whose presence determines the amount of an effect, often `presence × amountPer`. It is not necessarily a target or a condition unless the card says so. |
-| **Terraform** | Change an Abode's Alignment. A Terraform effect may change the base Alignment or, when explicitly instructed, the exposed Geomancy's Alignment. |
+| **Terraform** | Replace an uncovered Abode's base Alignment with an available Alignment from the Abode deck, returning the old Abode to the deck and shuffling it. A covered Abode cannot be terraformed. |
 
 ## Monster stats and resources
 
@@ -68,24 +69,31 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 | **Mana** | A resource used to pay card costs and affected by Mana-gain or Mana-loss effects. |
 | **Faith** | A resource used to pay card costs and affected by Faith-gain or Faith-loss effects. |
 | **Permanent stat change** | A stat change that remains instead of expiring with the current calculation or turn. |
-| **Temporary / turn-calculation stat change** | A stat modifier used for a limited calculation or duration. It is not the same as permanently changing the Monster's base stat. |
+| **Temporary / turn-calculation stat change** | A stat modifier used for a limited calculation. Attack calculations consume applicable per-stat bonuses from `player.bonuses.stats`, apply temporary multipliers after additions, and do not write temporary values to current stats. |
 | **Dynamic stat bonus** | A stat adjustment recalculated from the current board or ability conditions. It is separate from a permanent stat increase chosen or granted by a card. |
+| **Stat floor** | Power, Resolve, Speed, Mana, Faith, and Maximum Vitality cannot be lowered below zero by stat-change helpers. Unaffordable Mana and Faith spends fail; damage and direct Vitality loss can still reduce current Vitality below zero. |
 
 ## Damage and timing
 
 | Term | Meaning |
 |---|---|
-| **Attack damage** | Damage from an Attack card. Attack resolution generally includes an accuracy check and can distinguish a miss, hit, and critical hit. |
+| **Attack damage** | Damage from an Attack card. An accuracy check rolls 1d20, adds the attacker's Speed, and subtracts the defender's Speed; the final total is compared with the Attack's hit and critical thresholds. Card and Monster effects can modify the check. Attack declaration, responses, and damage calculation are separate steps. |
 | **Spell damage** | Damage dealt by a Spell effect. It is not an Attack and does not use the Attack accuracy check unless the card explicitly says so. |
+| **Damage bonuses** | The source's Attack and Spell damage bonuses are tracked separately and consumed when calculating that damage, including when first-turn immunity prevents it. Attack bonuses are added after flooring base damage at zero. A missed Attack does not consume an Attack damage bonus. |
+| **Slash (T002)** | On a critical hit, double the base Attack damage before adding Attack damage bonuses. |
+| **Raptor Dive (T049)** | On a critical hit, add the attacker's Speed to Power for the calculation. After Attack damage, the attacker loses 1 Vitality; this is not damage and bypasses damage immunity. |
+| **Attack healing** | Healing based on Attack damage uses the damage actually dealt and rounds according to `ATTACK_HEAL_ROUND_UP`. |
 | **Damage event** | One instance of damage being dealt. Some abilities modify each event separately. |
-| **Vitality loss** | A reduction in Vitality that is not necessarily damage. Do not assume damage prevention or damage reduction affects non-damage Vitality loss. |
+| **Vitality loss** | A reduction in Vitality that is not necessarily damage. Direct Vitality loss bypasses damage responses and first-turn damage immunity. Vitality is not clamped to zero. |
 | **Heal** | Restore current Vitality, normally subject to the Monster's maximum Vitality. |
 | **Turn** | One player's active sequence of Battle actions. Some effects occur at turn start, during a response, or at turn end. |
-| **Battle** | The combat phase between the two Monsters. Battle-scoped effects/counters can reset when the next Battle begins. |
+| **Battle** | The combat phase between the two Monsters. If both Monsters are defeated, neither player wins: their stats return to Battle base, consumed items stay consumed, and players rebuild their Hearts before replaying. |
 | **Raising** | The phase for improving Monsters, drafting from the River, and acquiring items before Battle. |
+| **Secret test mode** | Set `SECRET_LEVEL_ENABLED` to enable or disable the room code in `SECRET_LEVEL` (default `SECRET`). Two players use separate tabs. Test Raising allows any Monster, repeated free Tech and Item drafts, editable stats, and repeated Work without fatigue. The active player can skip Raising for both players; normal deck-building and Battle rules still apply. |
 | **Response window** | A window in which the opponent may activate an eligible response or interrupt to a card or Attack. It is not the same as taking a normal turn. |
 | **Turn-start draw** | The cards drawn at the beginning of a Battle turn. Effects can change the number drawn or replace the draw with another choice. |
 | **Deck-out / reshuffle** | When a player's Monster Heart is empty and they need a card, the Reliquary may be shuffled back into the Heart. The current rules apply a Vitality penalty when this happens. |
+| **Battle log** | Draw entries record the number actually drawn without revealing cards. Deck-out entries record Vitality lost. Played-card entries record the card and destination area, but display only the card name; setting a face-down card does not reveal it. Attack entries show accuracy, card-effect dice, and actual permanent stat changes, healing, and direct Vitality loss in resolution order. |
 | **Trigger** | An effect that resolves because a specified event happened, such as a new Water presence or a Monster taking Spell damage. A trigger is different from choosing to play a card. |
 
 ## Card data terms used in code

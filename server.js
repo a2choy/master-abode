@@ -15,6 +15,12 @@ const {
 const { handle_raising_action } = require('./phases/raising-phase');
 const { handle_deck_building_action } = require('./phases/deck-building-phase');
 const { handle_battle_action } = require('./phases/battle-phase');
+const GAME_RULES = require('./constants');
+const {
+  secret_monster_selection_phase,
+  handle_secret_monster_selection_action
+} = require('./test-mode/monster-selection-phase');
+const { handle_secret_raising_action } = require('./test-mode/raising-phase');
 
 const default_room_code = 'room code';
 const rooms = new Map();
@@ -35,6 +41,7 @@ function get_or_create_room(room_code) {
   if (!room) {
     room = {
       game: null,
+      is_secret: GAME_RULES.SECRET_LEVEL_ENABLED && room_code === GAME_RULES.SECRET_LEVEL,
       connected_player_sockets: { p1: new Set(), p2: new Set() },
       player_names: { p1: 'p1', p2: 'p2' }
     };
@@ -53,8 +60,12 @@ function start_game_when_both_players_are_connected(room) {
   room.game = create_game();
   room.game.players.p1.name = room.player_names.p1;
   room.game.players.p2.name = room.player_names.p2;
-  deal_monster_selection_options(room.game);
-  monster_selection_phase(room.game);
+  if (room.is_secret) {
+    secret_monster_selection_phase(room.game);
+  } else {
+    deal_monster_selection_options(room.game);
+    monster_selection_phase(room.game);
+  }
 }
 
 function join_room(socket, request = {}) {
@@ -116,7 +127,7 @@ function handle_player_action(socket, request, acknowledge) {
     return;
   }
 
-  const result = route_action(room.game, socket.data.player_id, request);
+  const result = route_action(room.game, socket.data.player_id, request, room.is_secret);
   acknowledge_action(result);
 
   if (result.success && result.state_changed) {
@@ -124,7 +135,7 @@ function handle_player_action(socket, request, acknowledge) {
   }
 }
 
-function route_action(game, player_id, request) {
+function route_action(game, player_id, request, is_secret = false) {
   if (!validate_game_shape(game)) {
     return {
       success: false,
@@ -138,9 +149,11 @@ function route_action(game, player_id, request) {
   const payload = request.payload || {};
 
   if (game.current_phase === GAME_PHASES.MONSTER_SELECTION) {
+    if (is_secret) return handle_secret_monster_selection_action(game, player_id, action, payload);
     return handle_monster_selection_action(game, player_id, action, payload);
   }
   if (game.current_phase === GAME_PHASES.RAISING) {
+    if (is_secret) return handle_secret_raising_action(game, player_id, action, payload);
     return handle_raising_action(game, player_id, action, payload);
   }
   if (game.current_phase === GAME_PHASES.DECK_BUILDING) {
@@ -166,7 +179,7 @@ function send_state_to_socket(socket, room) {
 
   socket.emit(
     'game_state_update',
-    create_player_state_view(room.game, socket.data.player_id)
+    { ...create_player_state_view(room.game, socket.data.player_id), is_secret: room.is_secret }
   );
 }
 
@@ -176,7 +189,7 @@ function broadcast_room_state(room_code) {
 
   for (const player_id of ['p1', 'p2']) {
     const state_view = room.game
-      ? create_player_state_view(room.game, player_id)
+      ? { ...create_player_state_view(room.game, player_id), is_secret: room.is_secret }
       : create_waiting_state_view(player_id);
 
     for (const socket_id of room.connected_player_sockets[player_id]) {

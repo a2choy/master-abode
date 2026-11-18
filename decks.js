@@ -1,5 +1,6 @@
 const GAME_RULES = require('./constants');
-const { log_system_text } = require('./log-and-replay');
+const card_database = require('./cards');
+const { log_action } = require('./log-and-replay');
 
 function clone_card(card) {
   return JSON.parse(JSON.stringify(card));
@@ -15,7 +16,9 @@ function create_card_deck(card_array, copies_per_card) {
   card_array.forEach(card => {
     for (let copy_number = 1; copy_number <= copies_per_card; copy_number += 1) {
       const card_copy = clone_card(card);
-      card_copy.instance_id = `${card.id}_copy_${copy_number}_${Math.random().toString(36).slice(2, 7)}`;
+      if (typeof card_copy !== 'string') {
+        card_copy.instance_id = `${card.id}_copy_${copy_number}_${Math.random().toString(36).slice(2, 7)}`;
+      }
       card_deck.push(card_copy);
     }
   });
@@ -37,24 +40,86 @@ function shuffle_array(array) {
   return shuffled_array;
 }
 
-function mill_cards(player, count = 0) {
-  if (!player || !Array.isArray(player.monster_heart_cards) || !Array.isArray(player.reliquary_cards)) {
-    throw new TypeError('mill_cards requires a player object with monster_heart_cards and reliquary_cards arrays.');
+function validate_tech_discard(game, source) {
+  const { zone, player_id, index } = source;
+  let card;
+  if (zone === 'GEOMANCY') {
+    if (!Number.isInteger(index) || index < 0 || index >= game.center_abode_slots.length) {
+      return { success: false, state_changed: false, error_code: 'INVALID_ABODE_SLOT', message: 'Select a valid Abode.' };
+    }
+    const abode = game.center_abode_slots[index];
+    card = abode && abode.geomancy_on_top;
+  } else {
+    const zone_names = { HAND: 'hand_cards', FIELD: 'field_card_slots', HEART: 'monster_heart_cards' };
+    const zone_name = Object.hasOwn(zone_names, zone) ? zone_names[zone] : null;
+    if (!['p1', 'p2'].includes(player_id) || !zone_name) {
+      return { success: false, state_changed: false, error_code: 'INVALID_DISCARD_SOURCE', message: 'Select a valid discard source.' };
+    }
+    const cards = game.players[player_id][zone_name];
+    if (!Number.isInteger(index) || index < 0 || index >= cards.length) {
+      return { success: false, state_changed: false, error_code: 'INVALID_CARD', message: 'Select a valid card to discard.' };
+    }
+    card = cards[index];
   }
+  const tech = card && card_database.techs.find(candidate => candidate.id === card.id);
+  if (!tech || (zone === 'GEOMANCY' && tech.sub_type !== 'GEOMANCY')) {
+    return { success: false, state_changed: false, error_code: 'INVALID_CARD', message: 'Only Tech cards can be discarded to a Reliquary.' };
+  }
+  if (!['p1', 'p2'].includes(card.owner_id)) {
+    return { success: false, state_changed: false, error_code: 'INVALID_CARD_OWNER', message: 'The card must have a valid owner.' };
+  }
+  if (zone === 'FIELD' && tech.effect_type === 'TREASURE_DISCARD_SPELL_MODIFIER') {
+    return { success: false, state_changed: false, error_code: 'DISCARD_EFFECT_NOT_IMPLEMENTED', message: "This card's discard effect is not implemented yet." };
+  }
+  return { success: true, card };
+}
+
+function discard_tech(game, source) {
+  const validation = validate_tech_discard(game, source);
+  if (!validation.success) return validation;
+
+  const { zone, player_id, index } = source;
+  const card = validation.card;
+  if (zone === 'GEOMANCY') {
+    const abode = game.center_abode_slots[index];
+    abode.geomancy_on_top = abode.covered_geomancies.length > 0
+      ? abode.covered_geomancies.pop()
+      : null;
+  } else if (zone === 'FIELD') {
+    game.players[player_id].field_card_slots[index] = null;
+  } else {
+    const cards = zone === 'HAND' ? game.players[player_id].hand_cards : game.players[player_id].monster_heart_cards;
+    cards.splice(index, 1);
+  }
+  card.is_face_down = true;
+  game.players[card.owner_id].reliquary_cards.push(card);
+  return { success: true, state_changed: true, card };
+}
+
+function mill_cards(game, player_id, count = 0) {
+  if (!['p1', 'p2'].includes(player_id)) {
+    throw new TypeError('mill_cards requires a valid player.');
+  }
+  const player = game.players[player_id];
 
   const safe_count = Number.isInteger(count) ? Math.max(0, count) : 0;
   const actual_count = Math.min(safe_count, player.monster_heart_cards.length);
-
-  if (actual_count <= 0) {
-    return [];
+  const start_index = player.monster_heart_cards.length - actual_count;
+  for (let index = start_index; index < player.monster_heart_cards.length; index += 1) {
+    const validation = validate_tech_discard(game, { zone: 'HEART', player_id, index });
+    if (!validation.success) throw new Error(validation.message);
   }
 
-  const milled_cards = player.monster_heart_cards.splice(-actual_count);
-  player.reliquary_cards.push(...milled_cards);
+  const milled_cards = [];
+  for (let index = 0; index < actual_count; index += 1) {
+    const result = discard_tech(game, { zone: 'HEART', player_id, index: start_index });
+    milled_cards.push(result.card);
+  }
   return milled_cards;
 }
 
-function draw_from_heart(player, count = 0) {
+function draw_from_heart(game, player_id, count = 0) {
+  const player = game.players[player_id];
   if (!player || !Array.isArray(player.monster_heart_cards) || !Array.isArray(player.hand_cards)) {
     throw new TypeError('draw_from_heart requires a player object with monster_heart_cards and hand_cards arrays.');
   }
@@ -73,16 +138,11 @@ function draw_from_heart(player, count = 0) {
       player.reliquary_cards = [];
       player.monster_heart_cards.push(...reshuffled_cards);
 
-      player.stats.current.vitality = Math.max(0, player.stats.current.vitality - GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY);
-
-      const game = player.game;
-      if (game && Array.isArray(game.combat_log)) {
-        log_system_text(
-          game,
-          'DECKOUT_RESHUFFLE',
-          `Player ${player.name} reshuffled their heart and took ${GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY} damage.`
-        );
-      }
+      const vitality_before = player.stats.current.vitality;
+      player.stats.current.vitality = vitality_before - GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY;
+      log_action(game, player, 'DECKOUT_RESHUFFLE', {}, {
+        vitality_lost: vitality_before - player.stats.current.vitality
+      });
     }
 
     if (player.monster_heart_cards.length === 0) {
@@ -94,11 +154,15 @@ function draw_from_heart(player, count = 0) {
       break;
     }
 
+    drawn_card.is_face_down = false;
     player.hand_cards.push(drawn_card);
     drawn_cards.push(drawn_card);
     remaining_to_draw -= 1;
   }
 
+  if (safe_count > 0) {
+    log_action(game, player, 'DRAW', {}, { count: drawn_cards.length });
+  }
   return drawn_cards;
 }
 
@@ -128,7 +192,9 @@ function search_heart(player, min_count = 1, max_count = null) {
     cards: [...source_deck],
     selected_indices: [],
     resolve(selected_indices = []) {
-      return resolve_search_and_select(source_deck, target_deck, selected_indices, normalized_min, resolved_max);
+      const result = resolve_search_and_select(source_deck, target_deck, selected_indices, normalized_min, resolved_max);
+      result.selected_cards.forEach(card => { card.is_face_down = false; });
+      return result;
     }
   };
 }
@@ -224,6 +290,8 @@ function resolve_search_and_select(source_deck, target_deck, selected_indices = 
 module.exports = {
   create_card_deck,
   shuffle_array,
+  validate_tech_discard,
+  discard_tech,
   mill_cards,
   draw_from_heart,
   search_heart,

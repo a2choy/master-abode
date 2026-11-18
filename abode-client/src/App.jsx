@@ -1,9 +1,13 @@
 // Main client application: connects to the game server and renders the game interface.
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { io } from 'socket.io-client';
 import GAME_UI_COLORS from '../../shared/ui-colors.json';
+import UI_SETTINGS from '../../shared/ui-settings.json';
 import { CardTileGrid, GameCard } from './CardTiles.jsx';
 import PendingInteractionOverlay, { FieldCardActionPrompt } from './PendingInteractionOverlay.jsx';
+import SecretMonsterSelection from './test-mode/MonsterSelection.jsx';
+import { SecretMonsterStats, SecretRaisingCatalog, SecretRaisingActions } from './test-mode/Raising.jsx';
 
 const SOCKET_SERVER_URL = import.meta.env.DEV
   ? 'http://localhost:3001'
@@ -35,6 +39,74 @@ const ABODE_IMAGES = {
 // ==========================================
 // 1. REUSABLE ATOMIC COMPONENTS
 // ==========================================
+
+const ReliquaryHoverPreview = ({ cards, children }) => {
+  const [preview_position, set_preview_position] = useState(null);
+  const hover_timer = useRef(null);
+
+  const clear_hover_timer = () => {
+    if (hover_timer.current !== null) {
+      clearTimeout(hover_timer.current);
+      hover_timer.current = null;
+    }
+  };
+  const handle_mouse_enter = event => {
+    if (!UI_SETTINGS.ENABLE_RELIQUARY_HOVER_PREVIEW) return;
+    clear_hover_timer();
+    const target = event.currentTarget;
+    hover_timer.current = setTimeout(() => {
+      const rect = target.getBoundingClientRect();
+      const width = Math.min(398, window.innerWidth - 16);
+      const space_above = rect.top - 8;
+      const space_below = window.innerHeight - rect.bottom - 8;
+      const show_above = space_above >= space_below;
+      set_preview_position({
+        left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
+        width,
+        maxHeight: Math.max(0, Math.min(window.innerHeight * 0.7, show_above ? space_above : space_below)),
+        ...(show_above ? { bottom: window.innerHeight - rect.top } : { top: rect.bottom })
+      });
+    }, UI_SETTINGS.CARD_HOVER_PREVIEW_DELAY_MS);
+  };
+  const handle_mouse_leave = () => {
+    clear_hover_timer();
+    set_preview_position(null);
+  };
+
+  useEffect(() => () => clearTimeout(hover_timer.current), []);
+
+  return (
+    <div
+      onMouseEnter={handle_mouse_enter}
+      onMouseLeave={handle_mouse_leave}
+      style={{ position: 'relative', width: '100%' }}
+    >
+      {children}
+      {UI_SETTINGS.ENABLE_RELIQUARY_HOVER_PREVIEW && preview_position && cards.length > 0 && createPortal(
+        <div style={{
+          position: 'fixed',
+          ...preview_position,
+          zIndex: 10000,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, 90px)',
+          justifyContent: 'center',
+          gap: '6px',
+          overflowY: 'auto',
+          boxSizing: 'border-box',
+          padding: '8px',
+          border: '2px solid black',
+          background: 'white',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.35)'
+        }}>
+          {cards.map((card, index) => (
+            <GameCard key={index} card={{ ...card, is_face_down: false }} disablePreview />
+          ))}
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+};
 
 const AlignmentText = ({ type }) => {
   const color = UI_COLORS[type] || UI_COLORS.TEXT_DEFAULT;
@@ -434,6 +506,7 @@ export default function App() {
   const [playerName, setPlayerName] = useState('');
   const [selectedRole, setSelectedRole] = useState(null);
   const [gameState, setGameState] = useState(null);
+  const [is_secret, set_is_secret] = useState(false);
   const role = selectedRole;
   
   const [selectedHandIdx, setSelectedHandIdx] = useState(null);
@@ -455,12 +528,20 @@ export default function App() {
     setSocket(newSocket);
     newSocket.on('game_state_update', (newState) => {
       setGameState(newState.game);
+      set_is_secret(newState.is_secret === true);
       setGmSelectedCard(null);
     });
     newSocket.on('connect_error', () => setActionError('Could not connect to the game server.'));
     newSocket.on('join_error', ({ message }) => setActionError(message || 'Could not join that room.'));
     return () => newSocket.close();
   }, []);
+
+  useEffect(() => {
+    setSelectedHandIdx(null);
+    setPlacementFieldIndex(null);
+    setFieldActionIndex(null);
+    setGeomancyActionIndex(null);
+  }, [gameState?.current_phase, gameState?.active_player_id]);
 
   const joinRoom = (selectedRole) => {
     if (!socket?.connected) {
@@ -606,7 +687,14 @@ export default function App() {
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', position: 'relative' }}>
         
         {/* OVERLAYS */}
-        {gameState.current_phase === 'MONSTER_SELECTION' && (
+        {gameState.current_phase === 'MONSTER_SELECTION' && is_secret && (
+          <SecretMonsterSelection
+            options={myState.offered_monster_cards}
+            is_ready={myState.is_ready}
+            on_select={monster => sendAction('SELECT_MONSTER', { index: myState.offered_monster_cards.findIndex(candidate => candidate.id === monster.id) })}
+          />
+        )}
+        {gameState.current_phase === 'MONSTER_SELECTION' && !is_secret && (
           <MonsterSelectionOverlay 
             options={myState.offered_monster_cards} 
             isReady={myState.is_ready}
@@ -700,14 +788,28 @@ export default function App() {
 
         {gameState.current_phase === 'MATCH_COMPLETE' && (
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.96)', zIndex: 3000, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
-            <h2>Player {gameState.matchWinner === 'p1' ? '1' : '2'} won the match!</h2>
-            <div>Final score: {gameState.matchWins.p1}–{gameState.matchWins.p2}</div>
-            {role === gameState.matchWinner ? (
+            <h2>Player {gameState.match_winner_player_id === 'p1' ? '1' : '2'} won the match!</h2>
+            <div>Final score: {gameState.match_wins_by_player_id.p1}–{gameState.match_wins_by_player_id.p2}</div>
+            {role === gameState.match_winner_player_id ? (
               <div style={{ display: 'flex', gap: '10px' }}>
                 <button onClick={() => sendAction('CONTINUE_FREEPLAY')}>Continue playing</button>
                 <button onClick={() => sendAction('RESET_GAME')}>Start a new game</button>
               </div>
             ) : <strong>Waiting for the winner to choose what happens next...</strong>}
+          </div>
+        )}
+
+        {gameState.pending_interaction?.type === 'BATTLE_CHOICE' && (
+          <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+            <div style={{ background: 'white', padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {gameState.pending_interaction.player_id === role
+                ? gameState.pending_interaction.options.map(option => (
+                  <button key={option.id} onClick={() => sendAction('RESOLVE_INTERACTION', { choice: option.id })}>
+                    {option.label}
+                  </button>
+                ))
+                : <strong>Waiting for the opponent to respond...</strong>}
+            </div>
           </div>
         )}
 
@@ -725,40 +827,43 @@ export default function App() {
           onAbilityAction={() => sendAction('ACTIVATE_MONSTER_ABILITY')}
         />
         {placementFieldIndex !== null && selectedCard && (
-          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 6000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-            <div style={{ background: 'white', border: '2px solid black', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <strong>Place {selectedCard.name} in field zone {placementFieldIndex + 1}</strong>
-              {selectedCard.sub_type !== 'GEOMANCY' && (
-                <button
-                  disabled={!isMyTurn
-                    || gameState.pendingInteraction
-                    || (selectedCard.sub_type === 'TREASURE' || selectedCard.type === 'TREASURE'
-                      ? !selectedBattleOptions?.fieldSlots.includes(placementFieldIndex)
-                      : !selectedBattleOptions?.canPlay)}
-                  onClick={() => {
-                  if (selectedCard.sub_type === 'TREASURE' || selectedCard.type === 'TREASURE') {
-                    sendAction('PLACE_CARD', { cardIndex: selectedHandIdx, zoneIndex: placementFieldIndex, faceUp: true });
-                  } else {
-                    sendAction('PLAY_CARD', { cardIndex: selectedHandIdx });
-                  }
+          <div
+            onClick={() => setPlacementFieldIndex(null)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 6000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}
+          >
+            <div
+              onClick={event => event.stopPropagation()}
+              style={{ background: 'white', border: '2px solid black', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}
+            >
+              <button
+                disabled={!isMyTurn || gameState.pending_interaction
+                  || !selectedBattleOptions?.fieldSlots.includes(placementFieldIndex)
+                  || !selectedBattleOptions?.canPlay}
+                onClick={() => {
+                  sendAction('PLACE_CARD', { cardIndex: selectedHandIdx, zoneIndex: placementFieldIndex, faceUp: true });
                   setPlacementFieldIndex(null);
                   setSelectedHandIdx(null);
                 }}>
-                  Play Card
-                </button>
-              )}
-              <button disabled={!isMyTurn || gameState.pendingInteraction || !selectedBattleOptions?.fieldSlots.includes(placementFieldIndex)} onClick={() => {
+                Play Card
+              </button>
+              <button disabled={!isMyTurn || gameState.pending_interaction || !selectedBattleOptions?.fieldSlots.includes(placementFieldIndex)} onClick={() => {
                 sendAction('PLACE_CARD', { cardIndex: selectedHandIdx, zoneIndex: placementFieldIndex, faceUp: false });
                 setPlacementFieldIndex(null);
                 setSelectedHandIdx(null);
-              }}>Place face down</button>
+              }}>Place Face Down</button>
               <button onClick={() => setPlacementFieldIndex(null)}>Cancel</button>
             </div>
           </div>
         )}
         {fieldActionIndex !== null && (
-          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 6000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-            <div style={{ background: 'white', border: '2px solid black', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div
+            onClick={() => setFieldActionIndex(null)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 6000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}
+          >
+            <div
+              onClick={event => event.stopPropagation()}
+              style={{ background: 'white', border: '2px solid black', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}
+            >
               <FieldCardActionPrompt
                 card={myState.field_card_slots[fieldActionIndex]}
                 canActivate={gameState.activatableFieldSlots?.includes(fieldActionIndex)}
@@ -777,19 +882,23 @@ export default function App() {
           </div>
         )}
         {geomancyActionIndex !== null && (
-          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 6000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-            <div style={{ background: 'white', border: '2px solid black', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <strong>{gameState.centerAbodes[geomancyActionIndex]?.geomancyOnTop?.name}</strong>
-              <button
-                disabled={!isMyTurn || gameState.pendingInteraction}
-                onClick={() => {
+          <div
+            onClick={() => setGeomancyActionIndex(null)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 6000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}
+          >
+            <div
+              onClick={event => event.stopPropagation()}
+              style={{ background: 'white', border: '2px solid black', padding: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}
+            >
+              <FieldCardActionPrompt
+                show_card_name={false}
+                canAct={isMyTurn && gameState.current_phase === 'BATTLE' && !gameState.pending_interaction}
+                onDiscard={() => {
                   sendAction('DISCARD_GEOMANCY', { abodeSlot: geomancyActionIndex });
                   setGeomancyActionIndex(null);
                 }}
-              >
-                Discard your Geomancy
-              </button>
-              <button onClick={() => setGeomancyActionIndex(null)}>Cancel</button>
+                onClose={() => setGeomancyActionIndex(null)}
+              />
             </div>
           </div>
         )}
@@ -933,7 +1042,9 @@ export default function App() {
 
         {/* CENTER AREA */}
         <div style={{ padding: '10px', display: 'flex', flexDirection: 'column', justifyContent: 'center', borderBottom: '1px solid black', gap: '10px' }}>
-          {gameState.current_phase === 'RAISING' ? (
+          {gameState.current_phase === 'RAISING' && is_secret ? (
+            <SecretRaisingCatalog game={gameState} is_active={isMyTurn} send_action={sendAction} />
+          ) : gameState.current_phase === 'RAISING' ? (
             <>
               <section style={{ border: '2px solid black', padding: '8px' }}>
                 <strong>TECH CARDS</strong>
@@ -966,33 +1077,48 @@ export default function App() {
             </>
           ) : (
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}>
-              {(gameState.centerAbodes || []).map((abode, idx) => (
-                <GameCard
-                  key={idx}
-                  card={abode.geomancyOnTop || {
-                    name: abode.baseAlignment,
-                    image: ABODE_IMAGES[abode.baseAlignment]
-                  }}
-                  gmMode={gmMode}
-                                    isTarget={Boolean(selectedBattleOptions?.abodeSlots.includes(idx))}
-                  highlightColor={selectedBattleOptions?.abodeSlots.includes(idx) ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
-                  onClick={() => {
-                      handleCardClick('centerAbodes', idx, abode.geomancyOnTop, () => {
-                        if (isMyTurn
-                            && selectedCard?.sub_type === 'GEOMANCY'
-                            && selectedBattleOptions?.abodeSlots.includes(idx)) {
-                          sendAction('PLAY_GEOMANCY', {
-                            cardIndex: selectedHandIdx,
-                            abodeSlot: idx
-                          });
-                          setSelectedHandIdx(null);
-                        } else if (isMyTurn && abode.geomancyOnTop?.controller_id === role) {
-                          setGeomancyActionIndex(idx);
-                        }
-                      });
-                  }}
-                />
-              ))}
+              {gameState.center_abode_slots.map((abode, idx) => {
+                const is_target = Boolean(selectedBattleOptions?.abodeSlots.includes(idx));
+                const geomancy_stack = abode
+                  ? [...abode.covered_geomancies, ...(abode.geomancy_on_top ? [abode.geomancy_on_top] : [])]
+                  : [];
+                const stack_offset = geomancy_stack.length * 4;
+                const on_click = is_exposed_geomancy => {
+                  handleCardClick('center_abode_slots', idx, is_exposed_geomancy ? abode.geomancy_on_top : null, () => {
+                    if (isMyTurn && selectedCard?.sub_type === 'GEOMANCY' && is_target) {
+                      sendAction('PLAY_GEOMANCY', { cardIndex: selectedHandIdx, abodeSlot: idx });
+                      setSelectedHandIdx(null);
+                    } else if (isMyTurn && is_exposed_geomancy && abode.geomancy_on_top.owner_id === role) {
+                      setGeomancyActionIndex(idx);
+                    }
+                  });
+                };
+                return (
+                  <div key={idx} style={{ position: 'relative', width: `${90 + stack_offset}px`, height: `${130 + stack_offset}px`, flexShrink: 0 }}>
+                    <GameCard
+                      card={abode && { name: abode.base_alignment, image: ABODE_IMAGES[abode.base_alignment] }}
+                      gmMode={gmMode}
+                      isTarget={is_target}
+                      highlightColor={is_target ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
+                      onClick={() => on_click(false)}
+                    />
+                    {geomancy_stack.map((geomancy_card, stack_index) => {
+                      const card_offset = (stack_index + 1) * 4;
+                      return (
+                        <div key={stack_index} style={{ position: 'absolute', top: `${card_offset}px`, left: `${card_offset}px`, zIndex: stack_index + 1 }}>
+                          <GameCard
+                            card={geomancy_card}
+                            gmMode={gmMode}
+                            isTarget={is_target}
+                            highlightColor={is_target ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
+                            onClick={() => on_click(stack_index === geomancy_stack.length - 1)}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1017,7 +1143,10 @@ export default function App() {
               {myState.inventory_items.length === 0 && <span>Empty</span>}
             </div>
           </section>
-          {gameState.current_phase === 'RAISING' && ( 
+          {gameState.current_phase === 'RAISING' && is_secret && (
+            <SecretRaisingActions game={gameState} player={myState} is_active={isMyTurn} send_action={sendAction} />
+          )}
+          {gameState.current_phase === 'RAISING' && !is_secret && (
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', marginBottom: '10px', flexWrap: 'wrap', alignItems: 'center' }}> 
               <button style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b', cursor: isMyTurn ? 'pointer' : 'not-allowed' }} disabled={!isMyTurn} onClick={() => sendAction('SKIP_RAISING')}>SKIP RAISING PHASE</button>
               <button style={{ border: '1px solid black', padding: '5px', cursor: canTakeMainAction ? 'pointer' : 'not-allowed' }} disabled={!canTakeMainAction} onClick={() => sendAction('WORK')}>WORK</button>
@@ -1061,7 +1190,9 @@ export default function App() {
           )}
 
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', margin: '10px 0', flexWrap: 'nowrap', overflowX: 'auto' }}> 
-            {myState.selected_monster ? (
+            {myState.selected_monster && is_secret && gameState.current_phase === 'RAISING' ? (
+              <SecretMonsterStats player={myState} is_active={isMyTurn} send_action={sendAction} />
+            ) : myState.selected_monster ? (
               <MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode} />
             ) : (
               <div style={{ width: '130px', border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#999' }}>Selecting...</div>
@@ -1087,6 +1218,7 @@ export default function App() {
                       key={idx}
                       card={card}
                       isFaceDown={card?.is_face_down}
+                      allowFaceDownPreview
                       faceDownImage={myState.faceDownCardBackImage}
                       isTarget={isTarget}
                                             highlightColor={isTarget ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}
@@ -1103,24 +1235,27 @@ export default function App() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}> 
               <div style={{ fontSize: '10px', border: '1px solid black', padding: '5px', textAlign: 'center' }}>Heart ({getHeartCount(myState, gameState.current_phase)})</div>
-              <button
-                type="button"
-                style={{
-                  fontSize: '10px',
-                  border: '1px solid black',
-                  padding: '5px',
-                  textAlign: 'center',
-                  backgroundColor: selectedCard ? BATTLE_HIGHLIGHTS.DISCARD_DESTINATION : 'white',
-                  cursor: selectedCard && isMyTurn && gameState.current_phase === 'BATTLE' ? 'pointer' : 'default'
-                }}
-                disabled={!selectedCard || !isMyTurn || gameState.current_phase !== 'BATTLE'}
-                onClick={() => {
-                  sendAction('DISCARD_HAND_CARD', { cardIndex: selectedHandIdx });
-                  setSelectedHandIdx(null);
-                }}
-              >
-                Reliquary ({myState.reliquary_cards.length}){selectedCard ? ' - Discard selected card' : ''}
-              </button>
+              <ReliquaryHoverPreview cards={myState.reliquary_cards}>
+                <button
+                  type="button"
+                  style={{
+                    width: '100%',
+                    fontSize: '10px',
+                    border: '1px solid black',
+                    padding: '5px',
+                    textAlign: 'center',
+                    backgroundColor: selectedCard ? BATTLE_HIGHLIGHTS.DISCARD_DESTINATION : 'white',
+                    cursor: selectedCard && isMyTurn && gameState.current_phase === 'BATTLE' ? 'pointer' : 'default'
+                  }}
+                  disabled={!selectedCard || !isMyTurn || gameState.current_phase !== 'BATTLE'}
+                  onClick={() => {
+                    sendAction('DISCARD_HAND_CARD', { cardIndex: selectedHandIdx });
+                    setSelectedHandIdx(null);
+                  }}
+                >
+                  Reliquary ({myState.reliquary_cards.length})
+                </button>
+              </ReliquaryHoverPreview>
             </div> 
           </div>  
 
@@ -1134,7 +1269,7 @@ export default function App() {
 
         {/* PLAYER HAND */} 
         {gameState.current_phase === 'BATTLE' && (
-          <div style={{ borderTop: '1px solid black', padding: '10px', display: 'flex', justifyContent: 'center', overflowX: 'auto', minHeight: '150px' }}>
+          <div style={{ borderTop: '1px solid black', padding: '10px', display: 'flex', justifyContent: 'center', gap: '10px', overflowX: 'auto', minHeight: '150px' }}>
             <div style={{ display: 'flex', gap: '10px' }}> 
               {myState.hand_cards.map((card, idx) => {
                 const cardOptions = gameState.battleCardOptions?.[idx];
@@ -1155,7 +1290,6 @@ export default function App() {
             </div>
             {selectedCard && (
               <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', flexWrap: 'wrap', paddingTop: '6px' }}>
-                <strong>{selectedCard.name}</strong>
                 <button
                   disabled={!isMyTurn}
                   style={{ backgroundColor: BATTLE_HIGHLIGHTS.DISCARD_DESTINATION }}
@@ -1169,7 +1303,6 @@ export default function App() {
                 {selectedBattleOptions?.fieldSlots.length === 0 && (
                   <span>All 3 field zones are occupied. Discard one of your field cards to make room.</span>
                 )}
-                <button onClick={() => setSelectedHandIdx(null)}>Cancel selection</button>
               </div>
             )}
           </div>

@@ -1,0 +1,315 @@
+001 Pure Field
+Counter
+If a Monster would take Damage; that Damage becomes 0.
+
+002 Slash
+Attack
+8/14
+Hit: Basic
+Crit: 2x Damage
+
+003 Impact
+Attack
+5/17
+Hit: Basic
+Crit: Gain +2+1d12 POWER during calculation only.
+
+004 Jab
+Attack
+3/6
+Hit: Lose 3 POWER during calculation only.
+Crit: Gain +2 POWER after calculation, permanently.
+
+005 Besiege
+Attack
+5/7
+Hit: Basic
+Crit: Opponent loses 1 RESOLVE before calculation, permanently.
+
+006 Overwhelm 
+Attack
+10/17
+Hit: Opponent defends with their POWER, not RESOLVE.
+Crit: Opponent loses 2 POWER after calculation, permanently. 
+
+
+006 Overwhelm  **PROPOSED BUFF**
+Attack
+10/17
+Hit: Opponent defends with their POWER, not RESOLVE. Opponent loses 1 POWER after calculation, permanently.
+Crit: Opponent also loses 1 POWER before calculation, permanently.
+
+007 Stinger
+Attack
+3/20
+Hit: Skip calculation. Inflict 1d4 Attack Damage.
+Crit: Inflict 2d4 Attack Damage, instead.
+
+008 Blade (PSCT)
+Attack
+15/16
+Hit: Attack using your RESOLVE, not POWER. Lose 2 RESOLVE during calculation only. Double SPEED during Accuracy only.
+Crit: +1 RESOLVE for every METAL on the Field during calculation only.
+
+009 Drain Root (PSCT)
+Attack
+7/11
+Hit: Lose 2 POWER, but add +1 POWER for every FOREST on the Field, during calculation only. 
+Crit: Heal equal to 1/2 Damage inflicted, rounded up.
+
+010 Bomb Trap
+Counter
+When a Monster declares an Attack; roll 1d20 and subtract its RESOLVE. If the result is >0, that Monster takes Spell Damage equal to the result and misses its Attack.
+
+011 Bait Trap
+Counter
+If your opponent does something that discards this; they take 1d8 Spell Damage.
+
+012 Nazaar
+Counter
+If you would take Spell Damage; your opponent takes it instead. 
+
+013 Dispel
+Instant
+Discard 1.
+
+014 Ritual
+Instant
++1 MANA or FAITH.
+
+015 Mana Shell
+Instant
++1 MANA for every WATER on the Field.
+
+016 Rite of Forest
+Instant
++1 SPEED for every FOREST on the Field.
+
+017 Burning Fight
+Instant 
++1 POWER for every FIRE on the Field.
+
+018 Fresh Air
+Instant
++1 RESOLVE for every MOUNTAIN on the Field.
+
+019 Wind Chimes
+Instant
++1 FAITH for every METAL on the Field.
+
+020 Gilt-Bronze Burner
+Treasure
++1 MANA or FAITH at the start of your Turns.
+
+021 Alchemical Transmutation **PSCT**
+Spell
+1 MANA
+Terraform an Abode and/or change your Monster’s Alignment.
+
+022 Moon Gaze
+Instant
++1d4 MANA if MOON is out.
+
+023 Photosynthesis
+Instant
+Heal 1d4 if SUN is out. 
+
+024 Wish on Star
+Instant
+Shuffle a STAR Abode (or Geomancy), then Search 1. 
+
+025 Raise Power Level
+Instant
++1 POWER or RESOLVE.
+
+026 Mana Needles
+Spell
+1 MANA
+Inflict 1d4 Spell Damage.
+
+027 Mana Bolt **PSCT**
+Spell
+3 MANA
+Discard 1, then if you did, inflict 1d6 Spell Damage. 
+
+028 Psychic Damage
+Opponent loses 2 health and draws 1 less next Turn.
+
+029 Ocular Beam 
+Spell
+3 MANA
+Inflict Spell Damage equal to the gap in MANA between you and your opponent. 
+
+
+030 Breath Weapon **PROPOSED BUFF**
+Spell
+2 FAITH
+Inflict Spell Damage equal to the number of unique Elements on the Field.
+
+031 Space Shooter
+Spell
+2 MANA
+Shuffle any number of STAR, MOON, and/or SUN Abodes (or Geomancies.) Inflict Spell Damage equal to the number shuffled.
+
+032 Mana Burn
+Spell
+? MANA
+Opponent loses FAITH, MANA, POWER, RESOLVE or SPEED equal to what you paid -2. 
+
+033 Latte Stones
+Treasure
+Draw until you have 3 cards in your hand at the start of your Turns. 
+
+034 Crystal Terrarium
+Treasure
+Counts as +1 Presence of an Element of your choice. 
+
+035 Geoglyph **PSCT**
+Treasure
+Discard this from the Field while active to modulate an instance of Spell Damage by +/-2.
+
+036 Spiral Storm
+Geomancy
+Your opponent takes Spell Damage equal to the number of Treasures on the Field at the end of their Turns. 
+
+037 Sanctuary
+Geomancy
+All Monsters gain +3 RESOLVE.
+
+038 Goddess Slate
+Treasure
+Your FAITH is passively added to your POWER and RESOLVE. 
+
+039 Brick Breaker
+Spell
+1 MANA
+Choose two effects:
+* Discard 1.
+* Draw 1.
+* Inflict 2 Spell Damage.
+
+040 Labyrinth Illusion
+Treasure
+Damage is reduced from your MANA before your health. Discard if you have no MANA.
+
+041 Adrenaline
+Counter
+After taking Damage; gain MANA, RESOLVE or SPEED equal to Damage taken. 
+
+042 Super Combination
+Spell
+2 MANA
++3 POWER and SPEED when calculating Attacks this Turn. 
+
+043 Hyper-Speed
+Treasure
+Once per Turn when you would take Damage, you can roll a special Accuracy check. If the result is >/= 20, negate that Damage. 
+
+044 Necromancy
+Spell
+10 MANA
+Inflict Spell Damage equal to the number of cards in your Reliquary. Costs 1 MANA fewer for every card in your Reliquary.
+
+045 Extinguish Life
+Spell
+4 MANA
+Pay any amount of health. Inflict Spell Damage equal to 1/2 of what you paid.
+
+046 Fire Ball 
+Spell
+1 MANA
+Inflict Spell Damage equal to the presence of FIRE. 
+
+047 Thunder Storm **PROPOSED BUFF**
+Spell
+4 FAITH
+Roll 1d4 for each WATER, MOUNTAIN AND METAL on the Field. For each roll of 3 or 4, inflict 2 Spell Damage. 
+
+048 Wind Storm
+Spell
+3 FAITH
+Discard all tech cards from the Field, then inflict Spell Damage equal to total discarded.
+
+049 Raptor Dive
+Attack
+7/18
+Hit: Basic
+Crit: Add your SPEED to your POWER during calculation only. Lose 1 health. 
+
+050 Syncretism
+Treasure
+You can pay MANA costs with FAITH, and vice versa
+
+051 Typhoon
+Spell
+1 FAITH
+Shuffle up to 2 Abodes, and/or Discard 1. 
+
+052 Venus's Light
+Spell
+3 FAITH
+Inflict 5 Spell Damage and send the top cards of all Monster Hearts to the Reliquaries. 
+
+052 Venus's Light **PROPOSED NERF**
+Spell
+3 FAITH
+If your opponent has not taken any Damage this Turn, inflict 5 Spell Damage and send the top cards of all Monster Hearts to the Reliquaries. Your opponent cannot take any damage the rest of this Turn. 
+
+053 Counter Attack **PSCT**
+Counter
+When your opponent declares an Attack; reveal 1 Attack from your Monster Heart and send it to your Reliquary to immediately perform it. 
+
+
+054 Abjuration Field **PROPOSED BUFF**
+Counter 
+When your opponent pays a resource cost to cast a Spell; pay the same cost to negate the Spell. Your opponent cannot cast any additional Spells this Turn.
+
+055 Accumulation 
+Spell
+4 MANA
+Draw until you have 4 cards in your hand at the start of your next Turn. 
+
+056 Offerings
+Spell
+1 MANA, FAITH and/or HEALTH
+Draw 1 for each cost paid.
+
+057 Geomancy of Water
+Geomancy
++1 WATER
+Play this from the Field to change your Monster's Alignment to WATER. 
+
+058 Geomancy of Forest
+Geomancy
++1 FOREST
+Play this from the Field to change your Monster's Alignment to FOREST. 
+
+059 Geomancy of Fire
+Geomancy
++1 FIRE
+Play this from the Field to change your Monster's Alignment to FIRE. 
+
+060 Geomancy of Mountain
+Geomancy
++1 MOUNTAIN
+Play this from the Field to change your Monster's Alignment to MOUNTAIN. 
+
+061 Geomancy of Metal
+Geomancy
++1 METAL
+Play this from the Field to change your Monster's Alignment to METAL. 
+
+062 Geomancy of Star
+Geomancy
++1 STAR
+Play this from the Field to change your Monster's Alignment to STAR. 
+
+063 Geomancy of Moon
+Geomancy
++1 MOON
+Play this from the Field to change your Monster's Alignment to MOON.
+
+064 Geomancy of Sun
+Geomancy
++1 SUN
+Play this from the Field to change your Monster's Alignment to SUN.  
