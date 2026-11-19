@@ -71,17 +71,28 @@ test('turn-start draw uses a card-set baseline and accepts zero', () => {
     remaining_uses: 1
   });
   assert.equal(draw_at_battle_turn_start(game, 'p1').length, 0);
-  player.draw_modifiers[0].value = 3;
+  assert.deepEqual(player.draw_modifiers, []);
+  player.draw_modifiers.push({ target: 'TURN_START_DRAW', operation: 'SET_BASELINE', value: 3, remaining_uses: 1 });
   assert.equal(draw_at_battle_turn_start(game, 'p1').length, 3);
-  player.draw_modifiers[0].value = -1;
+  player.draw_modifiers.push({ target: 'TURN_START_DRAW', operation: 'SET_BASELINE', value: -1, remaining_uses: 1 });
   assert.throws(() => draw_at_battle_turn_start(game, 'p1'), /non-negative integer/);
 });
 
 test('turn-start draw honors a face-up draw baseline card', () => {
   const game = create_game();
   const player = game.players.p1;
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.players.p1.stats.current.vitality = 10;
+  game.players.p2.stats.current.vitality = 10;
   player.monster_heart_cards = [1, 2, 3, 4].map(id => ({ id }));
-  player.field_card_slots[0] = card_database.techs.find(card => card.effect_type === 'TURN_START_DRAW_BASELINE');
+  player.hand_cards.push({
+    ...card_database.techs.find(card => card.effect_type === 'TURN_START_DRAW_BASELINE'),
+    instance_id: 'latte', owner_id: 'p1'
+  });
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
   assert.equal(draw_at_battle_turn_start(game, 'p1').length, 3);
 });
 

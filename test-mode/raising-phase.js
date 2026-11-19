@@ -5,10 +5,12 @@ const { GAME_PHASES } = require('../game-state');
 const { create_card_deck, shuffle_array } = require('../decks');
 const { transition_to_phase } = require('../phase-transitions');
 const { deck_building_phase } = require('../phases/deck-building-phase');
-const { roll_dice, roll_work_dice } = require('../dice-helper');
+const { roll_dice_for_player, roll_work_dice } = require('../dice-helper');
+const { use_consumable_item } = require('../phases/items');
+const { apply_work_rewards, apply_passive_item_bonus, apply_season_start_item_effects } = require('../phases/raising-phase');
 const { log_action, log_system_text } = require('../log-and-replay');
 const {
-  heal_vitality, gain_gold, gain_exp, spend_exp, level_up_stat
+  raising_heal, spend_exp, level_up
 } = require('../player-statistics');
 
 function failure(error_code, message) {
@@ -25,7 +27,7 @@ function secret_raising_phase(game) {
   game.item_market_cards = create_card_deck(card_database.items, 1);
   for (const player_id of ['p1', 'p2']) {
     const player = game.players[player_id];
-    player.has_taken_main_raising_action = false;
+    player.remaining_main_raising_actions = 1;
     player.pending_work_reward = null;
     player.stats.current = structuredClone(player.selected_monster.stats);
     player.draft_pool_cards = game.river_deck.splice(0, GAME_RULES.RAISING_INITIAL_TECHS_DEALT);
@@ -71,13 +73,9 @@ function distribute_work(game, player, payload) {
       || !payload.allocations.every(value => value === 'XP' || value === 'GOLD')) {
     return failure('INVALID_WORK_ALLOCATION', 'Each Work die must be allocated to either XP or GOLD.');
   }
-  const sum_allocated = resource => work_rolls.reduce(
-    (total, roll, index) => payload.allocations[index] === resource ? total + roll.value : total, 0
-  );
-  const gold_gain = gain_gold(player, sum_allocated('GOLD'));
-  const exp_gain = gain_exp(player, sum_allocated('XP'));
+  const work_gains = apply_work_rewards(player, work_rolls, payload.allocations);
   player.pending_work_reward = null;
-  log_action(game, player, 'DISTRIBUTE_WORK', payload, { gold_gain, exp_gain });
+  log_action(game, player, 'DISTRIBUTE_WORK', payload, { work_gains });
   return { success: true, state_changed: true, fatigue };
 }
 
@@ -91,6 +89,7 @@ function draft_catalog_card(game, player, payload, is_item) {
   card.is_public = true;
   if (is_item) {
     player.inventory_items.push(card);
+    apply_passive_item_bonus(player, card);
     log_action(game, player, 'BUY_ITEM', payload, { purchased_item: card, cost: 0 });
   } else {
     player.draft_pool_cards.push(card);
@@ -112,7 +111,9 @@ function finish_secret_raising(game) {
 }
 
 function end_secret_raising_turn(game, player_id) {
+  game.players[player_id].remaining_main_raising_actions = 0;
   game.active_player_id = player_id === 'p1' ? 'p2' : 'p1';
+  game.players[game.active_player_id].remaining_main_raising_actions = 1;
   if (game.active_player_id === 'p1') {
     if (game.current_raising_round_number < GAME_RULES.RAISING_ROUNDS_PER_SEASON) {
       game.current_raising_round_number += 1;
@@ -120,6 +121,7 @@ function end_secret_raising_turn(game, player_id) {
       game.current_season_number += 1;
       game.current_raising_round_number = 1;
       log_system_text(game, 'RAISING_SEASON_START', `Raising Season ${game.current_season_number} begins.`);
+      apply_season_start_item_effects(game);
     } else {
       return finish_secret_raising(game);
     }
@@ -137,7 +139,7 @@ function transmute_secret_monster(game, player, payload) {
   const damage = player.stats.current.maximum_vitality - player.stats.current.vitality;
   player.selected_monster = structuredClone(monster);
   for (const stat of Object.keys(player.stats.raising)) {
-    player.stats.current[stat] = monster.stats[stat] + player.stats.raising[stat];
+    player.stats.current[stat] = Math.max(0, monster.stats[stat] + player.stats.raising[stat]);
   }
   player.stats.current.vitality = player.stats.current.maximum_vitality - damage;
   spend_exp(player, GAME_RULES.XP_COST_TRANSMUTATION_FULL);
@@ -161,6 +163,13 @@ function handle_secret_raising_action(game, player_id, action, payload = {}) {
   if (action === 'SET_TEST_STAT') return set_test_stat(game, player, payload);
   if (action === 'DRAFT_RIVER') return draft_catalog_card(game, player, payload, false);
   if (action === 'BUY_ITEM') return draft_catalog_card(game, player, payload, true);
+  if (action === 'USE_ITEM') {
+    if (game.pending_interaction) return failure('PENDING_INTERACTION', 'Resolve the pending interaction first.');
+    if (Number.isInteger(payload.index) && player.inventory_items[payload.index]?.handler_name === 'handle_monster_fan') {
+      return failure('ITEM_EFFECT_NOT_IMPLEMENTED', 'Monster Fan is unavailable in secret Raising.');
+    }
+    return use_consumable_item(game, player_id, payload);
+  }
   if (action === 'END_TURN') return end_secret_raising_turn(game, player_id);
   if (action === 'SKIP_RAISING') {
     const result = finish_secret_raising(game);
@@ -168,15 +177,15 @@ function handle_secret_raising_action(game, player_id, action, payload = {}) {
     return result;
   }
   if (action === 'REST') {
-    const heal = heal_vitality(player, roll_dice(GAME_RULES.DICE_REST_HEAL));
-    log_action(game, player, 'REST', payload, { heal });
+    const heal_roll = roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0];
+    const heal = raising_heal(player, heal_roll.value);
+    log_action(game, player, 'REST', payload, { heal, heal_roll });
     return { success: true, state_changed: true };
   }
   if (action === 'LEVEL_UP') {
     if (!Object.hasOwn(player.stats.raising, payload.stat)) return failure('INVALID_LEVEL_UP_STAT', 'Invalid stat selected.');
     if (player.experience_points < GAME_RULES.XP_COST_LEVEL_UP) return failure('INSUFFICIENT_XP', 'Not enough experience to level up.');
-    level_up_stat(player, payload.stat);
-    player.stats.raising[payload.stat] += 1;
+    level_up(game, player_id, payload.stat);
     spend_exp(player, GAME_RULES.XP_COST_LEVEL_UP);
     log_action(game, player, 'LEVEL_UP', payload, { stat: payload.stat });
     return { success: true, state_changed: true };

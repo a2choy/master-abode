@@ -49,8 +49,32 @@ function decrease_maximum_vitality(player, value) {
   player.stats.current.maximum_vitality = Math.max(0, player.stats.current.maximum_vitality - value);
 }
 
-function level_up_stat(player, stat) {
+function level_up(game, player_id, stat) {
+  const player = game.players[player_id];
+  if (!Object.hasOwn(player.stats.raising, stat)) throw new Error('Invalid stat for Level Up.');
   player.stats.current[stat] += 1;
+  // A level-up must increase the stat even if transmutation previously floored it.
+  player.stats.raising[stat] = Math.max(player.stats.raising[stat], -player.selected_monster.stats[stat]) + 1;
+  if (game.current_phase === 'BATTLE') {
+    player.stats.battle_base[stat] = Math.max(0, player.selected_monster.stats[stat] + player.stats.raising[stat]);
+  }
+}
+
+function level_down(game, player_id, stat) {
+  const player = game.players[player_id];
+  if (!Object.hasOwn(player.stats.raising, stat)) throw new Error('Invalid stat for Level Down.');
+  if (player.stats.current[stat] <= 0) throw new Error('Cannot Level Down a stat at zero.');
+  player.stats.current[stat] -= 1;
+  player.stats.raising[stat] -= 1;
+  if (game.current_phase === 'BATTLE') {
+    player.stats.battle_base[stat] = Math.max(0, player.selected_monster.stats[stat] + player.stats.raising[stat]);
+  }
+  if (stat === 'maximum_vitality') {
+    player.stats.current.vitality = Math.min(player.stats.current.vitality, player.stats.current.maximum_vitality);
+    if (game.current_phase === 'BATTLE') {
+      player.stats.battle_base.vitality = Math.min(player.stats.battle_base.vitality, player.stats.battle_base.maximum_vitality);
+    }
+  }
 }
 
 function increase_vitality(player, value) {
@@ -61,30 +85,37 @@ function decrease_vitality(player, value) {
   player.stats.current.vitality -= value;
 }
 
-function heal_vitality(player, value) {
+function heal_vitality(player, value, can_overheal) {
   const vitality_before = player.stats.current.vitality;
-  const { bonus_amount, bonus_id } = consume_bonus_details(player, 'heal');
+  const { bonus_amount, bonus_id, bonus_sources } = consume_bonus_details(player, 'heal');
 
   const total_requested_heal = value + bonus_amount;
-  const can_overheal = player.selected_monster?.name === 'Banyan';
-
   increase_vitality(
     player,
-    can_overheal
+    Math.max(0, can_overheal
       ? total_requested_heal
       : Math.min(
         total_requested_heal,
         player.stats.current.maximum_vitality - vitality_before
-      )
+      ))
   );
 
   return {
     raw_amount: value,
     bonus_amount,
     bonus_id,
+    bonus_sources,
     total_requested_heal,
     total_healed: player.stats.current.vitality - vitality_before
   };
+}
+
+function raising_heal(player, value) {
+  return heal_vitality(player, value, false);
+}
+
+function battle_heal(player, value) {
+  return heal_vitality(player, value, player.selected_monster.name === 'Banyan');
 }
 
 function gain_mana(player, value) {
@@ -118,6 +149,15 @@ function get_card_cost(player, resource, amount) {
   return Math.max(0, amount + cost_bonuses.reduce((total, bonus) => total + bonus.amount, 0));
 }
 
+function get_card_cost_bonus_sources(player, resource) {
+  if (!['mana', 'faith', 'vitality'].includes(resource)) {
+    throw new Error(`Unknown card cost resource: ${resource}`);
+  }
+  return resource === 'vitality' ? [] : player.bonuses[resource]
+    .filter(bonus => bonus.type === 'cost' && bonus.amount !== 0)
+    .map(bonus => ({ id: bonus.id, amount: bonus.amount }));
+}
+
 function pay_card_cost(player, resource, amount) {
   const adjusted_cost = get_card_cost(player, resource, amount);
   if (player.stats.current[resource] < adjusted_cost) return false;
@@ -139,6 +179,8 @@ function pay_card_cost(player, resource, amount) {
 function consume_bonus_details(player, bonus_key, bonus_group = player.bonuses) {
   const bonuses = bonus_group[bonus_key];
   const bonus_id = bonuses.length === 0 ? null : bonuses[0].id;
+  const bonus_sources = bonuses.filter(bonus => bonus.amount !== 0)
+    .map(bonus => ({ id: bonus.id, amount: bonus.amount }));
   const bonus_amount = bonuses.reduce((total, bonus) => {
     if (bonus.remaining_uses !== null) {
       bonus.remaining_uses -= 1;
@@ -153,12 +195,15 @@ function consume_bonus_details(player, bonus_key, bonus_group = player.bonuses) 
 
   return {
     bonus_amount,
-    bonus_id
+    bonus_id,
+    bonus_sources
   };
 }
 
 function gain_gold(player, value) {
-  const bonus_details = consume_bonus_details(player, 'gold');
+  const bonus_details = value === 0
+    ? { bonus_amount: 0, bonus_id: null, bonus_sources: [] }
+    : consume_bonus_details(player, 'gold');
   const total_amount = value + bonus_details.bonus_amount;
   player.gold_amount += total_amount;
 
@@ -166,6 +211,7 @@ function gain_gold(player, value) {
     raw_amount: value,
     bonus_amount: bonus_details.bonus_amount,
     bonus_id: bonus_details.bonus_id,
+    bonus_sources: bonus_details.bonus_sources,
     total_amount
   };
 }
@@ -178,7 +224,9 @@ function spend_gold(player, value) {
 }
 
 function gain_exp(player, value) {
-  const bonus_details = consume_bonus_details(player, 'exp');
+  const bonus_details = value === 0
+    ? { bonus_amount: 0, bonus_id: null, bonus_sources: [] }
+    : consume_bonus_details(player, 'exp');
   const total_amount = value + bonus_details.bonus_amount;
   player.experience_points += total_amount;
 
@@ -186,6 +234,7 @@ function gain_exp(player, value) {
     raw_amount: value,
     bonus_amount: bonus_details.bonus_amount,
     bonus_id: bonus_details.bonus_id,
+    bonus_sources: bonus_details.bonus_sources,
     total_amount
   };
 }
@@ -208,15 +257,18 @@ module.exports = {
   decrease_speed,
   increase_maximum_vitality,
   decrease_maximum_vitality,
-  level_up_stat,
+  level_up,
+  level_down,
   increase_vitality,
   decrease_vitality,
-  heal_vitality,
+  raising_heal,
+  battle_heal,
   gain_mana,
   spend_mana,
   gain_faith,
   spend_faith,
   get_card_cost,
+  get_card_cost_bonus_sources,
   pay_card_cost,
   gain_gold,
   spend_gold,

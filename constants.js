@@ -7,6 +7,7 @@ const GAME_RULES = {
   // INVENTORY & SLOTS
   // ==========================================
   MAX_INVENTORY_ITEMS: 3,
+  ENABLE_BATTLE_CONSUMABLES: false,
   FIELD_ZONE_COUNT: 3,
   CENTER_ABODE_COUNT: 5,
   MIN_MONSTER_HEART_SIZE: 8,

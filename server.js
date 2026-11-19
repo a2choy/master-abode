@@ -13,6 +13,7 @@ const {
   handle_monster_selection_action
 } = require('./phases/monster-selection-phase');
 const { handle_raising_action } = require('./phases/raising-phase');
+const { MonsterFanRefillError } = require('./phases/items');
 const { handle_deck_building_action } = require('./phases/deck-building-phase');
 const { handle_battle_action } = require('./phases/battle-phase');
 const GAME_RULES = require('./constants');
@@ -21,6 +22,7 @@ const {
   handle_secret_monster_selection_action
 } = require('./test-mode/monster-selection-phase');
 const { handle_secret_raising_action } = require('./test-mode/raising-phase');
+const { begin_roll_session, end_roll_session, MulliganPrompt } = require('./dice-helper');
 
 const default_room_code = 'room code';
 const rooms = new Map();
@@ -127,7 +129,14 @@ function handle_player_action(socket, request, acknowledge) {
     return;
   }
 
-  const result = route_action(room.game, socket.data.player_id, request, room.is_secret);
+  let result;
+  try {
+    result = route_action(room.game, socket.data.player_id, request, room.is_secret);
+  } catch (error) {
+    if (!(error instanceof MonsterFanRefillError)) throw error;
+    acknowledge_action({ success: false, state_changed: false, error_code: 'RIVER_REFILL_FAILED', message: error.message });
+    return;
+  }
   acknowledge_action(result);
 
   if (result.success && result.state_changed) {
@@ -145,6 +154,61 @@ function route_action(game, player_id, request, is_secret = false) {
     };
   }
 
+  if (game.pending_interaction && game.pending_interaction.type === 'MULLIGAN_CHOICE') {
+    const interaction = game.pending_interaction;
+    if (request.action !== 'RESOLVE_MULLIGAN') {
+      return { success: false, state_changed: false, error_code: 'PENDING_INTERACTION', message: 'Resolve the pending interaction first.' };
+    }
+    if (player_id !== interaction.player_id) {
+      return { success: false, state_changed: false, error_code: 'INVALID_PLAYER', message: 'Only the rolling player can make this choice.' };
+    }
+    if (!request.payload || !['YES', 'NO'].includes(request.payload.choice)) {
+      return { success: false, state_changed: false, error_code: 'INVALID_CHOICE', message: 'Choose Yes or No.' };
+    }
+    const replay = interaction.replay;
+    return execute_roll_action(game, replay.snapshot, replay.player_id, replay.request, replay.is_secret,
+      replay.random_values, [...replay.choices, request.payload.choice]);
+  }
+
+  const has_cube = Object.values(game.players).some(player => (
+    player.inventory_items.some(item => item.effect_type === 'REROLL_DICE')
+  ));
+  if (has_cube && (!game.pending_interaction || game.pending_interaction.type !== 'DRAFT_DISCARD')) {
+    const snapshot = JSON.parse(JSON.stringify(game));
+    return execute_roll_action(game, snapshot, player_id, request, is_secret, [], []);
+  }
+  return dispatch_action(game, player_id, request, is_secret);
+}
+
+function execute_roll_action(game, snapshot, player_id, request, is_secret, random_values, choices) {
+  const candidate = JSON.parse(JSON.stringify(snapshot));
+  const session = begin_roll_session(candidate, [...random_values], choices);
+  let result;
+  let prompt;
+  try {
+    result = dispatch_action(candidate, player_id, request, is_secret);
+  } catch (error) {
+    if (!(error instanceof MulliganPrompt)) throw error;
+    prompt = error;
+  } finally {
+    end_roll_session();
+  }
+  if (prompt) {
+    candidate.pending_interaction = {
+      type: 'MULLIGAN_CHOICE', player_id: prompt.player_id, roll: prompt.roll,
+      replay: { snapshot, player_id, request, is_secret, random_values: session.random_values, choices }
+    };
+    Object.assign(game, candidate);
+    return { success: true, state_changed: true };
+  }
+  if (session.choice_index !== choices.length || session.random_index !== session.random_values.length) {
+    throw new Error('Mulligan Cube replay did not consume the recorded choices and random values.');
+  }
+  if (result.success && result.state_changed) Object.assign(game, candidate);
+  return result;
+}
+
+function dispatch_action(game, player_id, request, is_secret) {
   const action = request.action;
   const payload = request.payload || {};
 

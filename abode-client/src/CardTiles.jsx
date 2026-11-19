@@ -34,7 +34,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
   const displayedEffect = card?.description || card?.effect_text || card?.log_template;
   const baseStyle = {
     width: '90px', height: '130px',
-    border: is_board_target ? '4px solid #16a34a' : isSelected ? '3px solid black' : isTarget ? '2px dashed black' : (gmMode ? '1px solid red' : '1px solid black'),
+    border: is_board_target ? (isSelected ? '6px solid black' : '4px solid #16a34a') : isSelected ? '3px solid black' : isTarget ? '2px dashed black' : (gmMode ? '1px solid red' : '1px solid black'),
     display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', 
     textAlign: 'center', padding: '5px', boxSizing: 'border-box', cursor: onClick ? 'pointer' : 'default', 
     backgroundColor: isSelected ? BATTLE_HIGHLIGHTS.SELECTED_CARD : highlightColor || (isTarget ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : 'white'),
@@ -97,6 +97,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
         onFocus={handleMouseEnter}
         onBlur={handleMouseLeave}
         role={is_board_target ? 'button' : undefined}
+        aria-pressed={is_board_target && isSelected !== undefined ? Boolean(isSelected) : undefined}
         aria-label={is_board_target ? `Select ${cardIsFaceDown ? 'face-down card' : card.name}` : undefined}
         tabIndex={is_board_target || (card && (!cardIsFaceDown || allowFaceDownPreview)) ? 0 : undefined}
         onKeyDown={is_board_target ? event => {

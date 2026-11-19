@@ -1,6 +1,7 @@
 const GAME_RULES = require('./constants');
 const card_database = require('./cards');
 const { log_action } = require('./log-and-replay');
+const { random_value } = require('./dice-helper');
 
 function clone_card(card) {
   return JSON.parse(JSON.stringify(card));
@@ -17,7 +18,7 @@ function create_card_deck(card_array, copies_per_card) {
     for (let copy_number = 1; copy_number <= copies_per_card; copy_number += 1) {
       const card_copy = clone_card(card);
       if (typeof card_copy !== 'string') {
-        card_copy.instance_id = `${card.id}_copy_${copy_number}_${Math.random().toString(36).slice(2, 7)}`;
+        card_copy.instance_id = `${card.id}_copy_${copy_number}_${random_value().toString(36).slice(2, 7)}`;
       }
       card_deck.push(card_copy);
     }
@@ -30,7 +31,7 @@ function shuffle_array(array) {
   const shuffled_array = [...array];
 
   for (let index = shuffled_array.length - 1; index > 0; index -= 1) {
-    const random_index = Math.floor(Math.random() * (index + 1));
+    const random_index = Math.floor(random_value() * (index + 1));
     [shuffled_array[index], shuffled_array[random_index]] = [
       shuffled_array[random_index],
       shuffled_array[index]
@@ -38,6 +39,13 @@ function shuffle_array(array) {
   }
 
   return shuffled_array;
+}
+
+function fill_river(game) {
+  const cards_needed = GAME_RULES.RAISING_RIVER_SIZE - game.river_cards.length;
+  if (cards_needed > 0) {
+    game.river_cards.push(...game.river_deck.splice(0, cards_needed));
+  }
 }
 
 function validate_tech_discard(game, source) {
@@ -84,6 +92,9 @@ function discard_tech(game, source) {
       : null;
   } else if (zone === 'FIELD') {
     game.players[player_id].field_card_slots[index] = null;
+    game.players[player_id].draw_modifiers = game.players[player_id].draw_modifiers.filter(modifier => (
+      modifier.source_instance_id !== card.instance_id || !Object.hasOwn(modifier, 'source_instance_id')
+    ));
   } else {
     const cards = zone === 'HAND' ? game.players[player_id].hand_cards : game.players[player_id].monster_heart_cards;
     cards.splice(index, 1);
@@ -115,7 +126,7 @@ function mill_cards(game, player_id, count = 0) {
   return milled_cards;
 }
 
-function draw_from_heart(game, player_id, count = 0) {
+function draw_from_heart(game, player_id, count = 0, draw_modifiers = [], { on_vitality_loss, previously_drawn = 0 } = {}) {
   const player = game.players[player_id];
   if (!player || !Array.isArray(player.monster_heart_cards) || !Array.isArray(player.hand_cards)) {
     throw new TypeError('draw_from_heart requires a player object with monster_heart_cards and hand_cards arrays.');
@@ -140,6 +151,9 @@ function draw_from_heart(game, player_id, count = 0) {
       log_action(game, player, 'DECKOUT_RESHUFFLE', {}, {
         vitality_lost: vitality_before - player.stats.current.vitality
       });
+      if (on_vitality_loss && on_vitality_loss(vitality_before, remaining_to_draw, drawn_cards.length)) {
+        return drawn_cards;
+      }
     }
 
     if (player.monster_heart_cards.length === 0) {
@@ -157,8 +171,11 @@ function draw_from_heart(game, player_id, count = 0) {
     remaining_to_draw -= 1;
   }
 
-  if (safe_count > 0) {
-    log_action(game, player, 'DRAW', {}, { count: drawn_cards.length });
+  if (safe_count > 0 || draw_modifiers.length > 0) {
+    log_action(game, player, 'DRAW', {}, {
+      count: previously_drawn + drawn_cards.length,
+      ...(draw_modifiers.length > 0 ? { draw_modifiers } : {})
+    });
   }
   return drawn_cards;
 }
@@ -287,6 +304,7 @@ function resolve_search_and_select(source_deck, target_deck, selected_indices = 
 module.exports = {
   create_card_deck,
   shuffle_array,
+  fill_river,
   validate_tech_discard,
   discard_tech,
   mill_cards,

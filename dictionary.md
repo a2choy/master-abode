@@ -19,6 +19,21 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 | **River** | The public row of Monster cards available for drafting during Raising. It is separate from a player's Monster Heart. |
 | **River deck / River discard** | The supply used to refill the River, and the pile of River cards that have left it, respectively. These are separate from Tech cards and the Reliquary. |
 | **Item Market / item discard** | The available consumable items and their discard pile. These are separate from the River and a player's card piles. |
+| **Votive Figure, Lucky Cat, Slingstone** | While owned, each copy permanently adds 2 XP to XP gains, 2 Gold to Gold gains, or 1 Attack damage, respectively. Each Work die is a separate XP or Gold gain. A zero XP or Gold gain receives no bonus. |
+| **Fragrance** | At the start of each Raising Season, each copy separately heals 8 Vitality and grants 8 XP, applying the usual healing and XP bonuses to each effect. Raising healing cannot exceed maximum Vitality. |
+| **Crystal Orb** | While owned, each copy permanently reduces Mana costs by 1, to a minimum of zero. Faith and Vitality costs are unaffected. |
+| **Gourmet Meal** | During Raising, consume it to gain one extra main action for the current turn. Multiple Meals stack; unused actions expire at the end of the turn. |
+| **Monster Fan** | During normal Raising, discard any number of River cards to the River Discard, then refill the River to 10 from the River Deck. Selecting none still consumes the item. |
+| **Offering Fruit / Looking Glass** | During Raising, consume the item to draft one selected Tech from the River Discard or River Deck, respectively, without spending XP or a main action. An empty source cannot be selected. |
+| **Diamond Pickaxe** | During normal Raising, Work costs 1 Vitality without rolling the fatigue die. |
+| **Ichor** | When its owner's Vitality falls to zero or below during Battle, they may consume it to set current Vitality to half maximum, rounded according to `ROUND_UP`. Otherwise, Battle defeat proceeds normally. |
+| **Mulligan Cube** | After each die is rolled, its owner may consume a Cube to reroll that die. The original die's bonuses still apply; another Cube can be used on the reroll. |
+| **Magic Mango** | Consume it to Level Up one stat without spending XP. |
+| **Funny Flower** | Set current Vitality to maximum, then Level Down one stat above zero. If maximum Vitality is reduced, current Vitality is reduced to the new maximum. |
+| **Healing items** | Green Tea heals 6. Seafood Meal heals 2d4 and, when its healing reaches or exceeds maximum Vitality, grants +3 to every die of the next roll. Used items go to the item discard. During Battle, consumables are available only when `ENABLE_BATTLE_CONSUMABLES` is enabled, on their owner's turn with no pending interaction. |
+| **Armor** | During Battle, reduces each incoming Attack or Spell damage event of at least 2 by 1. Direct Vitality loss is unaffected. |
+| **Sleyeme** | During its Battle turn, may change its Alignment any number of times. |
+| **Deva** | During its Battle turn, may pay 2 Faith to Terraform an uncovered Abode any number of times. |
 
 ## Important card actions and terms
 
@@ -28,15 +43,19 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 | **Discard from hand** | A distinct action that removes a card from a player's Hand and puts it in that player's Reliquary. Do not assume a card effect means this when it only says to discard a card; check the card's target rules. |
 | **Dispel (T013)** | Select an occupied Field card or exposed Geomancy and discard it. Dispel cannot target itself and cannot be played without another eligible target. |
 | **T027 Mana Bolt discard** | Discard an eligible Field card or exposed Geomancy, then deal Spell damage. Mana Bolt cannot target itself and cannot be played without another eligible target. |
-| **T021 Alchemical Transmutation** | Terraform an uncovered Abode, change the acting Monster's Alignment, or do both. At least one action is required, and the two Alignments can be chosen independently. |
+| **T021 Alchemical Transmutation** | Terraform an uncovered Abode, change the acting Monster's Alignment, or do both. At least one action is required; when both are chosen, Terraform resolves first and the two Alignments can be chosen independently. |
 | **Shuffle an Abode** | Return an uncovered Abode's base Alignment to the Abode deck, shuffle the deck, and draw a replacement. An Abode covered by a Geomancy cannot be discarded this way. |
 | **Shuffle a card into a player's Heart** | Move the card from its current location into its owner's Monster Heart, then randomize that entire Heart. This is not the same as discarding the card to the Reliquary. |
 | **Shuffle (general)** | Randomize the order of the named deck or pile. If a card is shuffled into a deck, first move it into that deck, then randomize the deck. Shuffling an Abode is a separate board operation described above. |
-| **Search** | For a Tech-card effect, search the acting player's Monster Heart by default, unless the card or effect explicitly names a different deck or pile. Choose a card meeting the stated criteria and move it to the stated destination. A search is not automatically limited to cards matching the target used by an earlier part of the effect. |
+| **Search** | For a Tech-card effect, search the acting player's Monster Heart by default, unless the card or effect explicitly names a different deck or pile. The acting player privately selects the required number of eligible card images and moves them to the stated destination. A search is not automatically limited to cards matching the target used by an earlier part of the effect. |
 | **Shuffle and search** | Select an uncovered Abode or exposed Geomancy matching the effect's configured Alignment, then search the acting player's Heart. |
 | **T024 Wish on Star** | Requires a Star target and at least one card in the acting player's Heart. Choose a Star Abode or exposed Star Geomancy. For a Star Abode, replace its base Alignment using the shuffled Abode deck. For a Star Geomancy, send that card to its owner's Reliquary. Then search the player's Monster Heart for any one card and put it in their Hand. |
 | **T039 Brick Breaker** | Choose two distinct effects: discard, draw, or damage. Discard cannot be selected without another eligible target, and Brick Breaker cannot target itself. |
 | **T051 Typhoon** | Shuffle up to two uncovered Abodes and/or discard one eligible board card, performing at least one action. Typhoon cannot target itself. |
+| **Turn-start draw modifiers** | Use the highest active draw override, or the normal draw count if none; then add all active adjustments and floor the result at zero. One-use modifiers expire after that player's next turn-start draw. |
+| **T028 Psychic Damage** | The opponent immediately loses 2 Vitality and draws one fewer card at the start of their next turn. Vitality loss bypasses damage immunity. |
+| **T033 Latte Stones** | While face up on the Field, overrides its controller's turn-start draw to 3. |
+| **T055 Accumulation** | Overrides the player's next turn-start draw to 4. |
 | **Geomancy** | A Tech card that can be layered on an Abode. Discarding an exposed Geomancy sends it to its owner's Reliquary, exposing the card or Abode underneath; this discard has no special effect. Alignment Geomancies T057–T064 can alternatively be played from Hand or activated from a set Field slot to change the player's Monster to the card's Alignment, then go to their owner's Reliquary. |
 | **Play a card** | Move a playable card out of Hand and resolve its effect, after satisfying its cost and timing requirements. Implemented Attack, Spell, and Instant cards use an empty Field slot, then go to their owner's Reliquary; they can also be activated from a face-down Field slot starting on the player's next turn. A card may have an interaction or response window during resolution. |
 | **Choice-based card effects** | The card's effect data specifies the available choices, selection limits, targets, amounts, damage type, and action limits. Select options in the popup and submit a valid selection; selected effects resolve in selection order unless the card specifies otherwise. Select eligible discard, Terraform, and Abode-shuffle targets directly on the highlighted board; use Finish when an optional sequence can end. Unless an effect discards it earlier, the shared Battle resolver keeps the played card on the Field until all choices and effects have resolved, then sends it to its owner's Reliquary. |
@@ -102,7 +121,7 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 | **Attack healing** | Healing based on Attack damage uses the damage actually dealt and rounds according to the shared `ROUND_UP` setting. |
 | **Damage event** | One instance of damage being dealt. Some abilities modify each event separately. |
 | **Vitality loss** | A reduction in Vitality that is not necessarily damage. Direct Vitality loss bypasses damage responses and first-turn damage immunity. Vitality is not clamped to zero. |
-| **Heal** | Restore current Vitality, normally subject to the Monster's maximum Vitality. |
+| **Heal** | Restore current Vitality, normally subject to the Monster's maximum Vitality. Healing is floored at zero and cannot reduce Vitality, including when current Vitality is already above maximum. Banyan can heal above maximum during Battle, but not Raising. |
 | **Turn** | One player's active sequence of Battle actions. Some effects occur at turn start, during a response, or at turn end. |
 | **Battle** | The combat phase between the two Monsters. If both Monsters are defeated, neither player wins: their stats return to Battle base, consumed items stay consumed, and players rebuild their Hearts before replaying. |
 | **Raising** | The phase for improving Monsters, drafting from the River, and acquiring items before Battle. |
@@ -110,7 +129,7 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 | **Response window** | A window in which the opponent may activate an eligible response or interrupt to a card or Attack. It is not the same as taking a normal turn. |
 | **Turn-start draw** | The cards drawn at the beginning of a Battle turn. Effects can change the number drawn or replace the draw with another choice. |
 | **Deck-out / reshuffle** | When a player's Monster Heart is empty and they need a card, the Reliquary may be shuffled back into the Heart. The current rules apply a Vitality penalty when this happens. |
-| **Battle log** | Draw entries record the number actually drawn without revealing cards. Deck-out entries record Vitality lost. Played-card entries name the card; setting a face-down card does not reveal it. Attack, Spell, and Instant entries show their actual effects and card-effect dice; Attack entries also show accuracy. |
+| **Battle log** | Draw entries record the number actually drawn without revealing cards. Deck-out entries record Vitality lost. Played-card entries name the card; setting a face-down card does not reveal it. Attack, Spell, and Instant entries show their actual effects and card-effect dice; Attack entries also show accuracy. Applied nonzero modifiers identify their source cards, or the relevant rule; zero bonus terms are omitted. |
 | **Trigger** | An effect that resolves because a specified event happened, such as a new Water presence or a Monster taking Spell damage. A trigger is different from choosing to play a card. |
 
 ## Card data terms used in code

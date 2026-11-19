@@ -1,20 +1,21 @@
 const GAME_RULES = require('../constants');
 const card_database = require('../cards');
 const { GAME_PHASES } = require('../game-state');
-const { create_card_deck, shuffle_array } = require('../decks');
+const { create_card_deck, shuffle_array, fill_river } = require('../decks');
 const { transition_to_phase } = require('../phase-transitions');
 const { deck_building_phase } = require('./deck-building-phase');
-const { roll_dice, roll_work_dice } = require('../dice-helper');
+const { roll_dice_for_player, roll_work_dice } = require('../dice-helper');
+const { use_consumable_item, resolve_monster_fan } = require('./items');
 const { log_action, log_system_text } = require('../log-and-replay');
-const { request_deck_selection } = require('../decks');
+const { draft_discard } = require('./raising-draft');
 const {
   decrease_vitality,
-  heal_vitality,
+  raising_heal,
   gain_gold,
   spend_gold,
   gain_exp,
   spend_exp,
-  level_up_stat,
+  level_up,
   transmute_alignment
 } = require('../player-statistics');
 
@@ -25,7 +26,7 @@ function raising_phase(game) {
 
   ['p1', 'p2'].forEach(player_id => {
     const player = game.players[player_id];
-    player.has_taken_main_raising_action = false;
+    player.remaining_main_raising_actions = 1;
     player.pending_work_reward = null;
     set_current_stats_from_monster(player);
   });
@@ -79,13 +80,6 @@ function deal_initial_draft_pool_cards(game) {
   });
 }
 
-function fill_river(game) {
-  const cards_needed = GAME_RULES.RAISING_RIVER_SIZE - game.river_cards.length;
-  if (cards_needed > 0) {
-    game.river_cards.push(...game.river_deck.splice(0, cards_needed));
-  }
-}
-
 function fill_item_market(game) {
   const cards_needed = GAME_RULES.RAISING_MARKET_SIZE - game.item_market_cards.length;
   if (cards_needed > 0) {
@@ -119,7 +113,9 @@ function handle_raising_action(game, player_id, action, payload = {}) {
     DRAFT_RIVER: draft_river,
     DRAFT_DISCARD: draft_discard_during_raising,
     BUY_ITEM: buy_item,
-    LEVEL_UP: level_up,
+    USE_ITEM: (game, player_id, payload) => use_consumable_item(game, player_id, payload),
+    MONSTER_FAN_SELECTION: resolve_monster_fan,
+    LEVEL_UP: level_up_raising,
     TRANSMUTE_ALIGNMENT_DURING_RAISING: transmute_alignment_during_raising,
     TRANSMUTE_MONSTER_DURING_RAISING: transmute_monster_during_raising
   };
@@ -148,19 +144,26 @@ function perform_work(game, player_id, payload = {}) {
   }
 
   const work_rolls = roll_work_dice(player, GAME_RULES.DICE_WORK_REWARDS);
-  const fatigue = roll_dice(GAME_RULES.DICE_WORK_FATIGUE);
+  const fatigue_modifier = player.inventory_items.find(item => (
+    item.effect_type === 'PASSIVE_MODIFIER' && item.params.target === 'work_fatigue'
+      && item.params.operation === 'SET_RESULT'
+  ));
+  const fatigue_roll = fatigue_modifier ? null : roll_dice_for_player(player, GAME_RULES.DICE_WORK_FATIGUE)[0];
+  const fatigue = fatigue_modifier ? fatigue_modifier.params.value : fatigue_roll.value;
   player.pending_work_reward = {
     work_rolls,
     fatigue
   };
-  player.has_taken_main_raising_action = true;
+  player.remaining_main_raising_actions -= 1;
   log_action(game, player, 'WORK', payload, {
     player_id: player.player_id,
     current_season_number: game.current_season_number,
     current_raising_round_number: game.current_raising_round_number,
     event_id: game.combat_log.length + 1,
-    work_rolls: work_rolls.map(roll => ({ raw: roll.raw, bonus: roll.bonus })),
-    fatigue
+    work_rolls,
+    fatigue,
+    fatigue_roll,
+    ...(fatigue_modifier ? { fatigue_item_id: fatigue_modifier.id } : {})
   });
 
   return {
@@ -190,12 +193,7 @@ function distribute_work(game, player_id, payload = {}) {
     );
   }
 
-  const sum_allocated = resource => work_rolls.reduce(
-    (total, roll, index) => (allocations[index] === resource ? total + roll.value : total),
-    0
-  );
-  const gold_gain = gain_gold(player, sum_allocated('GOLD'));
-  const exp_gain = gain_exp(player, sum_allocated('XP'));
+  const work_gains = apply_work_rewards(player, work_rolls, allocations);
   decrease_vitality(player, fatigue);
   player.stats.current.vitality = Math.max(0, player.stats.current.vitality);
 
@@ -214,17 +212,28 @@ function distribute_work(game, player_id, payload = {}) {
     current_season_number: game.current_season_number,
     current_raising_round_number: game.current_raising_round_number,
     event_id: game.combat_log.length + 1,
-    gold_gain,
-    exp_gain
+    work_gains
   });
 
   return {
     success: true,
     state_changed: true,
-    gold_amount_gained: gold_gain.total_amount,
-    experience_points_gained: exp_gain.total_amount,
+    gold_amount_gained: work_gains.reduce((total, gain) => (
+      gain.resource === 'GOLD' ? total + gain.total_amount : total
+    ), 0),
+    experience_points_gained: work_gains.reduce((total, gain) => (
+      gain.resource === 'XP' ? total + gain.total_amount : total
+    ), 0),
     fatigue
   };
+}
+
+function apply_work_rewards(player, work_rolls, allocations) {
+  return work_rolls.map((roll, index) => {
+    const resource = allocations[index];
+    const gain = resource === 'GOLD' ? gain_gold(player, roll.value) : gain_exp(player, roll.value);
+    return { resource, ...gain };
+  });
 }
 
 function perform_rest(game, player_id, payload = {}) {
@@ -232,15 +241,16 @@ function perform_rest(game, player_id, payload = {}) {
   if (!action_check.success) return action_check;
 
   const player = game.players[player_id];
-  const heal_roll = roll_dice(GAME_RULES.DICE_REST_HEAL);
-  const heal = heal_vitality(player, heal_roll);
-  player.has_taken_main_raising_action = true;
+  const heal_roll = roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0];
+  const heal = raising_heal(player, heal_roll.value);
+  player.remaining_main_raising_actions -= 1;
   log_action(game, player, 'REST', payload, {
     player_id: player.player_id,
     current_season_number: game.current_season_number,
     current_raising_round_number: game.current_raising_round_number,
     event_id: game.combat_log.length + 1,
-    heal
+    heal,
+    heal_roll
   });
 
   return {
@@ -287,7 +297,7 @@ function draft_river(game, player_id, payload = {}) {
 
   drafted_card.is_public = true;
   player.draft_pool_cards.push(drafted_card);
-  player.has_taken_main_raising_action = true;
+  player.remaining_main_raising_actions -= 1;
 
   const is_final_raising_round = game.current_raising_round_number >= GAME_RULES.RAISING_ROUNDS_PER_SEASON;
 
@@ -338,84 +348,6 @@ function draft_discard_during_raising(game, player_id, payload = {}) {
   return result;
 }
 
-function draft_discard(game, player_id, payload = {}) {
-  const player = game.players[player_id];
-  if (!player) {
-    return failure('INVALID_PLAYER', 'Player not found.');
-  }
-
-  if (game.river_discard_pile.length === 0) {
-    return failure(
-      'NO_DISCARD_CARDS',
-      'There are no cards in the river discard pile.'
-    );
-  }
-
-  const pending_interaction = game.pending_interaction;
-  const pending_discard_selection = pending_interaction
-    && pending_interaction.type === 'DRAFT_DISCARD'
-    && pending_interaction.player_id === player_id;
-
-  if (payload.selected_indices !== undefined) {
-    if (!Array.isArray(payload.selected_indices)
-        || payload.selected_indices.length !== 1
-        || !Number.isInteger(payload.selected_indices[0])
-        || payload.selected_indices[0] < 0
-        || payload.selected_indices[0] >= game.river_discard_pile.length) {
-      return failure(
-        'INVALID_DISCARD_SELECTION',
-        'Select a valid card from the river discard pile.'
-      );
-    }
-
-    const selection = pending_discard_selection
-      ? pending_interaction.selection
-      : request_deck_selection(
-        game.river_discard_pile,
-        player.draft_pool_cards,
-        1,
-        1
-      );
-
-    const result = selection.resolve(payload.selected_indices);
-    const drafted_card = result.selected_cards[0];
-
-    drafted_card.is_public = true;
-    if (pending_discard_selection) {
-      game.pending_interaction = null;
-    }
-
-    return {
-      success: true,
-      state_changed: true,
-      drafted_card
-    };
-  }
-
-  if (pending_interaction && !pending_discard_selection) {
-    return failure('PENDING_INTERACTION', 'Another interaction must be resolved first.');
-  }
-
-  const selection = request_deck_selection(
-    game.river_discard_pile,
-    player.draft_pool_cards,
-    1,
-    1
-  );
-
-  game.pending_interaction = {
-    type: 'DRAFT_DISCARD',
-    player_id,
-    selection
-  };
-
-  return {
-    success: true,
-    state_changed: true,
-    pending_interaction: game.pending_interaction
-  };
-}
-
 function buy_item(game, player_id, payload = {}) {
   const player = game.players[player_id];
   if (!player) {
@@ -463,6 +395,7 @@ function buy_item(game, player_id, payload = {}) {
   player.inventory_items.push(purchased_item);
   purchased_item.is_public = true;
 
+  apply_passive_item_bonus(player, purchased_item);
   fill_item_market(game);
 
   log_action(game, player, 'BUY_ITEM', payload, {
@@ -482,7 +415,26 @@ function buy_item(game, player_id, payload = {}) {
   };
 }
 
-function level_up(game, player_id, payload = {}) {
+function apply_passive_item_bonus(player, purchased_item) {
+  const bonus_targets = {
+    xp_gain: 'exp',
+    gold_gain: 'gold',
+    attack_damage: 'attack_damage'
+  };
+  if (purchased_item.effect_type === 'PASSIVE_MODIFIER'
+      && Object.hasOwn(bonus_targets, purchased_item.params.target)) {
+    player.bonuses[bonus_targets[purchased_item.params.target]].push({
+      id: purchased_item.id, amount: purchased_item.params.value, remaining_uses: null
+    });
+  } else if (purchased_item.effect_type === 'PASSIVE_MODIFIER'
+      && purchased_item.params.target === 'spell_cost') {
+    player.bonuses[purchased_item.params.resource].push({
+      id: purchased_item.id, type: 'cost', amount: purchased_item.params.value, remaining_uses: null
+    });
+  }
+}
+
+function level_up_raising(game, player_id, payload = {}) {
   const player = game.players[player_id];
   if (!player) {
     return failure('INVALID_PLAYER', 'Player not found.');
@@ -499,8 +451,7 @@ function level_up(game, player_id, payload = {}) {
     return failure('INSUFFICIENT_XP', 'Not enough experience to level up.');
   }
 
-  level_up_stat(player, stat);
-  player.stats.raising[stat] += 1;
+  level_up(game, player_id, stat);
   player.experience_points -= GAME_RULES.XP_COST_LEVEL_UP;
 
   log_action(game, player, 'LEVEL_UP', { ...payload, stat }, {
@@ -600,15 +551,15 @@ function transmute_monster(player, monster_id) {
   }
 
   const damage = player.stats.current.maximum_vitality - player.stats.current.vitality;
-  const maximum_vitality = monster.stats.maximum_vitality + player.stats.raising.maximum_vitality;
+  const maximum_vitality = Math.max(0, monster.stats.maximum_vitality + player.stats.raising.maximum_vitality);
 
   player.selected_monster = JSON.parse(JSON.stringify(monster));
   player.stats.current = {
-    power: monster.stats.power + player.stats.raising.power,
-    resolve: monster.stats.resolve + player.stats.raising.resolve,
-    speed: monster.stats.speed + player.stats.raising.speed,
-    mana: monster.stats.mana + player.stats.raising.mana,
-    faith: monster.stats.faith + player.stats.raising.faith,
+    power: Math.max(0, monster.stats.power + player.stats.raising.power),
+    resolve: Math.max(0, monster.stats.resolve + player.stats.raising.resolve),
+    speed: Math.max(0, monster.stats.speed + player.stats.raising.speed),
+    mana: Math.max(0, monster.stats.mana + player.stats.raising.mana),
+    faith: Math.max(0, monster.stats.faith + player.stats.raising.faith),
     vitality: maximum_vitality - damage,
     maximum_vitality
   };
@@ -633,8 +584,9 @@ function end_raising_turn(game, player_id) {
     );
   }
 
+  game.players[player_id].remaining_main_raising_actions = 0;
   game.active_player_id = player_id === 'p1' ? 'p2' : 'p1';
-  game.players[game.active_player_id].has_taken_main_raising_action = false;
+  game.players[game.active_player_id].remaining_main_raising_actions = 1;
 
   if (game.active_player_id === 'p1') {
     advance_raising_round(game);
@@ -667,10 +619,10 @@ function can_take_main_raising_action(game, player_id) {
     return failure('INVALID_ACTIVE_PLAYER', 'Only the active player can take a main action.');
   }
 
-  if (player.has_taken_main_raising_action) {
+  if (player.remaining_main_raising_actions <= 0) {
     return failure(
       'MAIN_ACTION_ALREADY_TAKEN',
-      'The player has already taken a main Raising action this turn.'
+      'The player has no main Raising actions remaining this turn.'
     );
   }
 
@@ -713,11 +665,26 @@ function advance_raising_round(game) {
     game.current_raising_round_number = 1;
     start_next_raising_season(game);
     log_system_text(game, 'RAISING_SEASON_START', `Raising Season ${game.current_season_number} begins.`);
+    apply_season_start_item_effects(game);
     log_system_text(game, 'RAISING_ROUND_START', `Raising Round ${game.current_raising_round_number} begins.`);
     return;
   }
 
   finish_raising_phase(game);
+}
+
+function apply_season_start_item_effects(game) {
+  for (const player_id of ['p1', 'p2']) {
+    const player = game.players[player_id];
+    for (const item of player.inventory_items) {
+      if (item.type === 'Passive' && item.effect_type === 'PASSIVE_TRIGGER'
+          && item.params.trigger === 'season_start') {
+        const heal = raising_heal(player, item.params.heal);
+        const exp_gain = gain_exp(player, item.params.xp);
+        log_action(game, player, 'SEASON_START_ITEM', {}, { item_id: item.id, heal, exp_gain });
+      }
+    }
+  }
 }
 
 function start_next_raising_season(game) {
@@ -740,15 +707,16 @@ function finish_raising_phase(game) {
     const player = game.players[player_id];
     const monster_statistics = player.selected_monster.stats;
     player.stats.battle_base = {
-      power: Number(monster_statistics.power) + player.stats.raising.power,
-      resolve: Number(monster_statistics.resolve) + player.stats.raising.resolve,
-      speed: Number(monster_statistics.speed) + player.stats.raising.speed,
-      mana: Number(monster_statistics.mana) + player.stats.raising.mana,
-      faith: Number(monster_statistics.faith) + player.stats.raising.faith,
+      power: Math.max(0, Number(monster_statistics.power) + player.stats.raising.power),
+      resolve: Math.max(0, Number(monster_statistics.resolve) + player.stats.raising.resolve),
+      speed: Math.max(0, Number(monster_statistics.speed) + player.stats.raising.speed),
+      mana: Math.max(0, Number(monster_statistics.mana) + player.stats.raising.mana),
+      faith: Math.max(0, Number(monster_statistics.faith) + player.stats.raising.faith),
       vitality: Number(monster_statistics.vitality),
-      maximum_vitality: player.selected_monster.stats.maximum_vitality
-        + Number(player.stats.raising.maximum_vitality)
+      maximum_vitality: Math.max(0, player.selected_monster.stats.maximum_vitality
+        + Number(player.stats.raising.maximum_vitality))
     };
+    player.stats.battle_base.vitality = Math.min(player.stats.battle_base.vitality, player.stats.battle_base.maximum_vitality);
     player.stats.current = {
       power: player.stats.battle_base.power,
       resolve: player.stats.battle_base.resolve,
@@ -787,6 +755,9 @@ module.exports = {
   draft_discard,
   end_raising_turn,
   advance_raising_round,
+  apply_work_rewards,
+  apply_passive_item_bonus,
+  apply_season_start_item_effects,
   fill_river,
   fill_item_market
 };

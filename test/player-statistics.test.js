@@ -1,8 +1,45 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const card_database = require('../cards');
 const { create_game } = require('../game-state');
 const { get_stat_gap } = require('../player-statistics');
 const statistics = require('../player-statistics');
+
+test('healing cannot reduce Vitality, including when a negative bonus exceeds the heal', () => {
+  for (const monster_id of ['M001', 'M002']) {
+    const player = create_game().players.p1;
+    player.selected_monster = card_database.monsters.find(monster => monster.id === monster_id);
+    player.stats.current.vitality = 10;
+    player.stats.current.maximum_vitality = 16;
+    player.bonuses.heal.push({ id: 'penalty', amount: -6, remaining_uses: 1 });
+    const result = statistics.battle_heal(player, 4);
+    assert.equal(result.total_requested_heal, -2);
+    assert.equal(result.total_healed, 0);
+    assert.equal(player.stats.current.vitality, 10);
+    assert.deepEqual(player.bonuses.heal, []);
+  }
+});
+
+test('healing preserves existing overheal and Banyan can heal above maximum', () => {
+  const player = create_game().players.p1;
+  player.selected_monster = card_database.monsters.find(monster => monster.id === 'M001');
+  player.stats.current.maximum_vitality = 16;
+  player.stats.current.vitality = 18;
+  assert.equal(statistics.battle_heal(player, 4).total_healed, 0);
+  assert.equal(player.stats.current.vitality, 18);
+
+  player.stats.current.vitality = 14;
+  assert.equal(statistics.battle_heal(player, 4).total_healed, 2);
+  assert.equal(player.stats.current.vitality, 16);
+
+  player.selected_monster = card_database.monsters.find(monster => monster.id === 'M002');
+  player.stats.current.vitality = 18;
+  assert.equal(statistics.battle_heal(player, 4).total_healed, 4);
+  assert.equal(player.stats.current.vitality, 22);
+  player.stats.current.vitality = 14;
+  assert.equal(statistics.raising_heal(player, 4).total_healed, 2);
+  assert.equal(player.stats.current.vitality, 16);
+});
 
 test('stat change helpers floor values at zero and preserve unaffordable spend failures', () => {
   const player = create_game().players.p1;

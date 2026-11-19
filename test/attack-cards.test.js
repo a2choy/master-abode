@@ -24,6 +24,43 @@ function card(id) {
   return structuredClone(cards.techs.find(tech => tech.id === id));
 }
 
+test('Seafood Meal modifies the next accuracy roll across 50 seeded random attacks', t => {
+  const game = battle_game();
+  game.rules.enable_battle_consumables = true;
+  const attacker = game.players.p1;
+  const defender = game.players.p2;
+  let state = 0x7120a3;
+  const random_integer = (minimum, maximum) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return minimum + Math.floor(state / 0x100000000 * (maximum - minimum + 1));
+  };
+  let random_value = 0;
+  t.mock.method(Math, 'random', () => random_value);
+  for (let index = 0; index < 50; index += 1) {
+    const raw = random_integer(1, 20);
+    const speed = random_integer(0, 8);
+    const opposing_speed = random_integer(0, 8);
+    const power = random_integer(0, 20);
+    const resolve = random_integer(0, 20);
+    Object.assign(attacker.stats.current, { vitality: 14, maximum_vitality: 16, speed, power });
+    Object.assign(defender.stats.current, { vitality: 100, maximum_vitality: 100, speed: opposing_speed, resolve });
+    attacker.inventory_items.push(structuredClone(cards.items.find(item => item.id === 'I003')));
+    random_value = 0;
+    assert.equal(handle_battle_action(game, 'p1', 'USE_ITEM', { index: 0 }).roll_bonus, 3);
+    random_value = (raw - 0.5) / 20;
+    attacker.hand_cards.push({ ...card('T002'), owner_id: 'p1', instance_id: `meal-attack-${index}` });
+    const result = handle_battle_action(game, 'p1', 'PLACE_CARD', { cardIndex: 0, zoneIndex: 0, faceUp: true });
+    const total = raw + 3 + speed - opposing_speed;
+    const outcome = total >= 14 ? 'CRIT' : total >= 8 ? 'HIT' : 'MISS';
+    const damage = outcome === 'MISS' ? 0 : Math.max(0, power - resolve) * (outcome === 'CRIT' ? 2 : 1);
+    assert.equal(result.attack_result.total, total);
+    assert.equal(result.attack_result.outcome, outcome);
+    assert.equal(result.attack_result.damage, damage);
+    assert.deepEqual(attacker.bonuses.roll, []);
+    assert.match(game.combat_log.at(-1).text, /\+ 3 from Seafood Meal/);
+  }
+});
+
 for (const [card_id, hit_threshold, crit_threshold, speed_multiplier] of [
   ['T002', 8, 14, 1],
   ['T003', 5, 17, 1],
@@ -206,16 +243,19 @@ test('Attack play logs modifier and damage dice with their individual rolls and 
   for (const [id, random_values, roll_uses, expected_dice, expected_damage] of [
     ['T003', [16 / 20, 3 / 12], 2, {
       player_id: 'p1', purpose: 'power', expression: '1d12',
-      rolls: [{ raw: 4, bonus: 1, value: 5 }], total: 5
+      rolls: [{ raw: 4, bonus: 1, value: 5, bonus_sources: [{ id: 'T035', amount: 1 }] }], total: 5
     }, 7],
     ['T007', [18 / 20, 0, 3 / 4], 3, {
       player_id: 'p1', purpose: 'damage', expression: '2d4',
-      rolls: [{ raw: 1, bonus: 1, value: 2 }, { raw: 4, bonus: 1, value: 5 }], total: 7
+      rolls: [
+        { raw: 1, bonus: 1, value: 2, bonus_sources: [{ id: 'T035', amount: 1 }] },
+        { raw: 4, bonus: 1, value: 5, bonus_sources: [{ id: 'T035', amount: 1 }] }
+      ], total: 7
     }, 7]
   ]) {
     const game = battle_game();
     const player = game.players.p1;
-    player.bonuses.roll.push({ id: 'roll', amount: 1, remaining_uses: roll_uses });
+    player.bonuses.roll.push({ id: 'T035', amount: 1, remaining_uses: roll_uses });
     player.hand_cards.push({ ...card(id), owner_id: 'p1', instance_id: id });
     t.mock.method(Math, 'random', () => random_values.shift());
     const result = handle_battle_action(game, 'p1', 'PLACE_CARD', {
@@ -228,7 +268,7 @@ test('Attack play logs modifier and damage dice with their individual rolls and 
     assert.deepEqual(log.result.dice_rolls, [expected_dice]);
     assert.ok(log.text.includes(expected_dice.expression));
     for (const roll of expected_dice.rolls) {
-      assert.ok(log.text.includes(`${roll.raw} + ${roll.bonus} = ${roll.value}`));
+      assert.ok(log.text.includes(`${roll.raw} + ${roll.bonus} from Geoglyph = ${roll.value}`));
     }
     assert.equal(random_values.length, 0);
     t.mock.restoreAll();
@@ -361,6 +401,31 @@ test('a pending Attack finishes and is discarded after the response', t => {
   }
 });
 
+test('Attack logs identify stacked nonzero roll, stat, and damage bonus sources', t => {
+  const game = battle_game();
+  const player = game.players.p1;
+  player.stats.current.power = 8;
+  player.bonuses.roll.push(
+    { id: 'T035', amount: 2, remaining_uses: 1 },
+    { id: 'I012', amount: -1, remaining_uses: 1 },
+    { id: 'T033', amount: 0, remaining_uses: 1 }
+  );
+  player.bonuses.stats.speed.push({ id: 'T042', amount: 3, remaining_uses: 1, scope: 'ATTACK' });
+  player.bonuses.stats.power.push({ id: 'T042', amount: 3, remaining_uses: 1 });
+  player.bonuses.attack_damage.push({ id: 'I012', amount: 2, remaining_uses: 1 });
+  player.hand_cards.push({ ...card('T002'), owner_id: 'p1', instance_id: 'logged-attack' });
+  t.mock.method(Math, 'random', () => 0.6);
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  const text = game.combat_log.at(-1).text;
+  assert.match(text, /13 \+ 2 from Geoglyph - 1 from Slingstone = 14/);
+  assert.match(text, /accuracy Speed \+ 3 from Super Combination/);
+  assert.match(text, /power \+ 3 from Super Combination/);
+  assert.match(text, /damage bonuses: \+ 2 from Slingstone/);
+  assert.doesNotMatch(text, /Latte Stones|\+ 0|- 0/);
+});
+
 test('Attack dice survive a serialized damage response and appear in the final log', t => {
   let game = battle_game();
   const attack_card = { ...card('T007'), owner_id: 'p1', instance_id: 'pending-stinger', is_face_down: false };
@@ -376,7 +441,7 @@ test('Attack dice survive a serialized damage response and appear in the final l
   game = JSON.parse(JSON.stringify(game));
   const result = handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'prevent' });
   assert.equal(result.damage, 0);
-  assert.match(game.combat_log.at(-1).text, /2d4: \[1 \+ 0 = 1, 4 \+ 0 = 4\] = 5/);
+  assert.match(game.combat_log.at(-1).text, /2d4: \[1, 4\] = 5/);
   assert.deepEqual(game.combat_log.at(-1).result.dice_rolls, attack_result.dice_rolls);
   assert.equal(rolls.length, 0);
 });

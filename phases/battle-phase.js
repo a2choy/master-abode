@@ -3,7 +3,8 @@ const card_database = require('../cards');
 const { GAME_PHASES } = require('../game-state');
 const { create_card_deck, shuffle_array, validate_tech_discard, discard_tech } = require('../decks');
 const { log_action } = require('../log-and-replay');
-const { get_card_cost, pay_card_cost, transmute_alignment } = require('../player-statistics');
+const { use_consumable_item } = require('./items');
+const { get_card_cost, get_card_cost_bonus_sources, pay_card_cost, transmute_alignment } = require('../player-statistics');
 const {
   failure, count_alignment, count_unique_alignment, count_reliquary,
   get_attack_accuracy_modifiers, calculate_temporary_state, validate_attack,
@@ -16,6 +17,7 @@ const {
   abode_discard, terraform_abode, shuffle_geomancy_into_heart,
   get_discard_targets, shuffle_alignment, validate_choice_play,
   is_choice_effect, begin_choice_card, discard_with_triggers, count_active_treasures,
+  begin_monster_ability,
   has_implemented_treasure, validate_card_effects,
   get_unsupported_start_of_turn_action, get_unsupported_end_of_turn_action, resolve_end_of_turn_actions,
   get_battle_turn_draw_count, draw_at_battle_turn_start
@@ -36,6 +38,14 @@ function battle_phase(game) {
   fill_abode(game);
   for (const player_id of ['p1', 'p2']) {
     const player = game.players[player_id];
+    if (player.selected_monster && player.selected_monster.id === 'M010') {
+      for (const key of ['attack_damage', 'spell_damage']) {
+        player.bonuses[key].push({
+          id: 'M010', amount: -1, remaining_uses: null,
+          direction: 'INCOMING', minimum_damage: 2, scope: 'BATTLE'
+        });
+      }
+    }
     player.monster_heart_cards = shuffle_array(player.monster_heart_cards);
   }
   draw_at_battle_turn_start(game, game.active_player_id);
@@ -63,6 +73,17 @@ function handle_battle_action(game, player_id, action, payload = {}) {
   }
   if (game.active_player_id !== player_id) {
     return failure('INVALID_ACTIVE_PLAYER', 'Only the active player can act during their turn.');
+  }
+  if (action === 'ACTIVATE_MONSTER_ABILITY') {
+    return begin_monster_ability(game, player_id);
+  }
+  if (action === 'USE_ITEM') {
+    if (!game.rules.enable_battle_consumables) {
+      return failure('BATTLE_CONSUMABLES_DISABLED', 'Consumable items are disabled during Battle.');
+    }
+    const result = use_consumable_item(game, player_id, payload);
+    if (result.success && game.players[player_id].stats.current.vitality <= 0) check_battle_end(game);
+    return result;
   }
   if (action === 'PLACE_CARD') {
     return place_card(game, player_id, payload, 'FIELD');
@@ -248,10 +269,12 @@ function play_effect_card(game, player_id, card, source) {
     const amount = card.cost.discount_scaling === 'reliquary_size'
       ? Math.max(0, base_amount - count_reliquary(player) * card.cost.discount_per) : base_amount;
     const before = player.stats.current[resource];
+    const bonus_sources = get_card_cost_bonus_sources(player, resource);
     if (!pay_card_cost(player, resource, amount)) {
       return failure('INSUFFICIENT_RESOURCE', `Not enough ${resource} to play this card.`);
     }
-    payment = { resource, amount: before - player.stats.current[resource] };
+    payment = { resource, amount: before - player.stats.current[resource],
+      ...(bonus_sources.length > 0 ? { bonus_sources } : {}) };
   }
   return start_effect_card(game, player_id, card, source, payment);
 }
@@ -352,8 +375,10 @@ function resume_payment_choice(game, player_id, choice_id) {
   }
   const payments = selected_costs.map(choice => {
     const before = player.stats.current[choice.resource];
+    const bonus_sources = get_card_cost_bonus_sources(player, choice.resource);
     if (!pay_card_cost(player, choice.resource, choice.amount)) throw new Error('Validated payment became unaffordable.');
-    return { resource: choice.resource, amount: before - player.stats.current[choice.resource] };
+    return { resource: choice.resource, amount: before - player.stats.current[choice.resource],
+      ...(bonus_sources.length > 0 ? { bonus_sources } : {}) };
   });
   game.pending_interaction = null;
   const value = cost.type === 'VARIABLE' ? payments[0].amount : payments.length;
@@ -369,14 +394,21 @@ function play_treasure(game, player_id, card, source) {
   if (!has_implemented_treasure(card) || card.cost !== null) {
     return failure('BATTLE_CARD_PLAY_NOT_IMPLEMENTED', 'This Treasure effect is not implemented yet.');
   }
-  for (const trigger of card.triggers) {
-    if (trigger.event !== 'DISCARDED_FROM_FIELD'
-        || !['FACE_UP', 'ANY_POSITION'].includes(trigger.condition)
-        || !['ANY', 'OPPONENT'].includes(trigger.caused_by)) {
-      return failure('BATTLE_CARD_PLAY_NOT_IMPLEMENTED', 'This Treasure trigger is not implemented yet.');
+  if (card.effect_type === 'TURN_START_DRAW_BASELINE') {
+    if (!card.params || !Number.isInteger(card.params.target_draw_count) || card.params.target_draw_count < 0
+        || typeof card.instance_id !== 'string') {
+      return failure('INVALID_CARD', 'Draw baseline Treasure requires a valid count and card instance.');
     }
-    const validation = validate_card_effects(trigger.effects);
-    if (!validation.success) return validation;
+  } else {
+    for (const trigger of card.triggers) {
+      if (trigger.event !== 'DISCARDED_FROM_FIELD'
+          || !['FACE_UP', 'ANY_POSITION'].includes(trigger.condition)
+          || !['ANY', 'OPPONENT'].includes(trigger.caused_by)) {
+        return failure('BATTLE_CARD_PLAY_NOT_IMPLEMENTED', 'This Treasure trigger is not implemented yet.');
+      }
+      const validation = validate_card_effects(trigger.effects);
+      if (!validation.success) return validation;
+    }
   }
   const player = game.players[player_id];
   if (source.from_hand) {
@@ -384,6 +416,12 @@ function play_treasure(game, player_id, card, source) {
     player.field_card_slots[source.zone_index] = card;
   }
   card.is_face_down = false;
+  if (card.effect_type === 'TURN_START_DRAW_BASELINE') {
+    player.draw_modifiers.push({
+      id: card.id, source_instance_id: card.instance_id, target: 'TURN_START_DRAW',
+      operation: 'SET_BASELINE', value: card.params.target_draw_count, remaining_uses: null
+    });
+  }
   log_action(game, player, 'PLAY_CARD', {}, { card_id: card.id });
   return { success: true, state_changed: true };
 }

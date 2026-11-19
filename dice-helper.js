@@ -2,9 +2,40 @@
 
 const GAME_RULES = require('./constants');
 const { consume_bonus_details } = require('./player-statistics');
+const { log_action } = require('./log-and-replay');
+
+let roll_session = null;
+
+class MulliganPrompt extends Error {
+  constructor(player_id, sides, raw, bonus) {
+    super('A Mulligan Cube decision is required.');
+    this.player_id = player_id;
+    this.roll = { sides, raw, bonus, value: raw + bonus };
+  }
+}
+
+function begin_roll_session(game, random_values, choices) {
+  if (roll_session) throw new Error('A roll session is already active.');
+  roll_session = { game, random_values, choices, random_index: 0, choice_index: 0 };
+  return roll_session;
+}
+
+function end_roll_session() {
+  if (!roll_session) throw new Error('No roll session is active.');
+  roll_session = null;
+}
+
+function random_value() {
+  if (!roll_session) return Math.random();
+  const index = roll_session.random_index++;
+  if (index === roll_session.random_values.length) {
+    roll_session.random_values.push(Math.random());
+  }
+  return roll_session.random_values[index];
+}
 
 const roll_dice = sides => {
-  return Math.floor(Math.random() * sides) + 1;
+  return Math.floor(random_value() * sides) + 1;
 };
 
 const parse_dice_expression = diceString => {
@@ -30,25 +61,58 @@ const parse_dice_expression = diceString => {
   throw new Error(`Invalid dice expression: ${diceString}`);
 };
 
-const roll_dice_for_player = (player, sides, count = 1) => Array.from({ length: count }, () => {
-  const { bonus_amount } = consume_bonus_details(player, 'roll');
-  const raw = roll_dice(sides);
-  return { raw, bonus: bonus_amount, value: raw + bonus_amount };
-});
+const roll_dice_for_player = (player, sides, count = 1, display_bonus = 0) => {
+  if (count === 0) return [];
+  const roll_group = { roll: player.bonuses.roll.filter(bonus => bonus.scope === 'ROLL') };
+  const die_group = { roll: player.bonuses.roll.filter(bonus => bonus.scope !== 'ROLL') };
+  const roll_bonus = consume_bonus_details(player, 'roll', roll_group);
+  const rolls = Array.from({ length: count }, () => {
+    const die_bonus = consume_bonus_details(player, 'roll', die_group);
+    const bonus = roll_bonus.bonus_amount + die_bonus.bonus_amount;
+    const bonus_sources = [...roll_bonus.bonus_sources, ...die_bonus.bonus_sources];
+    let raw = roll_dice(sides);
+    if (roll_session) {
+      let cube_index = player.inventory_items.findIndex(item => item.effect_type === 'REROLL_DICE');
+      while (cube_index !== -1) {
+        const index = roll_session.choice_index++;
+        if (index === roll_session.choices.length) {
+          throw new MulliganPrompt(player.player_id, sides, raw, bonus + display_bonus);
+        }
+        const choice = roll_session.choices[index];
+        if (choice === 'NO') break;
+        if (choice !== 'YES') throw new Error('Invalid recorded Mulligan Cube choice.');
+        const [item] = player.inventory_items.splice(cube_index, 1);
+        roll_session.game.item_discard_pile.push(item);
+        const previous_raw = raw;
+        raw = roll_dice(sides);
+        log_action(roll_session.game, player, 'MULLIGAN_CUBE', {}, {
+          sides, previous_raw, raw, bonus: bonus + display_bonus
+        });
+        cube_index = player.inventory_items.findIndex(candidate => candidate.effect_type === 'REROLL_DICE');
+      }
+    }
+    return { raw, bonus, value: raw + bonus,
+      ...(bonus_sources.length > 0 ? { bonus_sources } : {}) };
+  });
+  player.bonuses.roll = player.bonuses.roll.filter(bonus => (
+    bonus.remaining_uses === null || bonus.remaining_uses > 0
+  ));
+  return rolls;
+};
 
 const roll_work_dice = (player, sides, count = 2) => {
   const vitality_gap = player.stats.current.maximum_vitality - player.stats.current.vitality;
-  const bonus = vitality_gap < GAME_RULES.WORK_D12_NEAR_MAX_VITALITY_THRESHOLD
+  const rule_bonus = vitality_gap < GAME_RULES.WORK_D12_NEAR_MAX_VITALITY_THRESHOLD
     ? GAME_RULES.WORK_D12_NEAR_MAX_VITALITY_BONUS
     : 0;
 
-  return Array.from({ length: count }, () => {
-    const raw = roll_dice(sides);
-    return { raw, bonus, value: raw + bonus };
-  });
+  return roll_dice_for_player(player, sides, count, rule_bonus).map(roll => ({
+    ...roll, rule_bonus, bonus: roll.bonus + rule_bonus, value: roll.value + rule_bonus
+  }));
 };
 
 module.exports = {
   roll_dice,
-  parse_dice_expression, roll_dice_for_player, roll_work_dice
+  parse_dice_expression, roll_dice_for_player, roll_work_dice,
+  random_value, begin_roll_session, end_roll_session, MulliganPrompt
 };

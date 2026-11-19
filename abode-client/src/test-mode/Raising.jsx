@@ -59,23 +59,15 @@ export function SecretRaisingCatalog({ game, is_active, send_action }) {
   );
 }
 
-export function SecretRaisingActions({ game, player, is_active, send_action }) {
-  const [stat, set_stat] = useState('power');
-  const [alignment, set_alignment] = useState('FIRE');
+export function SecretRaisingActions({ game, player, is_active, send_action, on_level_up, on_new_alignment }) {
   const [show_monsters, set_show_monsters] = useState(false);
   return (
     <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', marginBottom: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
       <button disabled={!is_active} onClick={() => send_action('SKIP_RAISING')}>SKIP RAISING PHASE</button>
       <button disabled={!is_active} onClick={() => send_action('WORK')}>WORK</button>
       <button disabled={!is_active} onClick={() => send_action('REST')}>REST</button>
-      <select value={stat} onChange={event => set_stat(event.target.value)}>
-        {stat_labels.filter(([, key]) => key !== 'vitality').map(([label, key]) => <option key={key} value={key}>{label}</option>)}
-      </select>
-      <button disabled={!is_active || player.experience_points < game.rules.xp_cost_level_up} onClick={() => send_action('LEVEL_UP', { stat })}>+1 STAT ({game.rules.xp_cost_level_up} XP)</button>
-      <select value={alignment} onChange={event => set_alignment(event.target.value)}>
-        {game.rules.alignments.map(value => <option key={value} value={value}>{value}</option>)}
-      </select>
-      <button disabled={!is_active || player.experience_points < game.rules.xp_cost_transmutation_alignment} onClick={() => send_action('TRANSMUTE_ALIGNMENT_DURING_RAISING', { alignment })}>NEW ALIGNMENT ({game.rules.xp_cost_transmutation_alignment} XP)</button>
+      <button disabled={!is_active || player.experience_points < game.rules.xp_cost_level_up} onClick={on_level_up}>Level Up ({game.rules.xp_cost_level_up} XP)</button>
+      <button disabled={!is_active || player.experience_points < game.rules.xp_cost_transmutation_alignment} onClick={on_new_alignment}>New Alignment ({game.rules.xp_cost_transmutation_alignment} XP)</button>
       <button disabled={!is_active || player.experience_points < game.rules.xp_cost_transmutation_full} onClick={() => set_show_monsters(true)}>NEW MONSTER ({game.rules.xp_cost_transmutation_full} XP)</button>
       {show_monsters && <SecretMonsterSelection title="TRANSMUTE NEW MONSTER" options={game.monster_card_database} on_cancel={() => set_show_monsters(false)} on_select={monster => {
         send_action('TRANSMUTE_MONSTER_DURING_RAISING', { monster_id: monster.id });

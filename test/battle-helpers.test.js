@@ -19,6 +19,7 @@ const {
 } = require('../phases/battle-phase');
 const { draw_from_heart } = require('../decks');
 const card_database = require('../cards');
+const GAME_RULES = require('../constants');
 
 function battle_game() {
   const game = create_game();
@@ -72,6 +73,56 @@ test('terraform requires an uncovered Abode and an available replacement', () =>
   assert.equal(terraform_abode(game, 0, 'FIRE').success, true);
   assert.equal(game.center_abode_slots[0].base_alignment, 'FIRE');
   assert.deepEqual(new Set(game.abode_deck), new Set(['WATER', 'STAR']));
+});
+
+test('Sleyeme changes Alignment repeatedly during its turn through the shared choice', () => {
+  let game = battle_game();
+  game.players.p1.selected_monster = structuredClone(card_database.monsters.find(monster => monster.id === 'M001'));
+  assert.equal(handle_battle_action(game, 'p2', 'ACTIVATE_MONSTER_ABILITY').error_code, 'INVALID_ACTIVE_PLAYER');
+  assert.equal(handle_battle_action(game, 'p1', 'ACTIVATE_MONSTER_ABILITY').success, true);
+  assert.equal(create_player_state_view(game, 'p1').game.pending_interaction.title, 'Change Alignment');
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'FIRE' }).error_code, 'INVALID_PLAYER');
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'INVALID' }).error_code, 'INVALID_CHOICE');
+  game = JSON.parse(JSON.stringify(game));
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'FIRE' }).success, true);
+  assert.equal(game.players.p1.selected_monster.alignment, 'FIRE');
+  assert.equal(handle_battle_action(game, 'p1', 'ACTIVATE_MONSTER_ABILITY').success, true);
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'STAR' }).success, true);
+  assert.equal(game.players.p1.selected_monster.alignment, 'STAR');
+  assert.equal(game.combat_log.filter(entry => entry.action === 'MONSTER_ABILITY').length, 2);
+});
+
+test('Deva pays Faith only after selecting an uncovered Abode and available Alignment', () => {
+  let game = battle_game();
+  game.players.p1.selected_monster = structuredClone(card_database.monsters.find(monster => monster.id === 'M005'));
+  game.players.p1.stats.current.faith = 4;
+  game.center_abode_slots[0] = { base_alignment: 'WATER', geomancy_on_top: null, covered_geomancies: [] };
+  game.center_abode_slots[1] = { base_alignment: 'SUN', geomancy_on_top: { id: 'T049' }, covered_geomancies: [] };
+  game.abode_deck = ['FIRE', 'STAR'];
+  assert.equal(handle_battle_action(game, 'p1', 'ACTIVATE_MONSTER_ABILITY').success, true);
+  const view = create_player_state_view(game, 'p1').game.pending_interaction;
+  assert.equal(view.presentation, 'BOARD_TARGETS');
+  assert.deepEqual(view.options.map(option => option.id), ['ABODE:0']);
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'ABODE:1' }).error_code, 'INVALID_CHOICE');
+  assert.equal(game.players.p1.stats.current.faith, 4);
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'ABODE:0' }).success, true);
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'METAL' }).error_code, 'INVALID_CHOICE');
+  assert.equal(game.players.p1.stats.current.faith, 4);
+  game = JSON.parse(JSON.stringify(game));
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'FIRE' }).success, true);
+  assert.equal(game.center_abode_slots[0].base_alignment, 'FIRE');
+  assert.equal(game.players.p1.stats.current.faith, 2);
+  assert.equal(handle_battle_action(game, 'p1', 'ACTIVATE_MONSTER_ABILITY').success, true);
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'ABODE:0' }).success, true);
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'STAR' }).success, true);
+  assert.equal(game.players.p1.stats.current.faith, 0);
+  assert.equal(handle_battle_action(game, 'p1', 'ACTIVATE_MONSTER_ABILITY').error_code, 'INSUFFICIENT_RESOURCE');
+  assert.equal(game.pending_interaction, null);
+  game.players.p1.stats.current.faith = 2;
+  game.center_abode_slots[0].geomancy_on_top = { id: 'T049' };
+  assert.equal(handle_battle_action(game, 'p1', 'ACTIVATE_MONSTER_ABILITY').error_code, 'NO_TERRAFORM_TARGET');
+  assert.equal(game.players.p1.stats.current.faith, 2);
+  assert.equal(game.pending_interaction, null);
 });
 
 test('shuffle exposed Geomancy into its owner Heart and expose its underlying layer', () => {
@@ -182,6 +233,285 @@ test('direct Vitality loss bypasses first-turn damage immunity', () => {
   assert.equal(resolve_damage(game, 'SPELL', 'p1', 'p2', { amount: 3 }), 0);
   assert.equal(resolve_damage(game, 'VITALITY_LOSS', 'p1', 'p2', { amount: 3 }), 3);
   assert.equal(game.players.p2.stats.current.vitality, 7);
+});
+
+test('Ichor pauses a lethal Attack before subsequent effects and resumes both players in order', t => {
+  let game = battle_game();
+  for (const player_id of ['p1', 'p2']) {
+    game.players[player_id].inventory_items.push(structuredClone(card_database.items.find(item => item.id === 'I013')));
+    game.players[player_id].stats.current.vitality = 1;
+  }
+  game.players.p1.stats.current.maximum_vitality = 9;
+  game.players.p2.stats.current.maximum_vitality = 11;
+  game.players.p1.stats.current.power = 10;
+  game.players.p1.stats.current.speed = 2;
+  game.players.p2.stats.current.resolve = 0;
+  game.players.p2.stats.current.speed = 0;
+  game.players.p1.hand_cards.push({
+    ...structuredClone(card_database.techs.find(card => card.id === 'T049')),
+    instance_id: 'ichor-attack', owner_id: 'p1'
+  });
+  t.mock.method(Math, 'random', () => 0.99);
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(game.pending_interaction.player_id, 'p2');
+  assert.equal(game.players.p1.stats.current.vitality, 1);
+  assert.ok(game.players.p2.stats.current.vitality < 0);
+  const prompt = create_player_state_view(game, 'p2').game.pending_interaction;
+  assert.equal(prompt.title, 'Use Ichor?');
+  assert.equal(prompt.presentation, 'YES_NO');
+  assert.deepEqual(prompt.options.map(option => option.label), ['Yes', 'No']);
+  assert.deepEqual(create_player_state_view(game, 'p1').game.pending_interaction, {
+    type: 'BATTLE_CHOICE', player_id: 'p2'
+  });
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'YES' }).error_code, 'INVALID_PLAYER');
+  game = JSON.parse(JSON.stringify(game));
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'YES' }).success, true);
+  assert.equal(game.players.p2.stats.current.vitality, 6);
+  assert.equal(game.players.p1.stats.current.vitality, 0);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+  game = JSON.parse(JSON.stringify(game));
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'YES' }).success, true);
+  assert.equal(game.players.p1.stats.current.vitality, 5);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE);
+  assert.equal(game.pending_interaction, null);
+  assert.equal(game.players.p1.reliquary_cards[0].id, 'T049');
+  assert.deepEqual(game.item_discard_pile.map(item => item.id), ['I013', 'I013']);
+});
+
+test('declining Ichor retains it and completes the Battle without re-prompting', () => {
+  const game = battle_game();
+  const player = game.players.p2;
+  player.inventory_items.push(...Array.from({ length: 2 }, () => (
+    structuredClone(card_database.items.find(item => item.id === 'I013'))
+  )));
+  player.stats.current.vitality = 1;
+  assert.deepEqual(resolve_damage(game, 'VITALITY_LOSS', 'p1', 'p2', { amount: 3 }), { pending: true });
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'NO' }).success, true);
+  assert.equal(game.current_phase, GAME_PHASES.DECK_BUILDING);
+  assert.equal(game.match_wins_by_player_id.p1, 1);
+  assert.equal(player.inventory_items.length, 2);
+  assert.equal(game.item_discard_pile.length, 0);
+  assert.equal(game.pending_interaction, null);
+});
+
+test('declining Ichor finalizes the interrupted Attack before the match ends', t => {
+  const game = battle_game();
+  game.match_wins_by_player_id.p1 = GAME_RULES.MATCH_ROUNDS_TO_WIN - 1;
+  game.players.p1.stats.current.vitality = 1;
+  game.players.p1.stats.current.power = 10;
+  game.players.p1.stats.current.speed = 2;
+  game.players.p2.stats.current.vitality = 1;
+  game.players.p2.inventory_items.push(structuredClone(card_database.items.find(item => item.id === 'I013')));
+  game.players.p1.hand_cards.push({
+    ...structuredClone(card_database.techs.find(card => card.id === 'T049')),
+    instance_id: 'declined-attack', owner_id: 'p1'
+  });
+  t.mock.method(Math, 'random', () => 0.99);
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'NO' }).success, true);
+  assert.equal(game.current_phase, GAME_PHASES.MATCH_COMPLETE);
+  assert.equal(game.players.p1.stats.current.vitality, 1);
+  assert.equal(game.players.p1.field_card_slots[0], null);
+  assert.equal(game.players.p1.reliquary_cards[0].id, 'T049');
+  assert.equal(game.combat_log.at(-1).action, 'PLAY_ATTACK');
+});
+
+test('Ichor pauses a configured pre-damage Vitality loss before the Attack damage', t => {
+  let game = battle_game();
+  game.players.p1.stats.current.vitality = 1;
+  game.players.p1.stats.current.power = 4;
+  game.players.p2.stats.current.resolve = 0;
+  game.players.p1.inventory_items.push(structuredClone(card_database.items.find(item => item.id === 'I013')));
+  const card = basic_attack_card();
+  card.instance_id = 'ichor-before-damage';
+  card.owner_id = 'p1';
+  card.params.attack.on_hit.before_damage.push({ type: 'VITALITY_LOSS', target: 'attacker', amount: 1 });
+  game.players.p1.hand_cards.push(card);
+  t.mock.method(Math, 'random', () => 0.5);
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+  assert.equal(game.players.p2.stats.current.vitality, 10);
+  game = JSON.parse(JSON.stringify(game));
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'YES' }).success, true);
+  assert.equal(game.players.p1.stats.current.vitality, 5);
+  assert.equal(game.players.p2.stats.current.vitality, 6);
+  assert.equal(game.players.p1.reliquary_cards[0].id, 'T003');
+  assert.equal(game.pending_interaction, null);
+});
+
+test('Ichor follows the configured rounding and can only prompt in Battle', t => {
+  const original_rounding = GAME_RULES.ROUND_UP;
+  t.after(() => { GAME_RULES.ROUND_UP = original_rounding; });
+  for (const round_up of [true, false]) {
+    GAME_RULES.ROUND_UP = round_up;
+    const game = battle_game();
+    const player = game.players.p2;
+    player.stats.current.vitality = 1;
+    player.stats.current.maximum_vitality = 9;
+    player.inventory_items.push(structuredClone(card_database.items.find(item => item.id === 'I013')));
+    assert.deepEqual(resolve_damage(game, 'VITALITY_LOSS', 'p1', 'p2', { amount: 1 }), { pending: true });
+    assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'YES' }).success, true);
+    assert.equal(player.stats.current.vitality, round_up ? 5 : 4);
+    assert.equal(game.current_phase, GAME_PHASES.BATTLE);
+  }
+  const game = battle_game();
+  game.current_phase = GAME_PHASES.RAISING;
+  game.players.p1.stats.current.vitality = 0;
+  game.players.p1.inventory_items.push(structuredClone(card_database.items.find(item => item.id === 'I013')));
+  assert.equal(check_battle_end(game).status, 'ongoing');
+  assert.equal(game.pending_interaction, null);
+});
+
+test('Ichor pauses a deck-out draw before drawing and resumes its remaining cards', () => {
+  let game = battle_game();
+  const player = game.players.p1;
+  player.stats.current.vitality = 1;
+  player.inventory_items.push(structuredClone(card_database.items.find(item => item.id === 'I013')));
+  player.monster_heart_cards = [{ id: 'T002', instance_id: 'first', owner_id: 'p1' }];
+  player.reliquary_cards = [{ id: 'T003', instance_id: 'second', owner_id: 'p1' }];
+  const drawn = draw_at_battle_turn_start(game, 'p1');
+  assert.equal(drawn.length, 1);
+  assert.equal(player.hand_cards.length, 1);
+  assert.equal(player.monster_heart_cards.length, 1);
+  assert.equal(player.stats.current.vitality, 0);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+  game = JSON.parse(JSON.stringify(game));
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'YES' }).success, true);
+  assert.equal(game.players.p1.hand_cards.length, 2);
+  assert.equal(game.players.p1.stats.current.vitality, 5);
+  assert.equal(game.combat_log.filter(entry => entry.action === 'DRAW').at(-1).result.count, 2);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE);
+});
+
+test('Ichor resumes later damage events in the same card effect', () => {
+  let game = battle_game();
+  game.players.p1.stats.current.mana = 5;
+  game.players.p2.stats.current.vitality = 1;
+  game.players.p2.stats.current.maximum_vitality = 8;
+  game.players.p2.inventory_items.push(structuredClone(card_database.items.find(item => item.id === 'I013')));
+  const card = structuredClone(card_database.techs.find(candidate => candidate.id === 'T028'));
+  card.instance_id = 'ichor-multiple-damage';
+  card.owner_id = 'p1';
+  card.params.effects = Array.from({ length: 2 }, () => ({
+    type: 'DAMAGE', target: 'OPPONENT', damage_type: 'VITALITY_LOSS', amount: 2
+  }));
+  game.players.p1.hand_cards.push(card);
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(game.players.p2.stats.current.vitality, -1);
+  assert.equal(game.players.p1.field_card_slots[0].id, 'T028');
+  game = JSON.parse(JSON.stringify(game));
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'YES' }).success, true);
+  assert.equal(game.players.p2.stats.current.vitality, 2);
+  assert.equal(game.players.p1.field_card_slots[0], null);
+  assert.equal(game.players.p1.reliquary_cards[0].id, 'T028');
+  assert.equal(game.pending_interaction, null);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE);
+});
+
+test('separate lethal damage events can use separate Ichor copies', () => {
+  const game = battle_game();
+  game.players.p1.stats.current.mana = 5;
+  game.players.p2.stats.current.vitality = 1;
+  game.players.p2.stats.current.maximum_vitality = 2;
+  game.players.p2.inventory_items.push(...Array.from({ length: 2 }, () => (
+    structuredClone(card_database.items.find(item => item.id === 'I013'))
+  )));
+  const card = structuredClone(card_database.techs.find(candidate => candidate.id === 'T028'));
+  card.instance_id = 'ichor-repeated';
+  card.owner_id = 'p1';
+  card.params.effects = Array.from({ length: 2 }, () => ({
+    type: 'DAMAGE', target: 'OPPONENT', damage_type: 'VITALITY_LOSS', amount: 2
+  }));
+  game.players.p1.hand_cards.push(card);
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'YES' }).success, true);
+  assert.equal(game.pending_interaction.player_id, 'p2');
+  assert.equal(game.players.p2.stats.current.vitality, -1);
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'YES' }).success, true);
+  assert.equal(game.players.p2.stats.current.vitality, 1);
+  assert.equal(game.item_discard_pile.length, 2);
+  assert.equal(game.pending_interaction, null);
+});
+
+test('Ichor resumes and finalizes an ordinary lethal Spell', () => {
+  const game = battle_game();
+  game.players.p1.stats.current.mana = 5;
+  game.players.p2.stats.current.vitality = 1;
+  game.players.p2.inventory_items.push(structuredClone(card_database.items.find(item => item.id === 'I013')));
+  game.center_abode_slots[0] = { base_alignment: 'FIRE', geomancy_on_top: null, covered_geomancies: [] };
+  game.players.p1.hand_cards.push({
+    ...structuredClone(card_database.techs.find(card => card.id === 'T046')),
+    instance_id: 'ichor-spell', owner_id: 'p1'
+  });
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(game.pending_interaction.player_id, 'p2');
+  assert.equal(game.players.p1.field_card_slots[0].id, 'T046');
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'YES' }).success, true);
+  assert.equal(game.players.p2.stats.current.vitality, 5);
+  assert.equal(game.players.p1.field_card_slots[0], null);
+  assert.equal(game.players.p1.reliquary_cards[0].id, 'T046');
+  assert.equal(game.combat_log.at(-1).action, 'PLAY_EFFECT');
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE);
+});
+
+test('Ichor resumes a card draw and its remaining effects after deck-out', () => {
+  let game = battle_game();
+  const player = game.players.p1;
+  player.stats.current.vitality = 1;
+  player.stats.current.mana = 5;
+  player.inventory_items.push(structuredClone(card_database.items.find(item => item.id === 'I013')));
+  player.monster_heart_cards.push({ id: 'T002', instance_id: 'first', owner_id: 'p1' });
+  player.reliquary_cards.push({ id: 'T003', instance_id: 'second', owner_id: 'p1' });
+  const card = structuredClone(card_database.techs.find(candidate => candidate.id === 'T028'));
+  card.instance_id = 'ichor-draw-effect';
+  card.owner_id = 'p1';
+  card.params.effects = [
+    { type: 'DRAW', target: 'SELF', count: 2 },
+    { type: 'DAMAGE', target: 'OPPONENT', damage_type: 'VITALITY_LOSS', amount: 2 }
+  ];
+  player.hand_cards.push(card);
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(player.hand_cards.length, 1);
+  assert.equal(game.players.p2.stats.current.vitality, 10);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+  game = JSON.parse(JSON.stringify(game));
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'YES' }).success, true);
+  assert.equal(game.players.p1.hand_cards.length, 2);
+  assert.equal(game.players.p2.stats.current.vitality, 8);
+  assert.equal(game.players.p1.reliquary_cards[0].id, 'T028');
+  assert.equal(game.combat_log.filter(entry => entry.action === 'DRAW').at(-1).result.count, 2);
+  assert.equal(game.pending_interaction, null);
+});
+
+test('Ichor follows lethal damage after a serialized response window', () => {
+  let game = battle_game();
+  game.players.p1.stats.current.vitality = 1;
+  game.players.p1.inventory_items.push(structuredClone(card_database.items.find(item => item.id === 'I013')));
+  assert.deepEqual(resolve_damage(game, 'SPELL', 'p1', 'p2', { amount: 3 }, [
+    { id: 'redirect', label: 'Redirect', effect: 'REDIRECT', target_player_id: 'p1' }
+  ]), { pending: true });
+  game = JSON.parse(JSON.stringify(game));
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'redirect' }).success, true);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+  assert.equal(game.players.p1.stats.current.vitality, -2);
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'YES' }).success, true);
+  assert.equal(game.players.p1.stats.current.vitality, 5);
+  assert.equal(game.pending_interaction, null);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE);
 });
 
 test('simultaneous defeat restores base stats and returns every card to its owner for deck building', () => {

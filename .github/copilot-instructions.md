@@ -5,6 +5,13 @@
 - Use descriptive `snake_case` names for new JavaScript functions, variables, and state fields.
 - Prefer clear, atomic functions and avoid unnecessary abstraction.
 
+## Choice Popups
+
+- Use plain text and black rectangular outlines for choices, with a thicker black border for the selected choice.
+- Capitalize choice labels and titles, and use a Submit button to confirm a selection.
+- Dismiss cancellable popups by clicking outside the popup; do not add a Cancel button.
+- Do not dismiss mandatory interactions that must be resolved to continue the game.
+
 ## Architecture
 
 - Keep the fixed game-state schema in `game-state.js`.

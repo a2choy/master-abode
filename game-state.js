@@ -65,7 +65,7 @@ function create_player_state(player_id) {
     inventory_items: [],
     reliquary_cards: [],
     field_card_slots: Array(GAME_RULES.FIELD_ZONE_COUNT).fill(null),
-    has_taken_main_raising_action: false,
+    remaining_main_raising_actions: 1,
     mulligan_available: false,
     bonuses: { //{id: string (which card caused this bonus), amount: number, remaining_uses: number | null, type: gain, cost}
       roll: [],
@@ -111,6 +111,7 @@ function create_game() {
       alignments: [...GAME_RULES.ALIGNMENTS],
       minimum_monster_heart_size: GAME_RULES.MIN_MONSTER_HEART_SIZE,
       maximum_inventory_items: GAME_RULES.MAX_INVENTORY_ITEMS,
+      enable_battle_consumables: GAME_RULES.ENABLE_BATTLE_CONSUMABLES,
       xp_cost_level_up: GAME_RULES.XP_COST_LEVEL_UP,
       xp_cost_draft_river_discard: GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD,
       xp_cost_transmutation_full: GAME_RULES.XP_COST_TRANSMUTATION_FULL,

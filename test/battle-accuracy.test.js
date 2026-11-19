@@ -46,7 +46,7 @@ test('accuracy uses modified rolls and inclusive hit and critical thresholds', t
 
   attacker.bonuses.roll.push({ id: 'bonus', amount: 2, remaining_uses: 1 });
   const result = attack(game, 'p1', card);
-  assert.deepEqual(result.roll, { raw: 13, bonus: 2, value: 15 });
+  assert.deepEqual(result.roll, { raw: 13, bonus: 2, value: 15, bonus_sources: [{ id: 'bonus', amount: 2 }] });
   assert.equal(result.total, 16);
   assert.equal(attacker.bonuses.roll.length, 0);
   assert.equal(attack(game, 'p1', card).total, 14);

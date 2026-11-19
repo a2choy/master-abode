@@ -2,7 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const cards = require('../cards');
 const { create_game, GAME_PHASES } = require('../game-state');
-const { handle_battle_action, resolve_damage, shuffle_alignment } = require('../phases/battle-phase');
+const {
+  handle_battle_action, resolve_damage, shuffle_alignment, draw_at_battle_turn_start
+} = require('../phases/battle-phase');
+const { get_battle_turn_draw_count } = require('../phases/battle-phase-helper');
 const { create_player_state_view } = require('../state-view');
 const GAME_RULES = require('../constants');
 
@@ -502,7 +505,11 @@ test('Wish on Star discards an exposed Star Geomancy and privately searches any 
   assert.equal(game.players.p2.reliquary_cards[0].id, 'T062');
   assert.equal(game.center_abode_slots[0].base_alignment, 'FIRE');
   assert.equal(create_player_state_view(game, 'p2').game.pending_interaction.options, undefined);
-  assert.equal(create_player_state_view(game, 'p1').game.pending_interaction.options.length, 2);
+  const search_view = create_player_state_view(game, 'p1').game.pending_interaction;
+  assert.equal(search_view.presentation, 'CARD_TILES');
+  assert.deepEqual(search_view.options.map(option => option.card.id), ['T003', 'T004']);
+  assert.ok(search_view.options.every(option => option.card.image && !option.card.is_face_down));
+  assert.equal(game.players.p1.monster_heart_cards[0].is_face_down, true);
   game = choose(game, 'HEART:1');
   assert.equal(game.players.p1.hand_cards[0].id, 'T004');
   assert.doesNotMatch(game.combat_log.at(-1).text, /Besiege/);
@@ -520,15 +527,24 @@ test('configured Heart search count requires and selects enough cards', () => {
     cardIndex: 0, zoneIndex: 0, faceUp: true
   }).error_code, 'NO_SEARCH_TARGET');
   assert.deepEqual(game, before);
-  game.players.p1.monster_heart_cards.push(choice_target('T004', 'p1'));
+  game.players.p1.monster_heart_cards.push(choice_target('T004', 'p1'), choice_target('T005', 'p1'));
   assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
     cardIndex: 0, zoneIndex: 0, faceUp: true
   }).success, true);
   game = choose(game, 'ABODE:0');
-  game = choose(game, 'HEART:0');
-  assert.equal(game.pending_interaction.options.length, 1);
-  game = choose(game, 'HEART:0');
-  assert.deepEqual(game.players.p1.hand_cards.map(card => card.id), ['T003', 'T004']);
+  assert.deepEqual(game.pending_interaction.selection, { minimum: 2, maximum: 2 });
+  const search_state = structuredClone(game);
+  for (const choice of [['HEART:0'], ['HEART:0', 'HEART:0'], ['HEART:0', 'HEART:3']]) {
+    assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice }).error_code, 'INVALID_CHOICE');
+    assert.deepEqual(game, search_state);
+  }
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', {
+    choice: ['HEART:0', 'HEART:1']
+  }).error_code, 'INVALID_PLAYER');
+  game = choose(game, ['HEART:2', 'HEART:0']);
+  assert.equal(game.pending_interaction, null);
+  assert.deepEqual(game.players.p1.hand_cards.map(card => card.id), ['T003', 'T005']);
+  assert.deepEqual(game.players.p1.monster_heart_cards.map(card => card.id), ['T004']);
 });
 
 test('shuffle-and-search supports another Alignment for Abodes and exposed Geomancies', () => {
@@ -712,15 +728,35 @@ test('Alchemical Transmutation validates and resolves and-or selections through 
   assert.equal(create_player_state_view(game, 'p1').game.pending_interaction.presentation, 'BOARD_TARGETS');
   game = choose(game, 'ABODE:0');
   const alignment_view = create_player_state_view(game, 'p1').game.pending_interaction;
+  assert.equal(alignment_view.title, 'Terraform');
+  assert.equal(create_player_state_view(game, 'p2').game.pending_interaction.title, undefined);
   assert.deepEqual(alignment_view.options.map(option => option.id), GAME_RULES.ALIGNMENTS);
   const before_alignment = structuredClone(game);
   assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: ['FIRE'] }).error_code, 'INVALID_CHOICE');
   assert.deepEqual(game, before_alignment);
   game = choose(game, ['WATER']);
+  assert.equal(create_player_state_view(game, 'p1').game.pending_interaction.title, 'Transmute Alignment');
   assert.deepEqual(game.pending_interaction.options.map(option => option.id), GAME_RULES.ALIGNMENTS);
   game = choose(game, ['SUN']);
   assert.equal(game.center_abode_slots[0].base_alignment, 'WATER');
   assert.equal(game.players.p1.selected_monster.alignment, 'SUN');
+});
+
+test('battle choice labels capitalize resource and stat names without changing choice IDs', () => {
+  for (const [card_id, expected] of [
+    ['T014', [['mana', 'Mana'], ['faith', 'Faith']]],
+    ['T025', [['power', 'Power'], ['resolve', 'Resolve']]],
+    ['T056', [['mana', 'Mana'], ['faith', 'Faith'], ['vitality', 'Vitality']]]
+  ]) {
+    const game = battle_game();
+    game.players.p1.stats.current.faith = 2;
+    add_card(game, card_id);
+    assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+      cardIndex: 0, zoneIndex: 0, faceUp: true
+    }).success, true);
+    const options = create_player_state_view(game, 'p1').game.pending_interaction.options;
+    assert.deepEqual(options.map(({ id, label }) => [id, label]), expected);
+  }
 });
 
 test('Typhoon can discard without shuffling and never targets a covered Abode', () => {
@@ -795,9 +831,9 @@ test('Mana Bolt uses paid-cost, roll, and damage bonuses and first-turn immunity
     let game = battle_game();
     game.current_battle_turn_number = turn;
     game.players.p1.stats.current.mana = 2;
-    game.players.p1.bonuses.mana.push({ id: 'cost', type: 'cost', amount: -1, remaining_uses: 1 });
-    game.players.p1.bonuses.roll.push({ id: 'roll', amount: 1, remaining_uses: 1 });
-    game.players.p1.bonuses.spell_damage.push({ id: 'damage', amount: 2, remaining_uses: 1 });
+    game.players.p1.bonuses.mana.push({ id: 'I009', type: 'cost', amount: -1, remaining_uses: 1 });
+    game.players.p1.bonuses.roll.push({ id: 'I012', amount: 1, remaining_uses: 1 });
+    game.players.p1.bonuses.spell_damage.push({ id: 'T035', amount: 2, remaining_uses: 1 });
     game.players.p2.field_card_slots[0] = choice_target('T002');
     add_card(game, 'T027');
     const random = t.mock.method(Math, 'random', () => 0.5);
@@ -812,7 +848,7 @@ test('Mana Bolt uses paid-cost, roll, and damage bonuses and first-turn immunity
     assert.deepEqual(game.players.p1.bonuses.mana, []);
     assert.deepEqual(game.players.p1.bonuses.roll, []);
     assert.deepEqual(game.players.p1.bonuses.spell_damage, []);
-    assert.match(game.combat_log.at(-1).text, new RegExp(`paid 2 mana.*1d6: \\[4 \\+ 1 = 5\\].*dealt ${damage} Spell damage`));
+    assert.match(game.combat_log.at(-1).text, new RegExp(`paid 2 mana \\(cost modifiers: - 1 from Crystal Orb\\).*1d6: \\[4 \\+ 1 from Slingstone = 5\\].*dealt ${damage} Spell damage.*\\+ 2 from Geoglyph`));
   }
 });
 
@@ -912,7 +948,7 @@ test('implemented Spells and Instants resolve from Hand and a set Field slot', t
       assert.equal(log.action, 'PLAY_EFFECT');
       assert.match(log.text, /^Player Alex played /);
       if (has_dice) {
-        assert.match(log.text, /1d4: \[3 \+ 2 = 5\] = 5/);
+        assert.match(log.text, /1d4: \[3 \+ 2 from unknown source \(roll\) = 5\] = 5/);
         assert.equal(player.bonuses.roll.length, 0);
       } else {
         assert.equal(player.bonuses.roll.length, 1);
@@ -1035,6 +1071,7 @@ test('pending Spell damage finalizes and logs after serialized responses', () =>
     const card = { ...structuredClone(cards.techs.find(candidate => candidate.id === 'T026')),
       owner_id: 'p1', instance_id: `pending-${choice}`, is_face_down: false };
     game.players.p1.field_card_slots[0] = card;
+    game.players.p1.bonuses.spell_damage.push({ id: 'T035', amount: 2, remaining_uses: 1 });
     assert.deepEqual(resolve_damage(game, 'SPELL', 'p1', 'p2', { amount: 3, defer_battle_end: true }, [
       { id: 'prevent', label: 'Prevent', effect: 'PREVENT' },
       { id: 'redirect', label: 'Redirect', effect: 'REDIRECT', target_player_id: 'p1' }
@@ -1045,12 +1082,19 @@ test('pending Spell damage finalizes and logs after serialized responses', () =>
     };
     game = JSON.parse(JSON.stringify(game));
     const result = handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice });
-    const damage = choice === 'prevent' ? 0 : 3;
+    const damage = choice === 'prevent' ? 0 : 5;
     const target = choice === 'redirect' ? 'p1' : 'p2';
     assert.equal(result.damage, damage);
     assert.equal(game.players.p1.field_card_slots[0], null);
     assert.equal(game.players.p1.reliquary_cards[0].instance_id, `pending-${choice}`);
     assert.match(game.combat_log.at(-1).text, new RegExp(`dealt ${damage} Spell damage to Player ${target}`));
+    if (choice === 'prevent') {
+      assert.doesNotMatch(game.combat_log.at(-1).text, /Geoglyph/);
+      assert.equal(game.players.p1.bonuses.spell_damage.length, 1);
+    } else {
+      assert.match(game.combat_log.at(-1).text, /damage bonuses: \+ 2 from Geoglyph/);
+      assert.equal(game.players.p1.bonuses.spell_damage.length, 0);
+    }
   }
 });
 
@@ -1322,8 +1366,157 @@ test('new Spells resolve when activated from a set Field slot', () => {
   }
 });
 
+test('Accumulation and Latte Stones use the highest override before Psychic Damage adjustments', () => {
+  const game = battle_game();
+  const player = game.players.p1;
+  player.stats.current.mana = 20;
+  player.monster_heart_cards = [2, 3, 4, 5, 6, 7].map(number => (
+    choice_target(`T00${number}`, 'p1')
+  ));
+  add_card(game, 'T055');
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  add_card(game, 'T033');
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(get_battle_turn_draw_count(player), 4);
+
+  game.active_player_id = 'p2';
+  game.players.p2.stats.current.mana = 3;
+  game.players.p2.hand_cards.push(choice_target('T028', 'p2'));
+  assert.equal(handle_battle_action(game, 'p2', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(get_battle_turn_draw_count(player), 3);
+  assert.equal(draw_at_battle_turn_start(game, 'p1').length, 3);
+  assert.match(game.combat_log.at(-1).text, /drew 3 cards \(draw override 4 from Accumulation; - 1 from Psychic Damage\)/);
+  assert.doesNotMatch(game.combat_log.at(-1).text, /Latte Stones/);
+  assert.deepEqual(player.draw_modifiers.map(modifier => modifier.id), ['T033']);
+  assert.equal(get_battle_turn_draw_count(player), 3);
+
+  game.active_player_id = 'p1';
+  assert.equal(handle_battle_action(game, 'p1', 'DISCARD_FIELD_CARD', { zoneIndex: 0 }).success, true);
+  assert.equal(get_battle_turn_draw_count(player), GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
+});
+
+test('turn-start draw overrides and additions stack and expire after a zero draw', () => {
+  const game = battle_game();
+  const player = game.players.p1;
+  player.monster_heart_cards = [choice_target('T002', 'p1'), choice_target('T003', 'p1')];
+  player.draw_modifiers.push(
+    { id: 'T033', target: 'TURN_START_DRAW', operation: 'SET_BASELINE', value: 3, remaining_uses: 1 },
+    { id: 'T055', target: 'TURN_START_DRAW', operation: 'SET_BASELINE', value: 4, remaining_uses: 1 },
+    { id: 'T028', target: 'TURN_START_DRAW', operation: 'ADD', value: -3, remaining_uses: 1 },
+    { id: 'T028', target: 'TURN_START_DRAW', operation: 'ADD', value: -2, remaining_uses: 1 }
+  );
+  assert.equal(get_battle_turn_draw_count(player), 0);
+  assert.equal(draw_at_battle_turn_start(game, 'p1').length, 0);
+  assert.match(game.combat_log.at(-1).text, /drew 0 cards \(draw override 4 from Accumulation; - 3 from Psychic Damage; - 2 from Psychic Damage\)/);
+  assert.deepEqual(player.draw_modifiers, []);
+  assert.equal(get_battle_turn_draw_count(player), GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
+});
+
+test('a zero draw override remains visible while a zero additive modifier is omitted', () => {
+  const game = battle_game();
+  game.players.p1.stats.current.mana = 10;
+  add_card(game, 'T055');
+  game.players.p1.hand_cards[0].params.effects[0].value = 0;
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.match(game.combat_log.at(-1).text, /next turn draw set to 0/);
+
+  add_card(game, 'T028');
+  game.players.p1.hand_cards[0].params.effects[0].value = 0;
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.doesNotMatch(game.combat_log.at(-1).text, /modified by 0/);
+  assert.match(game.combat_log.at(-1).text, /lost 2 Vitality/);
+  assert.equal(draw_at_battle_turn_start(game, 'p1').length, 0);
+  assert.match(game.combat_log.at(-1).text, /drew 0 cards \(draw override 0 from Accumulation\)/);
+});
+
+test('Psychic Damage immediately causes direct Vitality loss despite first-turn immunity', () => {
+  const game = battle_game();
+  game.current_battle_turn_number = 1;
+  game.players.p1.bonuses.spell_damage.push({ id: 'bonus', amount: 5, remaining_uses: 1 });
+  add_card(game, 'T028');
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(game.players.p2.stats.current.vitality, 38);
+  assert.equal(game.players.p1.bonuses.spell_damage.length, 1);
+  assert.equal(get_battle_turn_draw_count(game.players.p2), 1);
+  assert.match(game.combat_log.at(-1).text, /lost 2 Vitality/);
+});
+
+test('lethal Psychic Damage finishes the card and clears Battle draw modifiers', () => {
+  const game = battle_game();
+  game.players.p2.stats.current.vitality = 2;
+  add_card(game, 'T028');
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(game.current_phase, GAME_PHASES.DECK_BUILDING);
+  assert.deepEqual(game.players.p2.draw_modifiers, []);
+  assert.equal(game.players.p1.draft_pool_cards.some(card => card.id === 'T028'), true);
+  assert.match(game.combat_log.at(-1).text, /lost 2 Vitality/);
+});
+
+test('Psychic Damage penalties stack on the next turn and then expire', () => {
+  const game = battle_game();
+  game.players.p2.monster_heart_cards = [2, 3, 4].map(number => choice_target(`T00${number}`, 'p2'));
+  for (let index = 0; index < 2; index += 1) {
+    add_card(game, 'T028');
+    game.players.p1.hand_cards[0].instance_id = `psychic-${index}`;
+    assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+      cardIndex: 0, zoneIndex: 0, faceUp: true
+    }).success, true);
+  }
+  assert.equal(game.players.p2.stats.current.vitality, 36);
+  assert.equal(handle_battle_action(game, 'p1', 'END_TURN').success, true);
+  assert.equal(game.players.p2.hand_cards.length, 0);
+  assert.deepEqual(game.players.p2.draw_modifiers, []);
+  assert.equal(get_battle_turn_draw_count(game.players.p2), GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
+});
+
+test('draw modifier cards activate correctly from set Field slots', () => {
+  for (const id of ['T028', 'T033', 'T055']) {
+    const game = battle_game();
+    add_card(game, id);
+    assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+      cardIndex: 0, zoneIndex: 0, faceUp: false
+    }).success, true);
+    assert.deepEqual(game.players.p1.draw_modifiers, []);
+    assert.deepEqual(game.players.p2.draw_modifiers, []);
+    game.current_battle_turn_number += 1;
+    assert.equal(handle_battle_action(game, 'p1', 'ACTIVATE_FIELD_CARD', { zoneIndex: 0 }).success, true);
+    const target = id === 'T028' ? game.players.p2 : game.players.p1;
+    assert.equal(target.draw_modifiers.length, 1, id);
+    assert.equal(target.draw_modifiers[0].value, id === 'T028' ? -1 : id === 'T033' ? 3 : 4);
+  }
+});
+
+test('each Latte Stones modifier follows its own Field card', () => {
+  const game = battle_game();
+  for (let index = 0; index < 2; index += 1) {
+    add_card(game, 'T033');
+    game.players.p1.hand_cards[0].instance_id = `latte-${index}`;
+    assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+      cardIndex: 0, zoneIndex: index, faceUp: true
+    }).success, true);
+  }
+  assert.equal(handle_battle_action(game, 'p1', 'DISCARD_FIELD_CARD', { zoneIndex: 0 }).success, true);
+  assert.equal(get_battle_turn_draw_count(game.players.p1), 3);
+  assert.equal(handle_battle_action(game, 'p1', 'DISCARD_FIELD_CARD', { zoneIndex: 1 }).success, true);
+  assert.equal(get_battle_turn_draw_count(game.players.p1), GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
+});
+
 test('unsupported Spell and Instant effects remain unavailable', () => {
-  for (const id of ['T028']) {
+  for (const id of ['T052']) {
     const game = battle_game();
     add_card(game, id);
     assert.equal(create_player_state_view(game, 'p1').game.battleCardOptions[0].canPlay, false, id);

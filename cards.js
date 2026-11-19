@@ -157,7 +157,7 @@ const cards = {
   items: [
     { id: "I001", name: "Green Tea", type: "Consumable", cost: 4, effect_type: "HEAL", params: { flat: 6 } },
     { id: "I002", name: "Monster Fan", type: "Consumable", cost: 8, effect_type: "CUSTOM_HANDLER", handler_name: "handle_monster_fan" },
-    { id: "I003", name: "Seafood Meal", type: "Consumable", cost: 12, effect_type: "HEAL", params: { dice: "2d4", bonus_if_max: true } },
+    { id: "I003", name: "Seafood Meal", type: "Consumable", cost: 12, effect_type: "HEAL", params: { dice: "2d4", bonus_if_max: true, roll_bonus: 3 } },
     { id: "I004", name: "Gourmet Meal", type: "Consumable", cost: 30, effect_type: "EXTRA_TURN_DRAFT" },
     { id: "I005", name: "Magic Mango", type: "Consumable", cost: 20, effect_type: "LEVEL_UP" },
     { id: "I006", name: "Offering Fruit", type: "Consumable", cost: 24, effect_type: "CUSTOM_HANDLER", handler_name: "handle_offering_fruit" },
@@ -389,7 +389,10 @@ const cards = {
     },
     {
       id: "T028", name: "Psychic Damage", sub_type: "SPELL", cost: { mana: 2 },
-      effect_type: "DEBUFF_OPPONENT", params: { draw_reduction: 1, delayed_spell_damage: 2 },
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "DRAW_MODIFIER", target: "OPPONENT", operation: "ADD", value: -1, remaining_uses: 1 },
+        { type: "DAMAGE", target: "OPPONENT", damage_type: "VITALITY_LOSS", amount: 2 }
+      ] },
       log_key: "T028",
     },
     {
@@ -587,7 +590,9 @@ const cards = {
     },
     {
       id: "T055", name: "Accumulation", sub_type: "SPELL", cost: { mana: 4 },
-      effect_type: "MODIFY_DRAW", params: { target_phase: "next_turn_start", target_hand_size: 4 },
+      effect_type: "CARD_EFFECTS", params: { effects: [
+        { type: "DRAW_MODIFIER", target: "SELF", operation: "SET_BASELINE", value: 4, remaining_uses: 1 }
+      ] },
       log_key: "T055",
     },
     {

@@ -2,6 +2,7 @@ const card_database = require('../cards');
 const { GAME_PHASES } = require('../game-state');
 const { transition_to_phase } = require('../phase-transitions');
 const { secret_raising_phase } = require('./raising-phase');
+const { apply_season_start_item_effects } = require('../phases/raising-phase');
 
 function secret_monster_selection_phase(game) {
   game.active_player_id = null;
@@ -29,6 +30,7 @@ function handle_secret_monster_selection_action(game, player_id, action, payload
     const result = transition_to_phase(game, GAME_PHASES.RAISING);
     if (!result.success) return result;
     secret_raising_phase(game);
+    apply_season_start_item_effects(game);
   }
   return { success: true, state_changed: true };
 }
