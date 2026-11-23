@@ -347,7 +347,7 @@ test('set Attacks can only be activated on a later turn and use the same resolut
 });
 
 test('unimplemented Tech subtypes fail without moving cards', () => {
-  for (const id of ['T001', 'T020', 'T036']) {
+  for (const id of ['T001', 'T036']) {
     const game = battle_game();
     game.players.p1.hand_cards.push({ ...card(id), owner_id: 'p1', instance_id: id });
     const before = structuredClone(game);
@@ -371,7 +371,7 @@ test('card play finishes before checking simultaneous defeat', t => {
     cardIndex: 0, zoneIndex: 0, faceUp: true
   });
   assert.equal(result.attack_result.outcome, 'CRIT');
-  assert.equal(game.current_phase, GAME_PHASES.DECK_BUILDING);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
   assert.deepEqual(game.match_wins_by_player_id, { p1: 0, p2: 0 });
   assert.equal(attacker.draft_pool_cards.filter(entry => entry.instance_id === 'raptor').length, 1);
   assert.equal(game.combat_log.at(-1).action, 'PLAY_ATTACK');
@@ -540,9 +540,39 @@ test('Attack logs capture healing and Vitality loss after serialized responses',
     };
     game = JSON.parse(JSON.stringify(game));
     handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice });
-    assert.match(game.combat_log.at(-1).text, expected_text);
+    const player_expected_text = new RegExp(
+      expected_text.source.replace('Player p1', `Player ${game.players.p1.name}`)
+    );
+    assert.match(game.combat_log.at(-1).text, player_expected_text);
     t.mock.restoreAll();
   }
+});
+
+test('Attack logs include the defender Vitality loss for Raptor Dive damage', t => {
+  const game = battle_game();
+  t.mock.method(Math, 'random', () => 19 / 20);
+  game.players.p1.stats.current.power = 7;
+  game.players.p1.stats.current.speed = 4;
+  game.players.p2.stats.current.speed = 3;
+  game.players.p2.stats.current.resolve = 7;
+  game.players.p2.stats.current.vitality = 16;
+  game.players.p1.bonuses.attack_damage.push(
+    { id: 'I012', amount: 1, remaining_uses: null },
+    { id: 'I012', amount: 1, remaining_uses: null }
+  );
+  game.players.p1.hand_cards.push({
+    ...card('T049'),
+    owner_id: 'p1',
+    instance_id: 'raptor-log'
+  });
+
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.match(
+    game.combat_log.at(-1).text,
+    /dealt 6 Attack damage.*Player Aster lost 6 Vitality \(16 -> 10\)/
+  );
 });
 
 test('Slash misses below 8, deals basic damage on hit, and doubles base damage on crit', t => {
@@ -780,7 +810,7 @@ test('post-damage effects resume after a response and run before Battle end', t 
   game = JSON.parse(JSON.stringify(game));
   assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'PASS' }).damage, 3);
   assert.equal(game.players.p1.stats.current.power, 8);
-  assert.equal(game.current_phase, GAME_PHASES.MATCH_COMPLETE);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
 });
 
 test('prevented damage still resolves post-damage Attack effects', t => {
@@ -851,7 +881,7 @@ test('Raptor Dive checks for a draw after both Attack damage and Vitality loss',
   game.players.p1.stats.battle_base.vitality = 12;
   game.players.p2.stats.battle_base.vitality = 12;
   assert.equal(attack(game, 'p1', card('T049')).damage, 6);
-  assert.equal(game.current_phase, GAME_PHASES.DECK_BUILDING);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
   assert.deepEqual(game.match_wins_by_player_id, { p1: 0, p2: 0 });
   assert.equal(game.players.p1.stats.current.vitality, 12);
   assert.equal(game.players.p2.stats.current.vitality, 12);

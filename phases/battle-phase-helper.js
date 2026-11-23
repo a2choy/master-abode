@@ -1,64 +1,56 @@
 const GAME_RULES = require('../constants');
+const card_database = require('../cards');
 const { GAME_PHASES } = require('../game-state');
 const { transition_to_phase } = require('../phase-transitions');
-const { draw_from_heart, search_heart, shuffle_array, validate_tech_discard, discard_tech } = require('../decks');
+const {
+  draw_from_heart, search_heart, shuffle_array, validate_tech_discard, discard_tech, mill_cards,
+  search_selected_cards, search_card_into_field
+} = require('../decks');
 const { roll_dice_for_player, parse_dice_expression } = require('../dice-helper');
-const { log_action } = require('../log-and-replay');
+const { log_action, log_system_text } = require('../log-and-replay');
+const {
+  apply_celestial_maiden_attack_damage,
+  apply_celestial_maiden_turn_start,
+  resolve_wisp_battle_start_effect,
+  reset_mahoraga_spell_counter,
+  reset_mushroomin_turn_counter,
+  reset_laddy_turn_counter,
+  consume_mushroomin_turn_counter,
+  apply_sleyeme_alignment,
+  apply_deva_terraform,
+  consume_djinn_wish,
+  consume_moai_activation,
+  apply_mimic_battle_start,
+  apply_horangi_attack_discard,
+  apply_sea_creature_terraform,
+  apply_salamander_spell_damage_trigger,
+  record_alignment_created
+} = require('./monster-effects');
+const {
+  count_alignment, count_unique_alignment
+} = require('./battle-alignments');
+const {
+  clear_dynamic_monster_bonuses, recalculate_dynamic_monster_bonuses
+} = require('./monster-bonuses');
 const {
   decrease_vitality, consume_bonus_details, battle_heal,
   increase_power, decrease_power, increase_resolve, decrease_resolve,
   increase_speed, decrease_speed, increase_maximum_vitality, decrease_maximum_vitality,
   gain_mana, spend_mana, gain_faith, spend_faith, pay_card_cost, get_card_cost_bonus_sources,
-  get_stat_gap, transmute_alignment
+  get_stat_gap, transmute_alignment, level_up, apply_materialized_stat_bonus
 } = require('../player-statistics');
+
+const MONSTER_STAT_OPTIONS = [
+  ['power', 'Power'],
+  ['resolve', 'Resolve'],
+  ['speed', 'Speed'],
+  ['mana', 'Mana'],
+  ['faith', 'Faith'],
+  ['maximum_vitality', 'Maximum Vitality']
+];
 
 function failure(error_code, message) {
   return { success: false, state_changed: false, error_code, message };
-}
-
-function get_field_alignments(game) {
-  const alignments = [];
-  for (const player_id of ['p1', 'p2']) {
-    const player = game.players[player_id];
-    const monster = player.selected_monster;
-    if (monster !== null) {
-      const monster_alignments = monster.alignment === 'ALL'
-        ? GAME_RULES.ALIGNMENTS
-        : [monster.alignment];
-      const count = game.current_phase === GAME_PHASES.BATTLE && monster.id === 'M011' ? 3 : 1;
-      for (let index = 0; index < count; index += 1) {
-        alignments.push(...monster_alignments);
-      }
-    }
-
-    for (const treasure of player.treasures) {
-      if (treasure.effect_type === 'TREASURE_ALIGNMENT_CHOICE') {
-        if (!GAME_RULES.ALIGNMENTS.includes(treasure.chosen_alignment)) {
-          throw new Error('Crystal Terrarium requires a chosen alignment.');
-        }
-        alignments.push(treasure.chosen_alignment);
-      }
-    }
-  }
-
-  for (const abode of game.center_abode_slots) {
-    if (abode === null) continue;
-    if (abode.geomancy_on_top === null) {
-      alignments.push(abode.base_alignment);
-    } else if (abode.geomancy_on_top.params.alignment !== undefined) {
-      alignments.push(abode.geomancy_on_top.params.alignment);
-    }
-  }
-  return alignments;
-}
-
-function count_alignment(game, alignments) {
-  const requested_alignments = new Set(alignments);
-  return get_field_alignments(game).filter(alignment => requested_alignments.has(alignment)).length;
-}
-
-function count_unique_alignment(game) {
-  return new Set(get_field_alignments(game)).size;
 }
 
 function count_reliquary(player) {
@@ -98,7 +90,9 @@ function calculate_temporary_state(game, player, selected_stat, modifiers, dice_
   }
   const values = { ...player.stats.current };
   for (const stat of Object.keys(values)) {
-    values[stat] += player.bonuses.stats[stat].reduce((total, bonus) => total + bonus.amount, 0);
+    values[stat] += player.bonuses.stats[stat]
+      .filter(bonus => bonus.materialized !== true)
+      .reduce((total, bonus) => total + bonus.amount, 0);
   }
   for (const modifier of modifiers) {
     if (!Object.hasOwn(values, modifier.stat)) throw new Error(`Unknown player stat: ${modifier.stat}`);
@@ -202,7 +196,7 @@ function apply_attack_effects(game, attacker_id, defender_id, effects, damage, e
     power: [increase_power, decrease_power],
     resolve: [increase_resolve, decrease_resolve],
     speed: [increase_speed, decrease_speed],
-    mana: [gain_mana, spend_mana],
+    mana: [gain_mana, (player, value) => spend_mana(player, value, game)],
     faith: [gain_faith, spend_faith],
     maximum_vitality: [increase_maximum_vitality, decrease_maximum_vitality]
   };
@@ -213,14 +207,14 @@ function apply_attack_effects(game, attacker_id, defender_id, effects, damage, e
     let bonus_sources = [];
     if (effect.type === 'STAT_CHANGE') {
       const change = effect.amount >= 0 ? stat_functions[effect.stat][0] : stat_functions[effect.stat][1];
-      if (change(player, Math.abs(effect.amount)) === false) {
+      if (change(player, Math.abs(effect.amount), game) === false) {
         throw new Error(`Not enough ${effect.stat} for the attack effect.`);
       }
     } else if (effect.type === 'HEAL_DAMAGE') {
       const amount = damage * effect.fraction;
       bonus_sources = battle_heal(player, GAME_RULES.ROUND_UP ? Math.ceil(amount) : Math.floor(amount)).bonus_sources;
     } else if (effect.type === 'VITALITY_LOSS') {
-      decrease_vitality(player, effect.amount);
+      decrease_vitality(player, effect.amount, game);
     }
     const after = player.stats.current[stat];
     effect_changes.push({
@@ -300,6 +294,7 @@ function attack(game, attacker_id, card, eligible_responses = [], defer_battle_e
   const damage_config = critical && on_crit.damage !== null ? on_crit.damage : on_hit.damage;
   return continue_attack(game, {
     attacker_id, defender_id: defender.player_id, effects, damage_config, critical, on_crit,
+    card_instance_id: card.instance_id,
     roll, modifiers, total, outcome, dice_rolls, effect_changes, accuracy_bonus_sources,
     stat_bonus_sources, damage_bonuses, eligible_responses, defer_battle_end, next_before_effect: 0
   });
@@ -308,9 +303,11 @@ function attack(game, attacker_id, card, eligible_responses = [], defer_battle_e
 function continue_attack(game, state) {
   const { attacker_id, defender_id, effects, damage_config, critical, on_crit,
     roll, modifiers, total, outcome, dice_rolls, effect_changes, accuracy_bonus_sources,
-    stat_bonus_sources, damage_bonuses, eligible_responses, defer_battle_end } = state;
+    stat_bonus_sources, damage_bonuses, eligible_responses, defer_battle_end,
+    card_instance_id } = state;
   const attacker = game.players[attacker_id];
   const defender = game.players[defender_id];
+  const target_vitality_before = defender.stats.current.vitality;
   const before_effects = effects.flatMap(effect => effect.before_damage);
   while (state.next_before_effect < before_effects.length) {
     const effect = before_effects[state.next_before_effect];
@@ -340,11 +337,20 @@ function continue_attack(game, state) {
   const damage = resolve_damage(game, 'ATTACK', attacker_id, defender.player_id, {
     amount: base_damage,
     defender_id: defender.player_id,
+    source_player_id: attacker_id,
+    source_zone_index: attacker.field_card_slots.findIndex(slot => (
+      slot?.instance_id === card_instance_id
+    )),
     after_damage: effects.flatMap(effect => effect.after_damage),
     effect_changes, damage_bonuses,
     defer_battle_end
   }, eligible_responses);
-  return { roll, modifiers, total, outcome, damage, dice_rolls, effect_changes,
+  const damage_target_vitality = {
+    target_id: defender.player_id,
+    before: target_vitality_before,
+    after: defender.stats.current.vitality
+  };
+  return { roll, modifiers, total, outcome, damage, damage_target_vitality, dice_rolls, effect_changes,
     accuracy_bonus_sources, stat_bonus_sources, damage_bonuses };
 }
 
@@ -353,7 +359,8 @@ function apply_damage_bonuses(game, source, target, key, amount, damage_bonuses)
   const { bonus_amount, bonus_sources } = consume_bonus_details(source, key, outgoing);
   damage_bonuses.push(...bonus_sources);
   let damage = Math.max(0, amount + bonus_amount);
-  if (GAME_RULES.BATTLE_FIRST_TURN_DAMAGE_IMMUNITY && game.current_battle_turn_number === 1) {
+  if ((GAME_RULES.BATTLE_FIRST_TURN_DAMAGE_IMMUNITY && game.current_battle_turn_number === 1)
+      || target.flags.damage_blocked_turn === game.current_battle_turn_number) {
     damage = 0;
   }
   const incoming = { [key]: target.bonuses[key].filter(bonus => (
@@ -362,12 +369,63 @@ function apply_damage_bonuses(game, source, target, key, amount, damage_bonuses)
   const reduction = consume_bonus_details(target, key, incoming);
   damage_bonuses.push(...reduction.bonus_sources);
   damage = Math.max(0, damage + reduction.bonus_amount);
+  if (key === 'attack_damage') {
+    damage = apply_celestial_maiden_attack_damage(target, damage);
+  }
   for (const player of new Set([source, target])) {
     player.bonuses[key] = player.bonuses[key].filter(bonus => (
       bonus.remaining_uses === null || bonus.remaining_uses > 0
     ));
   }
-  decrease_vitality(target, damage);
+  if (damage > 0) target.flags.damage_taken_turn = game.current_battle_turn_number;
+  return apply_labyrinth_illusion_damage(game, target, damage);
+}
+
+function apply_labyrinth_illusion_damage(game, target, damage) {
+  if (target.selected_monster?.id === 'M018' || damage <= 0) {
+    decrease_vitality(target, damage, game);
+    return damage;
+  }
+  const treasures = target.treasures.filter(card => card.id === 'T040');
+  if (treasures.length === 0) {
+    decrease_vitality(target, damage, game);
+    return damage;
+  }
+  let remaining_damage = damage;
+  let discarded_count = 0;
+  const mana_before = target.stats.current.mana;
+  let mana_absorbed = 0;
+  for (const treasure of treasures) {
+    if (remaining_damage <= 0) break;
+    const absorbed = Math.min(target.stats.current.mana, remaining_damage);
+    if (absorbed > 0) {
+      spend_mana(target, absorbed, game);
+      mana_absorbed += absorbed;
+      remaining_damage -= absorbed;
+    }
+    if (target.stats.current.mana === 0) {
+      const field_index = target.field_card_slots.findIndex(card => (
+        card?.instance_id === treasure.instance_id
+      ));
+      if (field_index < 0) {
+        throw new Error('Active Labyrinth Illusion is missing from its Field slot.');
+      }
+      const discarded = discard_tech(game, {
+        zone: 'FIELD', player_id: target.player_id, index: field_index
+      });
+      if (!discarded.success) throw new Error(discarded.message);
+      discarded_count += 1;
+    }
+  }
+  decrease_vitality(target, remaining_damage, game);
+  log_action(game, target, 'LABYRINTH_ILLUSION_DAMAGE', {}, {
+    card_id: 'T040',
+    absorbed: mana_absorbed,
+    mana_before,
+    mana_after: target.stats.current.mana,
+    vitality_damage: remaining_damage,
+    discarded_count
+  });
   return damage;
 }
 
@@ -410,6 +468,7 @@ function request_ichor(game, player_id, resume, declined_player_ids = []) {
 function check_battle_end(game, declined_player_ids = []) {
   if (game.current_phase !== GAME_PHASES.BATTLE) return { status: 'ongoing' };
   if (game.pending_interaction) return { status: 'pending' };
+  if (game.pending_ayuyu_player_ids.length > 0) return { status: 'pending' };
   const defeated = ['p1', 'p2'].filter(player_id => game.players[player_id].stats.current.vitality <= 0);
   if (defeated.length === 0) return { status: 'ongoing' };
 
@@ -423,12 +482,16 @@ function check_battle_end(game, declined_player_ids = []) {
   const match_complete = winner_id !== null
     && game.match_wins_by_player_id[winner_id] + 1 >= GAME_RULES.MATCH_ROUNDS_TO_WIN;
   if (match_complete) {
-    const transition = transition_to_phase(game, GAME_PHASES.MATCH_COMPLETE);
+    clear_dynamic_monster_bonuses(game);
+    const transition = transition_to_phase(game, GAME_PHASES.BATTLE_RESULTS);
     if (!transition.success) throw new Error(transition.message);
     expire_turn_stat_bonuses(game);
     expire_battle_damage_bonuses(game);
     game.match_wins_by_player_id[winner_id] += 1;
     game.match_winner_player_id = winner_id;
+    game.last_battle_winner_player_id = winner_id;
+    game.last_battle_loser_player_id = defeated[0];
+    game.active_player_id = null;
     return { status: 'match_complete', winner_id };
   }
 
@@ -458,11 +521,14 @@ function check_battle_end(game, declined_player_ids = []) {
     if (abode.geomancy_on_top !== null) collect_card(abode.geomancy_on_top);
     abode.covered_geomancies.forEach(collect_card);
   }
-  const transition = transition_to_phase(game, GAME_PHASES.DECK_BUILDING);
+  const transition = transition_to_phase(game, GAME_PHASES.BATTLE_RESULTS);
   if (!transition.success) throw new Error(transition.message);
   expire_turn_stat_bonuses(game);
   expire_battle_damage_bonuses(game);
+  clear_dynamic_monster_bonuses(game);
   if (winner_id !== null) game.match_wins_by_player_id[winner_id] += 1;
+  game.last_battle_winner_player_id = winner_id;
+  game.last_battle_loser_player_id = defeated.length === 1 ? defeated[0] : null;
   for (const player_id of ['p1', 'p2']) {
     const player = game.players[player_id];
     player.stats.current = { ...player.stats.battle_base };
@@ -485,13 +551,16 @@ function check_battle_end(game, declined_player_ids = []) {
   game.abode_discard_pile = [];
   game.center_abode_slots = Array(GAME_RULES.CENTER_ABODE_COUNT).fill(null);
   game.active_player_id = null;
-  game.deck_building_mode = 'INTER_BATTLE';
-  game.bonus_draft_player_id = defeated.length === 1 ? defeated[0] : null;
-  game.battle_order_chooser_player_id = defeated.length === 1 ? defeated[0] : null;
-  game.battle_order_reason = defeated.length === 1 ? 'BATTLE_LOSER' : null;
+  game.deck_building_mode = winner_id !== null ? 'INTER_BATTLE' : null;
+  game.bonus_draft_player_id = game.last_battle_loser_player_id;
+  game.battle_order_chooser_player_id = game.last_battle_loser_player_id;
+  game.battle_order_reason = winner_id !== null ? 'BATTLE_LOSER' : null;
   game.bonus_draft_completed = false;
   game.battle_order_choice_completed = false;
-  return { status: winner_id === null ? 'draw' : 'battle_complete', winner_id };
+  return {
+    status: winner_id === null ? 'draw' : 'battle_complete',
+    winner_id
+  };
 }
 
 function request_choice(game, player_id, options, continuation, selection = { minimum: 1, maximum: 1 }) {
@@ -503,9 +572,13 @@ function request_choice(game, player_id, options, continuation, selection = { mi
       || new Set(options.map(option => option.id)).size !== options.length) {
     throw new Error('Choice options must have unique IDs and labels.');
   }
-  if (!['COMPLETE', 'APPLY_DAMAGE', 'CARD_EFFECT', 'PAYMENT_CHOICE', 'ICHOR', 'MONSTER_ABILITY'].includes(continuation.type)) {
+  if (!['COMPLETE', 'APPLY_DAMAGE', 'CARD_EFFECT', 'PAYMENT_CHOICE', 'PAYMENT_RESOURCE_CHOICE',
+    'START_OF_TURN_TREASURE', 'ICHOR', 'MONSTER_ABILITY',
+    'COUNTER_RESPONSE', 'COUNTER_FOLLOWUP', 'TREASURE_ALIGNMENT_CHOICE',
+    'MONSTER_STAT_CHOICE', 'ATTACK_DECLARATION'].includes(continuation.type)) {
     throw new Error(`Unsupported choice continuation: ${continuation.type}`);
   }
+
   if (!Number.isInteger(selection.minimum) || !Number.isInteger(selection.maximum)
       || selection.minimum < 1 || selection.maximum < selection.minimum
       || selection.minimum > options.filter(option => !option.disabled).length) {
@@ -519,6 +592,181 @@ function request_choice(game, player_id, options, continuation, selection = { mi
     continuation: JSON.parse(JSON.stringify(continuation))
   };
   return { pending: true };
+}
+
+function request_monster_stat_choices(game, player_id, remaining, continuation) {
+  return request_choice(
+    game,
+    player_id,
+    MONSTER_STAT_OPTIONS.map(([id, label]) => ({ id, label })),
+    { type: 'MONSTER_STAT_CHOICE', remaining, continuation }
+  );
+}
+
+function request_moai_reliquary_choice(game, player_id) {
+  const player = game.players[player_id];
+  request_choice(
+    game,
+    player_id,
+    player.reliquary_cards.map((card, index) => ({
+      id: `RELIQUARY:${index}`,
+      label: card.name,
+      index
+    })),
+    { type: 'MONSTER_ABILITY', step: 'MOAI_RELIQUARY' }
+  );
+  return { success: true, state_changed: true };
+}
+
+function resume_monster_continuation(game, player_id, continuation, interaction_continuation = {}) {
+  if (continuation.type === 'TURN_START_COMPLETE') {
+    check_battle_end(game);
+    return { success: true, state_changed: true };
+  }
+  if (continuation.type === 'DAMAGE_RESUME') {
+    const damage = continue_resolved_damage(game, continuation.resume);
+    if (damage?.pending) return { success: true, state_changed: true };
+    if (interaction_continuation.card_effect) {
+      return resume_card_damage(
+        game,
+        interaction_continuation.card_effect,
+        continuation.resume.target_id,
+        damage,
+        continuation.resume.details.damage_bonuses
+      );
+    }
+    if (interaction_continuation.played_effect) {
+      const { zone_index, effect_result, player_id: source_player_id }
+        = interaction_continuation.played_effect;
+      finish_card_play(game, source_player_id, zone_index, 'PLAY_EFFECT', {
+        ...effect_result,
+        damage,
+        target_id: continuation.resume.target_id,
+        damage_bonuses: continuation.resume.details.damage_bonuses
+      });
+    }
+    check_battle_end(game);
+    return { success: true, state_changed: true, damage };
+  }
+  throw new Error(`Unsupported Monster continuation: ${continuation.type}`);
+}
+
+function begin_mimic_battle_start(game) {
+  game.pending_mimic_player_ids = ['p1', 'p2'].filter(player_id => {
+    const player = game.players[player_id];
+    return player.selected_monster?.id === 'M015'
+      && player.monster_heart_cards.length > 0
+      && player.field_card_slots.some(card => card === null);
+  });
+  return continue_mimic_battle_start(game);
+}
+
+function resolve_battle_start_actions(game) {
+  resolve_wisp_battle_start_effect(game);
+  const result = begin_mimic_battle_start(game);
+  return result.pending
+    ? result
+    : complete_battle_start(game);
+}
+
+function complete_battle_start(game) {
+  const draw_result = draw_at_battle_turn_start(game, game.active_player_id);
+  return { success: true, state_changed: true, draw_result };
+}
+
+function continue_mimic_battle_start(game) {
+  if (game.pending_mimic_player_ids.length === 0) return { pending: false };
+  const player_id = game.pending_mimic_player_ids.shift();
+  const player = game.players[player_id];
+  request_choice(game, player_id, [
+    { id: 'SKIP', label: 'Skip Mimic' },
+    ...player.monster_heart_cards.map((card, index) => ({
+      id: `HEART:${index}`,
+      label: card.name,
+      index
+    }))
+  ], { type: 'MONSTER_ABILITY', step: 'MIMIC_HEART' });
+  return { success: true, state_changed: true, pending: true };
+}
+
+function get_own_field_discard_targets(game, player_id) {
+  return game.players[player_id].field_card_slots.flatMap((card, index) => (
+    card === null ? [] : [{ zone: 'FIELD', player_id, index }]
+  ));
+}
+
+function begin_attack_declaration_ability(game, player_id, card, zone_index) {
+  const player = game.players[player_id];
+  const attack = {
+    type: 'ATTACK_DECLARATION',
+    player_id,
+    card_instance_id: card.instance_id,
+    zone_index
+  };
+  if (player.selected_monster?.id === 'M007') {
+    const options = build_discard_choice_options(
+      game,
+      player_id,
+      get_discard_targets(game).filter(target => !(
+        target.zone === 'FIELD'
+        && target.player_id === player_id
+        && target.index === zone_index
+      ))
+    );
+    if (options.length === 0) return { pending: false };
+    request_choice(game, player_id, [
+      { id: 'SKIP', label: 'Skip Hunting Eyes' },
+      ...options
+    ], { type: 'MONSTER_ABILITY', step: 'HORANGI_ATTACK', attack });
+    return { pending: true };
+  }
+  if (player.selected_monster?.id === 'M016') {
+    const can_use_water = game.abode_deck.includes('WATER');
+    const options = game.center_abode_slots.flatMap((abode, index) => (
+      abode && (abode.base_alignment === 'WATER' || can_use_water)
+        ? [{ id: `ABODE:${index}`, label: `Abode ${index + 1}`, index }]
+        : []
+    ));
+    if (options.length === 0) return { pending: false };
+    request_choice(
+      game,
+      player_id,
+      options,
+      { type: 'MONSTER_ABILITY', step: 'SEA_CREATURE_ATTACK', attack }
+    );
+    return { pending: true };
+  }
+  return { pending: false };
+}
+
+function clear_abode_geomancies(game, abode_index) {
+  const abode = game.center_abode_slots[abode_index];
+  if (!abode) return failure('INVALID_ABODE_SLOT', 'Select an occupied Abode.');
+  while (abode.geomancy_on_top !== null) {
+    const discarded = discard_tech(game, { zone: 'GEOMANCY', index: abode_index });
+    if (!discarded.success) return discarded;
+  }
+  return { success: true, state_changed: true };
+}
+
+function resume_attack_declaration(game, declaration) {
+  const player = game.players[declaration.player_id];
+  const card = player.field_card_slots[declaration.zone_index];
+  if (!card || card.instance_id !== declaration.card_instance_id || card.sub_type !== 'ATTACK') {
+    throw new Error('Attack declaration could not find the original Attack.');
+  }
+  const attack_result = attack(game, declaration.player_id, card, [], true);
+  if (attack_result.damage?.pending) {
+    game.pending_interaction.continuation.played_attack = {
+      player_id: declaration.player_id,
+      zone_index: declaration.zone_index,
+      attack_result
+    };
+    return { success: true, state_changed: true, attack_result };
+  }
+  finish_attack_play(game, declaration.player_id, declaration.zone_index, attack_result);
+  check_battle_end(game);
+  return { success: true, state_changed: true, attack_result };
 }
 
 function request_number_choice(game, player_id, number, continuation) {
@@ -556,6 +804,396 @@ function open_response_window(game, player_id, eligible_responses, continuation)
   ], continuation);
 }
 
+function begin_counter_response_window(game, source_player_id, timing, continuation) {
+  const opponent_id = source_player_id === 'p1' ? 'p2' : 'p1';
+  const opponent = game.players[opponent_id];
+  const face_down_cards = opponent.field_card_slots.flatMap((card, index) => (
+    card?.is_face_down ? [{ card, index }] : []
+  ));
+  const eligible_card_ids = GAME_RULES.COUNTER_RESPONSE_CARD_IDS[timing];
+  if (!Array.isArray(eligible_card_ids)) throw new Error(`Unknown Counter response timing: ${timing}`);
+  const options = face_down_cards
+    .filter(({ card }) => eligible_card_ids.includes(card.id)
+      && can_use_counter_card(opponent, card, timing, continuation))
+    .map(({ card, index }) => ({
+      id: `COUNTER:${index}`,
+      label: `Field ${index + 1}`,
+      effect: 'USE_COUNTER',
+      response_type: 'COUNTER',
+      field_index: index,
+      card_id: card.id
+    }));
+  if (timing === 'DAMAGE') {
+    options.push(...opponent.treasures
+      .filter(card => card.id === 'T043' && (card.uses_remaining_this_turn || 0) > 0)
+      .map(card => ({
+        id: `TREASURE:${card.instance_id}`,
+        label: card.name,
+        effect: 'USE_COUNTER',
+        response_type: 'TREASURE',
+        treasure_instance_id: card.instance_id,
+        card_id: card.id
+      })));
+  }
+  if (face_down_cards.length === 0 && options.length === 0) return false;
+  options.push({ id: 'PASS', label: 'Pass', effect: 'PASS' });
+  request_choice(game, opponent_id, options, {
+    type: 'COUNTER_RESPONSE',
+    timing,
+    continuation
+  });
+  return true;
+}
+
+function can_use_counter_card(player, card, timing, continuation) {
+  if (timing === 'CARD_PLAY' && card.id === 'T010') {
+    return continuation.from_declaration === 'ATTACK';
+  }
+  if (timing === 'CARD_PLAY' && card.id === 'T053') {
+    return continuation.from_declaration === 'ATTACK'
+      && player.monster_heart_cards.some(heart_card => heart_card.sub_type === 'ATTACK');
+  }
+  if (timing === 'CARD_PLAY' && card.id === 'T054') {
+    return continuation.from_declaration === 'SPELL'
+      && can_pay_exact_counter_cost(player, get_counter_payment_entries(continuation.payment));
+  }
+  if (timing === 'DAMAGE' && card.id === 'T012') {
+    return continuation.kind === 'SPELL';
+  }
+  return true;
+}
+
+function consume_counter(game, player_id, field_index) {
+  const player = game.players[player_id];
+  const counter = player.field_card_slots[field_index];
+  if (!counter?.is_face_down) {
+    throw new Error('Counter response requires a face-down Field card.');
+  }
+  const discarded = discard_tech(game, { zone: 'FIELD', player_id, index: field_index });
+  if (!discarded.success) throw new Error(discarded.message);
+  log_action(game, player, 'COUNTER_USE', {}, { card_id: counter.id });
+  return counter;
+}
+
+function merge_counter_continuation(inner, outer) {
+  return {
+    ...inner,
+    ...(outer.end_turn_continuation ? { end_turn_continuation: outer.end_turn_continuation } : {}),
+    ...(outer.card_effect ? { card_effect: outer.card_effect } : {}),
+    ...(outer.played_attack ? { played_attack: outer.played_attack } : {}),
+    ...(outer.played_effect ? { played_effect: outer.played_effect } : {}),
+    ...(outer.mahoraga_spell ? { mahoraga_spell: outer.mahoraga_spell } : {})
+  };
+}
+
+function get_counter_payment_entries(payment) {
+  if (payment === null || payment === undefined) return [];
+  return Array.isArray(payment) ? payment : [payment];
+}
+
+function can_pay_exact_counter_cost(player, payments) {
+  return payments.every(payment => (
+    ['mana', 'faith', 'vitality'].includes(payment.resource)
+    && Number.isInteger(payment.amount) && payment.amount >= 0
+    && player.stats.current[payment.resource] >= payment.amount
+  ));
+}
+
+function pay_exact_counter_cost(game, player, payments) {
+  for (const payment of payments) {
+    if (payment.resource === 'mana') {
+      if (!spend_mana(player, payment.amount, game)) throw new Error('Validated Counter Mana payment became unaffordable.');
+    } else if (payment.resource === 'faith') {
+      if (!spend_faith(player, payment.amount, game)) throw new Error('Validated Counter Faith payment became unaffordable.');
+    } else {
+      decrease_vitality(player, payment.amount, game);
+    }
+  }
+}
+
+function discard_declared_card(game, declaration, action, result) {
+  const player = game.players[declaration.player_id];
+  const card = player.field_card_slots[declaration.zone_index];
+  if (!card) throw new Error('Declared card is no longer on the Field.');
+  const discarded = discard_tech(game, { zone: 'FIELD', player_id: declaration.player_id, index: declaration.zone_index });
+  if (!discarded.success) throw new Error(discarded.message);
+  log_action(game, player, action, {}, { card_id: card.id, ...result });
+}
+
+function resolve_abjuration_field(game, responder_id, field_index, interaction) {
+  if (interaction.timing !== 'CARD_PLAY'
+      || interaction.continuation.type !== 'RESUME_CARD_PLAY'
+      || interaction.continuation.from_declaration !== 'SPELL') {
+    return failure('INVALID_COUNTER_RESPONSE', 'Abjuration Field can only negate Spells after payment.');
+  }
+  const declaration = interaction.continuation;
+  const responder = game.players[responder_id];
+  const payments = get_counter_payment_entries(declaration.payment);
+  if (!can_pay_exact_counter_cost(responder, payments)) {
+    return failure('INSUFFICIENT_RESOURCE', 'Not enough resources to match the Spell cost.');
+  }
+  consume_counter(game, responder_id, field_index);
+  pay_exact_counter_cost(game, responder, payments);
+  discard_declared_card(game, declaration, 'COUNTER_NEGATE', {
+    counter_id: 'T054',
+    payments
+  });
+  game.players[declaration.player_id].flags.spell_play_blocked_turn
+    = game.current_battle_turn_number;
+  check_battle_end(game);
+  return { success: true, state_changed: true, negated: true };
+}
+
+function resolve_bomb_trap(game, responder_id, field_index, interaction) {
+  if (interaction.timing !== 'CARD_PLAY'
+      || interaction.continuation.type !== 'RESUME_CARD_PLAY'
+      || interaction.continuation.from_declaration !== 'ATTACK') {
+    return failure('INVALID_COUNTER_RESPONSE', 'Bomb Trap can only respond to an Attack declaration.');
+  }
+  const declaration = interaction.continuation;
+  const responder = game.players[responder_id];
+  const attacker = game.players[declaration.player_id];
+  consume_counter(game, responder_id, field_index);
+  const [roll] = roll_dice_for_player(responder, 20);
+  const amount = Math.max(0, roll.value - attacker.stats.current.resolve);
+  log_action(game, responder, 'BOMB_TRAP_ROLL', {}, {
+    roll: roll.value,
+    resolve: attacker.stats.current.resolve,
+    amount
+  });
+  if (amount === 0) {
+    return resume_counter_continuation(game, declaration, interaction);
+  }
+  const details = {
+    amount,
+    defer_battle_end: true,
+    damage_bonuses: []
+  };
+  const damage = resolve_damage(
+    game,
+    'SPELL',
+    responder_id,
+    declaration.player_id,
+    details
+  );
+  const followup = {
+    type: 'BOMB_TRAP_CANCEL',
+    successful_roll: true,
+    declaration
+  };
+  if (damage?.pending) {
+    game.pending_interaction.continuation.counter_followup = followup;
+    return { success: true, state_changed: true };
+  }
+  return finish_resumed_damage(
+    game,
+    { counter_followup: followup },
+    declaration.player_id,
+    damage,
+    details
+  );
+}
+
+function finish_resumed_damage(game, continuation, target_id, damage, details) {
+  const overloaded_player = game.players[target_id];
+  if (overloaded_player.flags.automobile_overload_turn === game.current_battle_turn_number
+      && game.pending_interaction === null) {
+    overloaded_player.flags.automobile_overload_turn = null;
+    return finalize_battle_turn(game, target_id);
+  }
+  if (continuation.end_turn_continuation) {
+    const end_turn = continuation.end_turn_continuation;
+    log_action(game, game.players[end_turn.source_id], 'SPIRAL_STORM_DAMAGE', {}, {
+      target_id,
+      damage,
+      card_instance_id: end_turn.card_instance_id,
+      damage_bonuses: details.damage_bonuses
+    });
+    check_battle_end(game);
+    if (game.current_phase !== GAME_PHASES.BATTLE) {
+      return { success: true, state_changed: true, battle_ended: true };
+    }
+    return resolve_spiral_storms(
+      game,
+      end_turn.ending_player_id,
+      end_turn.storms,
+      end_turn.next_index
+    );
+  }
+  if (continuation.counter_followup) {
+    const followup = continuation.counter_followup;
+    const final_context = { ...continuation };
+    delete final_context.counter_followup;
+    if (followup.type === 'BOMB_TRAP_CANCEL' && followup.successful_roll) {
+      discard_declared_card(game, followup.declaration, 'COUNTER_NEGATE', {
+        counter_id: 'T010'
+      });
+      check_battle_end(game);
+      return { success: true, state_changed: true, damage };
+    }
+    if (followup.type === 'ADRENALINE' && damage > 0) {
+      request_choice(game, followup.player_id, [
+        { id: 'mana', label: 'Mana' },
+        { id: 'resolve', label: 'Resolve' },
+        { id: 'speed', label: 'Speed' }
+      ], {
+        type: 'COUNTER_FOLLOWUP',
+        step: 'ADRENALINE_STAT',
+        player_id: followup.player_id,
+        amount: damage,
+        damage,
+        target_id,
+        details,
+        final_context
+      });
+      return { success: true, state_changed: true, pending: true };
+    }
+    if (followup.type === 'COUNTER_ATTACK') {
+      log_action(game, game.players[followup.player_id], 'COUNTER_ATTACK', {}, {
+        card_id: followup.card_id,
+        attack_result: followup.attack_result,
+        damage
+      });
+      check_battle_end(game);
+      return {
+        success: true,
+        state_changed: true,
+        damage,
+        ...(game.current_phase === 'BATTLE'
+          ? { counter_continuation: followup.declaration }
+          : {})
+      };
+    }
+  }
+  if (continuation.mahoraga_spell) {
+    return resume_spell_after_mahoraga(game, continuation.mahoraga_spell);
+  }
+  if (continuation.laddy_discard_cancel) {
+    return finish_laddy_discard_cancel(game, continuation.laddy_discard_cancel);
+  }
+  if (continuation.card_effect) {
+    return resume_card_damage(game, continuation.card_effect, target_id, damage, details.damage_bonuses);
+  }
+  if (continuation.played_attack) {
+    const { player_id, zone_index, attack_result } = continuation.played_attack;
+    finish_attack_play(game, player_id, zone_index, {
+      ...attack_result,
+      damage,
+      damage_target_vitality: {
+        target_id,
+        before: attack_result.damage_target_vitality?.before
+          ?? game.players[target_id].stats.current.vitality + damage,
+        after: game.players[target_id].stats.current.vitality
+      },
+      effect_changes: details.effect_changes,
+      damage_bonuses: details.damage_bonuses
+    });
+    check_battle_end(game);
+  }
+  if (continuation.played_effect) {
+    const { player_id, zone_index, effect_result } = continuation.played_effect;
+    finish_card_play(game, player_id, zone_index, 'PLAY_EFFECT', {
+      ...effect_result,
+      damage,
+      target_id,
+      damage_bonuses: details.damage_bonuses
+    });
+    check_battle_end(game);
+  }
+  if (continuation.mushroomin_resume) {
+    return resume_mushroomin_damage(
+      game,
+      continuation.mushroomin_resume,
+      continuation
+    );
+  }
+  return { success: true, state_changed: true, damage };
+}
+
+function finish_prevented_damage(game, continuation) {
+  if (continuation.end_turn_continuation || continuation.counter_followup) {
+    return finish_resumed_damage(
+      game,
+      continuation,
+      continuation.target_id,
+      0,
+      continuation.details
+    );
+  }
+  if (continuation.kind === 'ATTACK') {
+    apply_attack_effects(
+      game,
+      continuation.source_id,
+      continuation.target_id,
+      continuation.details.after_damage,
+      0,
+      continuation.details.effect_changes,
+      'after_damage'
+    );
+  }
+  if (continuation.played_attack) {
+    const { player_id: attacker_id, zone_index, attack_result } = continuation.played_attack;
+    finish_attack_play(game, attacker_id, zone_index, {
+      ...attack_result,
+      damage: 0,
+      damage_target_vitality: {
+        target_id: continuation.target_id,
+        before: game.players[continuation.target_id].stats.current.vitality,
+        after: game.players[continuation.target_id].stats.current.vitality
+      },
+      effect_changes: continuation.details.effect_changes
+    });
+  }
+  if (continuation.played_effect) {
+    const { player_id: source_id, zone_index, effect_result } = continuation.played_effect;
+    finish_card_play(game, source_id, zone_index, 'PLAY_EFFECT', { ...effect_result, damage: 0 });
+  }
+  if (continuation.mahoraga_spell) {
+    return resume_spell_after_mahoraga(game, continuation.mahoraga_spell);
+  }
+  if (continuation.card_effect) {
+    return resume_card_damage(game, continuation.card_effect, continuation.target_id, 0);
+  }
+  check_battle_end(game);
+  return { success: true, state_changed: true, damage: 0 };
+}
+
+function resume_counter_continuation(game, continuation, interaction_continuation = {}) {
+  if (continuation.type === 'RESUME_CARD_PLAY') {
+    return {
+      success: true,
+      state_changed: true,
+      counter_continuation: continuation
+    };
+  }
+  if (continuation.type === 'RESUME_DAMAGE') {
+    const target_id = interaction_continuation.redirected_target_id || continuation.target_id;
+    const damage = apply_resolved_damage(
+      game,
+      continuation.kind,
+      continuation.source_id,
+      target_id,
+      continuation.details
+    );
+    if (damage?.pending) {
+      for (const key of ['counter_followup', 'end_turn_continuation', 'card_effect', 'played_attack', 'played_effect', 'mahoraga_spell']) {
+        if (interaction_continuation[key]) {
+          game.pending_interaction.continuation[key] = interaction_continuation[key];
+        }
+      }
+      return { success: true, state_changed: true };
+    }
+    return finish_resumed_damage(
+      game,
+      interaction_continuation,
+      target_id,
+      damage,
+      continuation.details
+    );
+  }
+  throw new Error(`Unsupported Counter continuation: ${continuation.type}`);
+}
+
 function begin_monster_ability(game, player_id) {
   const player = game.players[player_id];
   if (!player.selected_monster) return failure('INVALID_MONSTER', 'Select a Monster first.');
@@ -576,13 +1214,41 @@ function begin_monster_ability(game, player_id) {
     })), { type: 'MONSTER_ABILITY', step: 'DEVA_TARGET' });
     return { success: true, state_changed: true };
   }
+  if (player.selected_monster.id === 'M014') {
+    const own_turn_number = player.ability_counters.own_turn_number || 1;
+    const targets = get_own_field_discard_targets(game, player_id);
+    if ((player.ability_counters.moai_activations || 0) >= GAME_RULES.MOAI_MAX_ACTIVATIONS_PER_BATTLE) {
+      return failure('MOAI_LIMIT_REACHED', 'Mo’ai has used all five activations this Battle.');
+    }
+    const last_used_own_turn = player.ability_counters.moai_last_used_own_turn;
+    if (Number.isInteger(last_used_own_turn)
+        && own_turn_number - last_used_own_turn < GAME_RULES.MOAI_MIN_TURN_GAP) {
+      return failure('MOAI_COOLDOWN', 'Mo’ai can be used on every other one of its turns.');
+    }
+    if (targets.length === 0) {
+      return failure('NO_MOAI_DISCARD_TARGET', 'Mo’ai needs one of its own Field cards to discard.');
+    }
+    if (player.reliquary_cards.length === 0) {
+      return failure('NO_MOAI_SET_TARGET', 'Mo’ai needs a card in its own Reliquary.');
+    }
+    if (!player.field_card_slots.some(card => card === null)) {
+      return failure('NO_EMPTY_FIELD_SLOT', 'Mo’ai needs an empty own Field slot.');
+    }
+    request_choice(game, player_id, targets.map(target => ({
+      id: `FIELD:${target.index}`,
+      label: `Field ${target.index + 1}`,
+      target
+    })), { type: 'MONSTER_ABILITY', step: 'MOAI_DISCARD' });
+    return { success: true, state_changed: true };
+  }
   return failure('MONSTER_ABILITY_NOT_IMPLEMENTED', 'This Monster ability cannot be activated.');
 }
 
-function resume_monster_ability(game, player_id, option, continuation) {
+function resume_monster_ability(game, player_id, options, continuation) {
+  const option = options[0];
   const player = game.players[player_id];
   if (continuation.step === 'SLEYEME_ALIGNMENT') {
-    transmute_alignment(player, option.id);
+    apply_sleyeme_alignment(player, option.id, game, transmute_alignment);
     game.pending_interaction = null;
     log_action(game, player, 'MONSTER_ABILITY', {}, { alignment: option.id });
   } else if (continuation.step === 'DEVA_TARGET') {
@@ -594,11 +1260,199 @@ function resume_monster_ability(game, player_id, option, continuation) {
     if (player.stats.current.faith < 2) {
       return failure('INSUFFICIENT_RESOURCE', 'Deva needs 2 Faith.');
     }
-    const result = terraform_abode(game, continuation.abode_index, option.id);
+    const result = apply_deva_terraform(
+      game,
+      player,
+      continuation.abode_index,
+      option.id,
+      terraform_abode,
+      spend_faith
+    );
     if (!result.success) return result;
-    if (!spend_faith(player, 2)) throw new Error('Deva could not pay 2 Faith.');
     game.pending_interaction = null;
     log_action(game, player, 'MONSTER_ABILITY', {}, { alignment: option.id, abode_index: continuation.abode_index });
+  } else if (continuation.step === 'MOAI_DISCARD') {
+    consume_moai_activation(player);
+    game.pending_interaction = null;
+    return discard_with_triggers(game, option.target, player_id, {
+      type: 'MOAI_AFTER_DISCARD',
+      player_id
+    });
+  } else if (continuation.step === 'MOAI_RELIQUARY') {
+    game.pending_interaction = null;
+    request_choice(
+      game,
+      player_id,
+      player.field_card_slots.flatMap((card, index) => (
+        card === null ? [{ id: `FIELD:${index}`, label: `Field ${index + 1}`, index }] : []
+      )),
+      {
+        type: 'MONSTER_ABILITY',
+        step: 'MOAI_FIELD',
+        card_index: option.index
+      }
+    );
+    return { success: true, state_changed: true };
+  } else if (continuation.step === 'MOAI_FIELD') {
+    game.pending_interaction = null;
+    search_card_into_field(
+      game,
+      player_id,
+      player.reliquary_cards,
+      continuation.card_index,
+      option.index
+    );
+    log_action(game, player, 'MOAI_DISCARD_SET', {}, {});
+    return { success: true, state_changed: true };
+  } else if (continuation.step === 'DJINN_DRAW') {
+    game.pending_interaction = null;
+    if (option.id === 'DRAW') {
+      draw_at_battle_turn_start(
+        game,
+        player_id,
+        { turn_start_resumed: true, djinn_resolved: true }
+      );
+      log_action(game, player, 'DJINN_NORMAL_DRAW', {}, {});
+      return { success: true, state_changed: true };
+    }
+    consume_djinn_wish(player);
+    request_choice(game, player_id, [
+      {
+        id: 'SEARCH',
+        label: 'Search for two Heart cards',
+        disabled: player.monster_heart_cards.length < 2
+      },
+      { id: 'STATS', label: 'Gain two Level Ups' }
+    ], { type: 'MONSTER_ABILITY', step: 'DJINN_WISH' });
+    return { success: true, state_changed: true };
+  } else if (continuation.step === 'DJINN_WISH') {
+    game.pending_interaction = null;
+    if (option.id === 'STATS') {
+      log_action(game, player, 'DJINN_LEVEL_UPS', {}, {});
+      request_monster_stat_choices(game, player_id, 2, {
+        type: 'TURN_START_COMPLETE'
+      });
+      return { success: true, state_changed: true };
+    }
+    request_choice(
+      game,
+      player_id,
+      player.monster_heart_cards.map((card, index) => ({
+        id: `HEART:${index}`,
+        label: card.name,
+        index
+      })),
+      { type: 'MONSTER_ABILITY', step: 'DJINN_SEARCH' },
+      { minimum: 2, maximum: 2 }
+    );
+    return { success: true, state_changed: true };
+  } else if (continuation.step === 'DJINN_SEARCH') {
+    game.pending_interaction = null;
+    const selected_cards = search_selected_cards(
+      player.monster_heart_cards,
+      player.hand_cards,
+      options.map(selected => selected.index),
+      2,
+      2
+    );
+    selected_cards.forEach(card => { card.is_face_down = false; });
+    log_action(game, player, 'DJINN_HEART_SEARCH', {}, {});
+    return resume_monster_continuation(game, player_id, { type: 'TURN_START_COMPLETE' });
+  } else if (continuation.step === 'MIMIC_HEART') {
+    game.pending_interaction = null;
+    if (option.id === 'SKIP') {
+      log_action(game, player, 'MIMIC_SET', {}, { skipped: true });
+      const result = continue_mimic_battle_start(game);
+      return result.pending ? result : complete_battle_start(game);
+    }
+    request_choice(
+      game,
+      player_id,
+      player.field_card_slots.flatMap((card, index) => (
+        card === null ? [{ id: `FIELD:${index}`, label: `Field ${index + 1}`, index }] : []
+      )),
+      {
+        type: 'MONSTER_ABILITY',
+        step: 'MIMIC_FIELD',
+        card_index: option.index
+      }
+    );
+    return { success: true, state_changed: true };
+  } else if (continuation.step === 'MIMIC_FIELD') {
+    game.pending_interaction = null;
+    apply_mimic_battle_start(
+      game,
+      player,
+      continuation.card_index,
+      option.index,
+      search_card_into_field
+    );
+    log_action(game, player, 'MIMIC_SET', {}, { skipped: false });
+    const result = continue_mimic_battle_start(game);
+    return result.pending ? result : complete_battle_start(game);
+  } else if (continuation.step === 'LADDY_DISCARD_RESPONSE') {
+    game.pending_interaction = null;
+    if (option.id === 'PASS') {
+      continuation.discard_effect.laddy_response_resolved = true;
+      return resume_discard_effect(
+        game,
+        continuation.card_context,
+        continuation.discard_effect
+      );
+    }
+    if (option.id !== 'CANCEL_DISCARD'
+        || (player.ability_counters.laddy_monolith_guard_uses || 0) < 1) {
+      return failure('INVALID_LADDY_RESPONSE', 'Cancel Discard requires an available Monolith Guard use.');
+    }
+    player.ability_counters.laddy_monolith_guard_uses -= 1;
+    const laddy_discard_cancel = {
+      card_context: continuation.card_context
+    };
+    const damage = resolve_damage(game, 'VITALITY_LOSS', player_id, player_id, {
+      amount: 2,
+      defer_battle_end: true,
+      damage_bonuses: [],
+      laddy_discard_cancel
+    });
+    if (damage?.pending) {
+      game.pending_interaction.continuation.laddy_discard_cancel = laddy_discard_cancel;
+      return { success: true, state_changed: true, pending: true };
+    }
+    return finish_laddy_discard_cancel(game, laddy_discard_cancel);
+  } else if (continuation.step === 'HORANGI_ATTACK') {
+    game.pending_interaction = null;
+    if (option.id === 'SKIP') {
+      log_action(game, player, 'HORANGI_DISCARD', {}, { skipped: true });
+      return resume_attack_declaration(game, continuation.attack);
+    }
+    log_action(game, player, 'HORANGI_DISCARD', {}, { skipped: false });
+    apply_horangi_attack_discard(
+      game,
+      player,
+      option.target,
+      continuation.attack,
+      discard_with_triggers
+    );
+    return { success: true, state_changed: true };
+  } else if (continuation.step === 'SEA_CREATURE_ATTACK') {
+    game.pending_interaction = null;
+    const returned_geomancies = game.center_abode_slots[option.index].covered_geomancies.length
+      + Number(game.center_abode_slots[option.index].geomancy_on_top !== null);
+    const result = apply_sea_creature_terraform(
+      game,
+      player,
+      option.index,
+      clear_abode_geomancies,
+      terraform_abode
+    );
+    record_alignment_created(game, 'WATER');
+    recalculate_dynamic_monster_bonuses(game);
+    if (!result.success) return result;
+    log_action(game, player, 'SEA_CREATURE_WATER', {}, {
+      abode_index: option.index,
+      returned_geomancies
+    });
+    return resume_attack_declaration(game, continuation.attack);
   } else {
     throw new Error(`Unsupported Monster ability step: ${continuation.step}`);
   }
@@ -635,7 +1489,285 @@ function resolve_battle_choice(game, player_id, choice_id) {
     return resume_card_effect(game, interaction, options);
   }
   if (continuation.type === 'MONSTER_ABILITY') {
-    return resume_monster_ability(game, player_id, option, continuation);
+    return resume_monster_ability(game, player_id, options, continuation);
+  }
+  if (continuation.type === 'COUNTER_FOLLOWUP'
+      && continuation.step === 'ADRENALINE_STAT') {
+    if (player_id !== continuation.player_id
+        || !['mana', 'resolve', 'speed'].includes(option.id)) {
+      return failure('INVALID_CHOICE', 'Choose a valid Adrenaline stat.');
+    }
+    const player = game.players[player_id];
+    const functions = {
+      mana: gain_mana,
+      resolve: increase_resolve,
+      speed: increase_speed
+    };
+    const before = player.stats.current[option.id];
+    functions[option.id](player, continuation.amount, game);
+    log_action(game, player, 'COUNTER_STAT', {}, {
+      card_id: 'T041',
+      stat: option.id,
+      amount: player.stats.current[option.id] - before
+    });
+    game.pending_interaction = null;
+    return finish_resumed_damage(
+      game,
+      continuation.final_context,
+      continuation.target_id,
+      continuation.damage,
+      continuation.details
+    );
+  }
+  if (continuation.type === 'COUNTER_FOLLOWUP'
+      && continuation.step === 'COUNTER_ATTACK_SEARCH') {
+    const counter_player = game.players[player_id];
+    const [selected] = options;
+    const card = counter_player.monster_heart_cards[selected.index];
+    if (!card || card.sub_type !== 'ATTACK') {
+      return failure('INVALID_CHOICE', 'Counter Attack must select an Attack from the Heart.');
+    }
+    game.pending_interaction = null;
+    counter_player.monster_heart_cards.splice(selected.index, 1);
+    card.is_face_down = false;
+    counter_player.reliquary_cards.push(card);
+    const attack_result = attack(game, player_id, card, [], true);
+    if (attack_result.damage?.pending) {
+      game.pending_interaction.continuation.counter_followup = {
+        type: 'COUNTER_ATTACK',
+        player_id,
+        card_id: card.id,
+        attack_result,
+        declaration: continuation.attack_declaration
+      };
+      return { success: true, state_changed: true };
+    }
+    log_action(game, counter_player, 'COUNTER_ATTACK', {}, {
+      card_id: card.id,
+      attack_result,
+      damage: attack_result.damage
+    });
+    check_battle_end(game);
+    return {
+      success: true,
+      state_changed: true,
+      attack_result,
+      ...(game.current_phase === GAME_PHASES.BATTLE
+        ? { counter_continuation: continuation.attack_declaration }
+        : {})
+    };
+  }
+  if (continuation.type === 'TREASURE_ALIGNMENT_CHOICE') {
+    const player = game.players[player_id];
+    const card = player.field_card_slots[continuation.zone_index];
+    if (!card || card.instance_id !== continuation.card_instance_id
+        || card.effect_type !== 'TREASURE_ALIGNMENT_CHOICE' || card.is_face_down) {
+      return failure('INVALID_CARD', 'Crystal Terrarium is no longer available to choose an Alignment.');
+    }
+    if (!GAME_RULES.ALIGNMENTS.includes(option.id)) {
+      return failure('INVALID_ALIGNMENT', 'Select a valid Alignment.');
+    }
+    game.pending_interaction = null;
+    card.chosen_alignment = option.id;
+    card.is_face_down = false;
+    if (!player.treasures.some(treasure => treasure.instance_id === card.instance_id)) {
+      player.treasures.push(card);
+    }
+    recalculate_dynamic_monster_bonuses(game);
+    log_action(game, player, 'TREASURE_ALIGNMENT', {}, {
+      card_id: card.id,
+      alignment: option.id
+    });
+    return { success: true, state_changed: true };
+  }
+  if (continuation.type === 'START_OF_TURN_TREASURE'
+      && continuation.step === 'GILT_BRONZE_BURNER') {
+    const player = game.players[player_id];
+    const burner = player.treasures.find(card => (
+      card.instance_id === continuation.card_instance_id && card.id === 'T020'
+    ));
+    if (!burner || !burner.params.choices.includes(option.id)) {
+      return failure('INVALID_CHOICE', 'Select a valid Gilt-Bronze Burner resource.');
+    }
+    game.pending_interaction = null;
+    const gain_resource = option.id === 'mana' ? gain_mana : gain_faith;
+    gain_resource(player, burner.params.amount, game);
+    log_action(game, player, 'TURN_START_RESOURCE_GAIN', {}, {
+      card_id: burner.id,
+      resource: option.id,
+      amount: burner.params.amount
+    });
+    const next_index = continuation.next_index + 1;
+    const burners = continuation.burner_instance_ids.map(instance_id => (
+      player.treasures.find(card => card.instance_id === instance_id)
+    )).filter(Boolean);
+    if (next_index < burners.length) {
+      request_gilt_bronze_burner_choice(game, player, burners, next_index);
+      return { success: true, state_changed: true, pending: true };
+    }
+    const draw_result = draw_at_battle_turn_start(game, player_id, {
+      turn_start_resumed: true,
+      djinn_available: can_use_djinn_turn_start(player)
+    });
+    return { success: true, state_changed: true, draw_result };
+  }
+  if (continuation.type === 'COUNTER_RESPONSE') {
+    if (option.effect === 'PASS') {
+      game.pending_interaction = null;
+      return resume_counter_continuation(
+        game,
+        continuation.continuation,
+        continuation
+      );
+    }
+    const player = game.players[player_id];
+    if (option.response_type === 'TREASURE') {
+      const treasure = player.treasures.find(card => (
+        card.instance_id === option.treasure_instance_id
+        && card.id === 'T043'
+        && (card.uses_remaining_this_turn || 0) > 0
+      ));
+      if (!treasure || continuation.timing !== 'DAMAGE') {
+        return failure('INVALID_COUNTER_RESPONSE', 'Hyper-Speed is not available for this response.');
+      }
+      game.pending_interaction = null;
+      treasure.uses_remaining_this_turn -= 1;
+      const opponent_id = player_id === 'p1' ? 'p2' : 'p1';
+      const [roll] = roll_dice_for_player(player, 20);
+      const score = roll.value + player.stats.current.speed
+        - game.players[opponent_id].stats.current.speed;
+      log_action(game, player, 'HYPER_SPEED_ROLL', {}, {
+        card_id: treasure.id,
+        roll: roll.value,
+        own_speed: player.stats.current.speed,
+        opponent_speed: game.players[opponent_id].stats.current.speed,
+        score,
+        prevented: score >= 20
+      });
+      if (score >= 20) {
+        return finish_prevented_damage(
+          game,
+          merge_counter_continuation(continuation.continuation, continuation)
+        );
+      }
+      return resume_counter_continuation(
+        game,
+        continuation.continuation,
+        continuation
+      );
+    }
+    const counter = player.field_card_slots[option.field_index];
+    if (!counter?.is_face_down
+        || !GAME_RULES.COUNTER_RESPONSE_CARD_IDS[continuation.timing].includes(counter.id)) {
+      return failure('INVALID_COUNTER_RESPONSE', 'That Field card cannot respond at this timing.');
+    }
+    game.pending_interaction = null;
+    if (counter.id === 'T001') {
+      if (continuation.timing !== 'DAMAGE') {
+        return failure('INVALID_COUNTER_RESPONSE', 'Pure Field can only respond to damage.');
+      }
+      consume_counter(game, player_id, option.field_index);
+      return finish_prevented_damage(
+        game,
+        merge_counter_continuation(continuation.continuation, continuation)
+      );
+    }
+    if (counter.id === 'T012') {
+      if (continuation.timing !== 'DAMAGE' || continuation.continuation.kind !== 'SPELL') {
+        return failure('INVALID_COUNTER_RESPONSE', 'Nazaar can only reflect Spell damage.');
+      }
+      consume_counter(game, player_id, option.field_index);
+      continuation.redirected_target_id = continuation.continuation.source_id;
+      return resume_counter_continuation(game, continuation.continuation, continuation);
+    }
+    if (counter.id === 'T054') {
+      const result = resolve_abjuration_field(game, player_id, option.field_index, continuation);
+      if (!result.success) return result;
+      return result;
+    }
+    if (counter.id === 'T010') {
+      const result = resolve_bomb_trap(game, player_id, option.field_index, continuation);
+      if (!result.success) return result;
+      return result;
+    }
+    if (counter.id === 'T041') {
+      if (continuation.timing !== 'DAMAGE') {
+        return failure('INVALID_COUNTER_RESPONSE', 'Adrenaline can only respond after damage is taken.');
+      }
+      consume_counter(game, player_id, option.field_index);
+      continuation.counter_followup = {
+        type: 'ADRENALINE',
+        player_id
+      };
+      return resume_counter_continuation(game, continuation.continuation, continuation);
+    }
+    if (counter.id === 'T053') {
+      const attacks = game.players[player_id].monster_heart_cards.flatMap((card, index) => (
+        card.sub_type === 'ATTACK' ? [{ id: `HEART:${index}`, label: card.name, index }] : []
+      ));
+      if (attacks.length === 0) {
+        return failure('NO_COUNTER_ATTACK', 'Counter Attack requires an Attack in the Monster Heart.');
+      }
+      consume_counter(game, player_id, option.field_index);
+      request_choice(game, player_id, attacks, {
+        type: 'COUNTER_FOLLOWUP',
+        step: 'COUNTER_ATTACK_SEARCH',
+        attack_declaration: continuation.continuation
+      });
+      return { success: true, state_changed: true, pending: true };
+    }
+    return failure('COUNTER_EFFECT_NOT_IMPLEMENTED', `${counter.name}'s response effect is not implemented yet.`);
+  }
+  if (continuation.type === 'MONSTER_STAT_CHOICE') {
+    level_up(game, player_id, option.id);
+    log_action(game, game.players[player_id], 'LEVEL_UP', { stat: option.id }, {
+      player_id,
+      stat: option.id
+    });
+    continuation.remaining -= 1;
+    game.pending_interaction = null;
+    if (continuation.remaining > 0) {
+      if (continuation.continuation) {
+        continuation.continuation = {
+          ...continuation.continuation,
+          interaction_continuation: {
+            played_attack: interaction.continuation.played_attack,
+            played_effect: interaction.continuation.played_effect,
+            card_effect: interaction.continuation.card_effect
+          }
+        };
+      }
+      request_monster_stat_choices(
+        game,
+        player_id,
+        continuation.remaining,
+        continuation.continuation
+      );
+      return {
+        success: true,
+        state_changed: true,
+        stat: option.id,
+        remaining: continuation.remaining
+      };
+    }
+    if (continuation.continuation) {
+      return resume_monster_continuation(
+        game,
+        player_id,
+        continuation.continuation,
+        continuation.continuation.interaction_continuation || interaction.continuation
+      );
+    }
+    if (game.pending_interaction_stack.length > 0) {
+      game.pending_interaction = game.pending_interaction_stack.pop();
+    }
+    const result = { success: true, state_changed: true, stat: option.id, remaining: continuation.remaining };
+    if (continuation.remaining === 0
+        && game.pending_ayuyu_player_ids.length === 0
+        && game.pending_interaction === null) {
+      check_battle_end(game);
+    }
+    return result;
   }
   if (!['PASS', 'PREVENT', 'REDIRECT'].includes(option.effect)) {
     return failure('RESPONSE_NOT_IMPLEMENTED', 'This response effect is not implemented yet.');
@@ -645,25 +1777,10 @@ function resolve_battle_choice(game, player_id, choice_id) {
   }
   game.pending_interaction = null;
   if (option.effect === 'PREVENT') {
-    if (continuation.kind === 'ATTACK') {
-      apply_attack_effects(game, continuation.source_id, continuation.details.defender_id,
-        continuation.details.after_damage, 0, continuation.details.effect_changes, 'after_damage');
+    if (continuation.mahoraga_spell) {
+      return resume_spell_after_mahoraga(game, continuation.mahoraga_spell);
     }
-    if (continuation.played_attack) {
-      const { player_id: attacker_id, zone_index, attack_result } = continuation.played_attack;
-      finish_attack_play(game, attacker_id, zone_index, {
-        ...attack_result, damage: 0, effect_changes: continuation.details.effect_changes
-      });
-    }
-    if (continuation.played_effect) {
-      const { player_id: source_id, zone_index, effect_result } = continuation.played_effect;
-      finish_card_play(game, source_id, zone_index, 'PLAY_EFFECT', { ...effect_result, damage: 0 });
-    }
-    if (continuation.card_effect) {
-      return resume_card_damage(game, continuation.card_effect, continuation.target_id, 0);
-    }
-    check_battle_end(game);
-    return { success: true, state_changed: true, damage: 0 };
+    return finish_prevented_damage(game, continuation);
   }
   const target_id = option.effect === 'REDIRECT'
     ? option.target_player_id
@@ -672,30 +1789,12 @@ function resolve_battle_choice(game, player_id, choice_id) {
     game, continuation.kind, continuation.source_id, target_id, continuation.details
   );
   if (damage && damage.pending) {
-    for (const key of ['card_effect', 'played_attack', 'played_effect']) {
+    for (const key of ['counter_followup', 'end_turn_continuation', 'card_effect', 'played_attack', 'played_effect', 'mahoraga_spell']) {
       if (continuation[key]) game.pending_interaction.continuation[key] = continuation[key];
     }
     return { success: true, state_changed: true };
   }
-  if (continuation.card_effect) {
-    return resume_card_damage(game, continuation.card_effect, target_id, damage, continuation.details.damage_bonuses);
-  }
-  if (continuation.played_attack) {
-    const { player_id: attacker_id, zone_index, attack_result } = continuation.played_attack;
-    finish_attack_play(game, attacker_id, zone_index, {
-      ...attack_result, damage, effect_changes: continuation.details.effect_changes,
-      damage_bonuses: continuation.details.damage_bonuses
-    });
-    check_battle_end(game);
-  }
-  if (continuation.played_effect) {
-    const { player_id: source_id, zone_index, effect_result } = continuation.played_effect;
-    finish_card_play(game, source_id, zone_index, 'PLAY_EFFECT', {
-      ...effect_result, damage, target_id, damage_bonuses: continuation.details.damage_bonuses
-    });
-    check_battle_end(game);
-  }
-  return { success: true, state_changed: true, damage };
+  return finish_resumed_damage(game, continuation, target_id, damage, continuation.details);
 }
 
 function resolve_damage(game, kind, source_id, target_id, details, eligible_responses = []) {
@@ -709,11 +1808,28 @@ function resolve_damage(game, kind, source_id, target_id, details, eligible_resp
     throw new Error(`Unknown damage kind: ${kind}`);
   }
   if (!Object.hasOwn(details, 'damage_bonuses')) details.damage_bonuses = [];
+  if (!Object.hasOwn(details, 'after_damage')) details.after_damage = [];
+  if (!Object.hasOwn(details, 'effect_changes')) details.effect_changes = [];
   if (kind !== 'VITALITY_LOSS') {
     const response = open_response_window(game, target_id, eligible_responses, {
       type: 'APPLY_DAMAGE', kind, source_id, target_id, details
     });
     if (response.pending) return response;
+  }
+  return begin_damage_resolution(game, kind, source_id, target_id, details);
+}
+
+function begin_damage_resolution(game, kind, source_id, target_id, details) {
+  if (kind !== 'VITALITY_LOSS'
+      && game.players[target_id].flags.damage_blocked_turn !== game.current_battle_turn_number
+      && begin_counter_response_window(game, source_id, 'DAMAGE', {
+    type: 'RESUME_DAMAGE',
+    kind,
+    source_id,
+    target_id,
+    details
+  })) {
+    return { pending: true };
   }
   return apply_resolved_damage(game, kind, source_id, target_id, details);
 }
@@ -725,7 +1841,7 @@ function apply_resolved_damage(game, kind, source_id, target_id, details) {
   let damage;
   if (kind === 'VITALITY_LOSS') {
     damage = details.amount;
-    decrease_vitality(target, damage);
+    decrease_vitality(target, damage, game);
   } else if (kind === 'ATTACK') {
     damage = deal_attack_damage(game, source, target, details.amount, details.damage_bonuses);
   } else if (kind === 'SPELL') {
@@ -738,8 +1854,136 @@ function apply_resolved_damage(game, kind, source_id, target_id, details) {
   return continue_resolved_damage(game, resume);
 }
 
+function apply_mushroomin_damage_trigger(game, resume) {
+  const player = game.players[resume.target_id];
+  if (resume.damage <= 0
+      || !consume_mushroomin_turn_counter(player)) return false;
+  const opponent_id = player.player_id === 'p1' ? 'p2' : 'p1';
+  const [roll] = roll_dice_for_player(player, 4);
+
+  if (roll.value === 1) {
+    log_action(game, player, 'MUSHROOMIN_ROLL', {}, {
+      roll: roll.value,
+      effect: `Player ${game.players[opponent_id].name} lost 2 Vitality`
+    });
+    const damage = resolve_damage(game, 'VITALITY_LOSS', player.player_id, opponent_id, {
+      amount: 2,
+      defer_battle_end: true,
+      damage_bonuses: []
+    });
+    if (damage?.pending) {
+      game.pending_interaction.continuation.mushroomin_resume = resume;
+      return true;
+    }
+    return false;
+  }
+
+  if (roll.value === 2) {
+    const context = create_mushroomin_effect_context(game, resume, [{
+      type: 'DISCARD',
+      target: 'BOARD',
+      count: 1,
+      exclude_source: true,
+      skippable: true
+    }]);
+    const options = discard_choice_options(game, context, context.remaining_effects[0]);
+    log_action(game, player, 'MUSHROOMIN_ROLL', {}, {
+      roll: roll.value,
+      effect: options.length > 0
+        ? 'select a board card to discard'
+        : 'there was no eligible board card'
+    });
+    if (!options.some(option => option.id !== 'SKIP')) return false;
+    const result = advance_card_effects(game, context);
+    return result;
+  }
+
+  if (roll.value === 3) {
+    const options = get_uncovered_abodes(game).map(index => ({
+      id: `ABODE:${index}`,
+      label: `Abode ${index + 1}`,
+      index
+    }));
+    log_action(game, player, 'MUSHROOMIN_ROLL', {}, {
+      roll: roll.value,
+      effect: options.length > 0 && game.abode_deck.length > 0
+        ? 'select an Abode to Terraform'
+        : 'there was no available Abode to Terraform'
+    });
+    if (options.length === 0 || game.abode_deck.length === 0) return false;
+    return advance_card_effects(game, create_mushroomin_effect_context(game, resume, [{
+      type: 'TERRAFORM',
+      target: 'UNCOVERED_ABODE',
+      alignment: 'CHOOSE'
+    }]));
+  }
+
+  game.players[opponent_id].draw_modifiers.push({
+    id: 'M017',
+    target: 'TURN_START_DRAW',
+    operation: 'ADD',
+    value: -1,
+    remaining_uses: 1
+  });
+  log_action(game, player, 'MUSHROOMIN_ROLL', {}, {
+    roll: roll.value,
+    effect: `Player ${game.players[opponent_id].name} draws 1 fewer card next Turn`
+  });
+  return false;
+}
+
+function create_mushroomin_effect_context(game, resume, effects) {
+  return {
+    type: 'MUSHROOMIN_DAMAGE_EFFECT',
+    player_id: resume.target_id,
+    zone_index: resume.details.source_zone_index,
+    source_player_id: resume.details.source_player_id,
+    card_id: 'M017',
+    source_discarded: false,
+    remaining_effects: JSON.parse(JSON.stringify(effects)),
+    values: {},
+    result: { type: 'CHOICE_EFFECT', payment: null, dice_rolls: [], effects: [] },
+    mushroomin_resume: resume
+  };
+}
+
+function resume_mushroomin_damage(game, resume, interaction_continuation = {}) {
+  const damage = continue_resolved_damage(game, resume);
+  if (damage?.pending) {
+    for (const key of [
+      'counter_followup', 'end_turn_continuation', 'card_effect',
+      'played_attack', 'played_effect', 'mahoraga_spell'
+    ]) {
+      if (interaction_continuation[key]) {
+        game.pending_interaction.continuation[key] = interaction_continuation[key];
+      }
+    }
+    return { success: true, state_changed: true };
+  }
+  return finish_resumed_damage(
+    game,
+    interaction_continuation,
+    resume.target_id,
+    damage,
+    resume.details
+  );
+}
+
 function continue_resolved_damage(game, resume) {
   const { kind, source_id, details, damage } = resume;
+  if (!resume.monster_effect_resolved) {
+    resume.monster_effect_resolved = true;
+    const target = game.players[resume.target_id];
+    if (apply_salamander_spell_damage_trigger(
+      game,
+      target,
+      kind,
+      damage,
+      { type: 'DAMAGE_RESUME', resume },
+      request_monster_stat_choices
+    )) return { pending: true };
+    if (apply_mushroomin_damage_trigger(game, resume)) return { pending: true };
+  }
   if (kind === 'ATTACK') {
     while (resume.next_effect < details.after_damage.length) {
       const effect = details.after_damage[resume.next_effect];
@@ -801,28 +2045,19 @@ function resolve_ichor_choice(game, player_id, choice, continuation) {
   if (continuation.resume.type === 'DAMAGE') {
     const damage = continue_resolved_damage(game, continuation.resume);
     if (damage && damage.pending) {
-      for (const key of ['card_effect', 'played_attack', 'played_effect']) {
+      for (const key of ['counter_followup', 'end_turn_continuation', 'card_effect', 'played_attack', 'played_effect', 'mahoraga_spell']) {
         if (continuation[key]) game.pending_interaction.continuation[key] = continuation[key];
       }
       return { success: true, state_changed: true };
     }
     const details = continuation.resume.details;
-    if (continuation.card_effect) {
-      return resume_card_damage(game, continuation.card_effect, continuation.resume.target_id, damage, details.damage_bonuses);
-    }
-    if (continuation.played_attack) {
-      const { player_id: attacker_id, zone_index, attack_result } = continuation.played_attack;
-      finish_attack_play(game, attacker_id, zone_index, {
-        ...attack_result, damage, effect_changes: details.effect_changes, damage_bonuses: details.damage_bonuses
-      });
-    } else if (continuation.played_effect) {
-      const { player_id: source_id, zone_index, effect_result } = continuation.played_effect;
-      finish_card_play(game, source_id, zone_index, 'PLAY_EFFECT', {
-        ...effect_result, damage, damage_bonuses: details.damage_bonuses
-      });
-    }
-    if (game.current_phase === GAME_PHASES.BATTLE) check_battle_end(game);
-    return { success: true, state_changed: true };
+    return finish_resumed_damage(
+      game,
+      continuation,
+      continuation.resume.target_id,
+      damage,
+      details
+    );
   }
   if (continuation.resume.type === 'DRAW') {
     const resume = continuation.resume;
@@ -841,6 +2076,17 @@ function resolve_ichor_choice(game, player_id, choice, continuation) {
 
 function finish_interrupted_ichor_effect(game, continuation) {
   const resume = continuation.resume;
+  if (resume.type === 'DAMAGE' && (continuation.end_turn_continuation
+      || (continuation.counter_followup && continuation.counter_followup.type !== 'ADRENALINE'))) {
+    finish_resumed_damage(
+      game,
+      continuation,
+      resume.target_id,
+      resume.damage,
+      resume.details
+    );
+    return;
+  }
   let context = continuation.card_effect;
   if (resume.type === 'ATTACK_BEFORE' && continuation.played_attack) {
     const { player_id, zone_index, attack_result } = continuation.played_attack;
@@ -907,7 +2153,23 @@ function has_implemented_effect(card) {
 function has_implemented_treasure(card) {
   return card.sub_type === 'TREASURE'
     && (card.effect_type === 'TURN_START_DRAW_BASELINE'
+      || card.effect_type === 'TREASURE_ALIGNMENT_CHOICE'
+      || ['TURN_START_RESOURCE_CHOICE', 'PASSIVE_STAT_SCALING', 'DAMAGE_TO_MANA',
+        'D20_DAMAGE_PREVENTION', 'ALTERNATE_RESOURCE_PAYMENT'].includes(card.effect_type)
       || (card.effect_type === 'TREASURE' && Array.isArray(card.triggers) && card.triggers.length > 0));
+}
+
+function validate_effect_requirement(game, player, card) {
+  const requirement = card.params?.requires;
+  if (!requirement) return { success: true };
+  if (requirement.type !== 'NO_DAMAGE_TAKEN' || requirement.target !== 'OPPONENT') {
+    return failure('INVALID_CARD', 'This card has an invalid requirement.');
+  }
+  const opponent_id = player.player_id === 'p1' ? 'p2' : 'p1';
+  if (game.players[opponent_id].flags.damage_taken_turn === game.current_battle_turn_number) {
+    return failure('OPPONENT_ALREADY_DAMAGED', 'The opponent has already taken Damage this turn.');
+  }
+  return { success: true };
 }
 
 function validate_effect_card(game, player, card) {
@@ -923,6 +2185,8 @@ function validate_effect_card(game, player, card) {
     const validation = validate_card_effects(params.effects);
     if (!validation.success) return validation;
   }
+  const requirement = validate_effect_requirement(game, player, card);
+  if (!requirement.success) return requirement;
   for (const key of ['condition_alignment', 'scaling_alignment', 'alignment', 'target_alignment']) {
     if (Object.hasOwn(params, key) && !GAME_RULES.ALIGNMENTS.includes(params[key])) {
       return failure('INVALID_ALIGNMENT', 'This card has an invalid Alignment.');
@@ -972,10 +2236,14 @@ function validate_effect_card(game, player, card) {
       }
       return { success: true };
     }
-    const entries = Object.entries(card.cost).filter(([key]) => !['discount_scaling', 'discount_per'].includes(key));
+    const entries = Object.entries(card.cost)
+      .filter(([key]) => !['minimum', 'discount_scaling', 'discount_per'].includes(key));
     if (entries.length !== 1 || !['mana', 'faith', 'vitality'].includes(entries[0][0])
         || !Number.isInteger(entries[0][1]) || entries[0][1] < 0
-        || Object.keys(card.cost).some(key => ![entries[0][0], 'discount_scaling', 'discount_per'].includes(key))
+        || Object.keys(card.cost).some(key => ![entries[0][0], 'minimum', 'discount_scaling', 'discount_per'].includes(key))
+        || (Object.hasOwn(card.cost, 'minimum')
+          && (!Number.isInteger(card.cost.minimum) || card.cost.minimum < 0
+            || card.cost.minimum > entries[0][1]))
         || (Object.hasOwn(card.cost, 'discount_scaling')
           && (card.cost.discount_scaling !== 'reliquary_size'
             || !Number.isInteger(card.cost.discount_per) || card.cost.discount_per < 0))
@@ -1006,7 +2274,7 @@ function resolve_card_effect(game, player_id, card) {
       mana: gain_mana, faith: gain_faith, power: increase_power,
       resolve: increase_resolve, speed: increase_speed
     };
-    stat_functions[stat](player, amount);
+    stat_functions[stat](player, amount, game);
     const after = player.stats.current[stat];
     return { type: 'STAT_CHANGE', stat, before, after, amount: after - before, dice_rolls };
   }
@@ -1030,7 +2298,15 @@ function resolve_card_effect(game, player_id, card) {
     } else {
       amount = count_alignment(game, [params.alignment]);
     }
-    const damage_details = { amount, defer_battle_end: true, damage_bonuses: [] };
+    const damage_details = {
+      amount,
+      defer_battle_end: true,
+      damage_bonuses: [],
+      source_player_id: player_id,
+      source_zone_index: player.field_card_slots.findIndex(slot => (
+        slot?.instance_id === card.instance_id
+      ))
+    };
     const damage = resolve_damage(game, 'SPELL', player_id, opponent_id, damage_details);
     return { type: 'DAMAGE', target_id: opponent_id, damage, dice_rolls,
       damage_bonuses: damage_details.damage_bonuses };
@@ -1043,12 +2319,16 @@ function get_battle_card_options(game, player_id) {
   const can_act = game.current_phase === GAME_PHASES.BATTLE
     && game.active_player_id === player_id
     && !game.pending_interaction;
+  const can_play_card = card => (
+    card.sub_type !== 'SPELL'
+    || player.flags.spell_play_blocked_turn !== game.current_battle_turn_number
+  );
   const field_slots = can_act
     ? player.field_card_slots.flatMap((card, index) => card === null ? [index] : [])
     : [];
   return player.hand_cards.map((card, card_index) => ({
-    canPlay: can_act && (card.sub_type === 'ATTACK'
-      || (has_implemented_effect(card) && (!is_choice_effect(card)
+    canPlay: can_act && can_play_card(card) && (card.sub_type === 'ATTACK'
+      || (has_implemented_effect(card) && validate_effect_requirement(game, player, card).success && (!is_choice_effect(card)
         || validate_choice_play(game, player_id, card, { from_hand: true, card_index }).success))
       || has_implemented_treasure(card)
       || (card.sub_type === 'GEOMANCY' && card.effect_type === 'CHANGE_MONSTER_ALIGNMENT')),
@@ -1064,8 +2344,10 @@ function get_activatable_field_slots(game, player_id) {
       || game.active_player_id !== player_id || game.pending_interaction) return [];
   return game.players[player_id].field_card_slots.flatMap((card, index) => (
     card && card.is_face_down
+      && (card.sub_type !== 'SPELL'
+        || game.players[player_id].flags.spell_play_blocked_turn !== game.current_battle_turn_number)
       && (card.sub_type === 'ATTACK'
-        || (has_implemented_effect(card) && (!is_choice_effect(card)
+        || (has_implemented_effect(card) && validate_effect_requirement(game, game.players[player_id], card).success && (!is_choice_effect(card)
           || validate_choice_play(game, player_id, card, { from_hand: false, zone_index: index }).success))
         || has_implemented_treasure(card)
         || (card.sub_type === 'GEOMANCY' && card.effect_type === 'CHANGE_MONSTER_ALIGNMENT'))
@@ -1126,6 +2408,10 @@ function abode_discard(game, abode_index) {
   game.abode_deck = shuffle_array([...game.abode_deck, abode.base_alignment]);
   game.center_abode_slots[abode_index] = null;
   fill_abode(game);
+  if (game.center_abode_slots[abode_index].base_alignment === 'WATER') {
+    record_alignment_created(game, 'WATER');
+  }
+  recalculate_dynamic_monster_bonuses(game);
   return { success: true, state_changed: true };
 }
 
@@ -1148,6 +2434,8 @@ function terraform_abode(game, abode_index, alignment) {
   game.abode_deck.splice(replacement_index, 1);
   game.abode_deck = shuffle_array([...game.abode_deck, abode.base_alignment]);
   abode.base_alignment = alignment;
+  record_alignment_created(game, alignment);
+  recalculate_dynamic_monster_bonuses(game);
   return { success: true, state_changed: true };
 }
 
@@ -1169,6 +2457,13 @@ function shuffle_geomancy_into_heart(game, abode_index) {
   card.is_face_down = true;
   const owner = game.players[card.owner_id];
   owner.monster_heart_cards = shuffle_array([...owner.monster_heart_cards, card]);
+  if (game.current_phase === 'BATTLE') {
+    const exposed_alignment = abode.geomancy_on_top
+      ? abode.geomancy_on_top.params.alignment
+      : abode.base_alignment;
+    record_alignment_created(game, exposed_alignment);
+  }
+  recalculate_dynamic_monster_bonuses(game);
   return { success: true, state_changed: true };
 }
 
@@ -1186,9 +2481,10 @@ function get_discard_targets(game) {
 }
 
 function get_effect_discard_targets(game, player_id, source, effect) {
+  const source_player_id = source.player_id || player_id;
   const targets = get_discard_targets(game).filter(target => (
     !effect.exclude_source || source.from_hand || target.zone !== 'FIELD'
-      || target.player_id !== player_id || target.index !== source.zone_index
+      || target.player_id !== source_player_id || target.index !== source.zone_index
   ));
   if (!effect.exclude_source && source.from_hand) {
     targets.push({ zone: 'HAND', player_id, index: source.card_index });
@@ -1377,6 +2673,14 @@ function validate_card_effects(effects) {
       }
       const validation = validate_card_effects(effect.options.map(option => option.effect));
       if (!validation.success) return validation;
+    } else if (effect.type === 'MILL_HEART') {
+      if (effect.target !== 'ALL' || !positive_count) {
+        return failure('INVALID_CARD', 'Heart milling requires all players and a positive count.');
+      }
+    } else if (effect.type === 'BLOCK_DAMAGE') {
+      if (effect.target !== 'OPPONENT' || effect.duration !== 'TURN') {
+        return failure('INVALID_CARD', 'Damage blocking requires an opponent and turn duration.');
+      }
     } else {
       return failure('BATTLE_CARD_PLAY_NOT_IMPLEMENTED', `Card effect ${effect.type} is not implemented.`);
     }
@@ -1473,17 +2777,41 @@ function is_choice_effect(card) {
 }
 
 function discard_choice_options(game, context, effect) {
-  const source = { from_hand: false, zone_index: context.zone_index };
-  return get_effect_discard_targets(game, context.player_id, source, effect)
-    .filter(target => validate_discard_triggers(game, target, context.player_id).success).map(target => {
+  const source = {
+    from_hand: false,
+    player_id: context.source_player_id,
+    zone_index: context.zone_index
+  };
+  const options = build_discard_choice_options(
+    game,
+    context.player_id,
+    get_effect_discard_targets(game, context.player_id, source, effect)
+  );
+  if (effect.skippable) {
+    options.push({ id: 'SKIP', label: 'Skip Discard' });
+  }
+  return options;
+}
+
+function build_discard_choice_options(game, player_id, targets) {
+  return targets
+    .filter(target => validate_discard_triggers(game, target, player_id).success)
+    .map(target => {
       if (target.zone === 'GEOMANCY') {
         const card = game.center_abode_slots[target.index].geomancy_on_top;
-        return { id: `GEOMANCY:${target.index}`, label: `${card.name} on Abode ${target.index + 1}`, target };
+        return {
+          id: `GEOMANCY:${target.index}`,
+          label: `${card.name} on Abode ${target.index + 1}`,
+          target
+        };
       }
       const card = game.players[target.player_id].field_card_slots[target.index];
       const label = card.is_face_down ? 'face-down card' : card.name;
-      return { id: `FIELD:${target.player_id}:${target.index}`,
-        label: `Player ${game.players[target.player_id].name} Field ${target.index + 1}: ${label}`, target };
+      return {
+        id: `FIELD:${target.player_id}:${target.index}`,
+        label: `Player ${game.players[target.player_id].name} Field ${target.index + 1}: ${label}`,
+        target
+      };
     });
 }
 
@@ -1507,8 +2835,20 @@ function log_choice_card(game, context) {
 }
 
 function finish_choice_card(game, context) {
+  if (context.type === 'MUSHROOMIN_DAMAGE_EFFECT') {
+    log_action(game, game.players[context.player_id], 'TRIGGER_EFFECT', {}, {
+      card_id: context.card_id,
+      effects: context.result.effects,
+      dice_rolls: context.result.dice_rolls
+    });
+    return resume_mushroomin_damage(
+      game,
+      context.mushroomin_resume,
+      context.interaction_continuation || {}
+    );
+  }
   log_choice_card(game, context);
-  if (context.trigger && context.parent_context) return advance_card_effects(game, context.parent_context);
+  if (context.trigger && context.parent_context) return resume_discard_continuation(game, context.parent_context);
   check_battle_end(game);
   return { success: true, state_changed: true };
 }
@@ -1542,9 +2882,13 @@ function request_action_choice(game, context) {
         }
       }
     } else if (action.effect.type === 'DISCARD') {
-      const targets = discard_choice_options(game, context, action.effect);
-      if (targets.length >= action.effect.count) {
-        options.push(...targets.map(option => ({ ...option, action_id: action.id })));
+      if (can_laddy_discard(game, context, action.effect)) {
+        options.push({ id: action.id, label: action.label, action_id: action.id });
+      } else {
+        const targets = discard_choice_options(game, context, action.effect);
+        if (targets.length >= action.effect.count) {
+          options.push(...targets.map(option => ({ ...option, action_id: action.id })));
+        }
       }
     } else {
       options.push({ id: action.id, label: action.label, action_id: action.id });
@@ -1629,13 +2973,23 @@ function discard_with_triggers(game, source, caused_by_player_id, parent_context
   const discarded = discard_tech(game, source);
   if (!discarded.success) return discarded;
   if (triggers.length === 0) {
-    return parent_context ? advance_card_effects(game, parent_context) : discarded;
+    return parent_context ? resume_discard_continuation(game, parent_context) : discarded;
   }
   const context = {
     player_id: source.player_id, caused_by_player_id, card_id: card.id, trigger: true, parent_context,
     remaining_effects: JSON.parse(JSON.stringify(triggers.flatMap(trigger => trigger.effects))),
     values: {}, result: { effects: [], dice_rolls: [] }
   };
+  return advance_card_effects(game, context);
+}
+
+function resume_discard_continuation(game, context) {
+  if (context.type === 'MOAI_AFTER_DISCARD') {
+    return request_moai_reliquary_choice(game, context.player_id);
+  }
+  if (context.type === 'ATTACK_DECLARATION') {
+    return resume_attack_declaration(game, context);
+  }
   return advance_card_effects(game, context);
 }
 
@@ -1669,9 +3023,11 @@ function advance_card_effects(game, context) {
   while (context.remaining_effects.length > 0) {
     const effect = context.remaining_effects.shift();
     context.current_effect = effect;
-    if (effect.type === 'DISCARD') {
-      effect.remaining = effect.count;
-      request_card_step(game, context, 'DISCARD_TARGET', discard_choice_options(game, context, effect));
+    if (['DISCARD', 'DISCARD_ALL'].includes(effect.type)) {
+      if (!begin_laddy_discard_response(game, context, effect)) {
+        return resume_discard_effect(game, context, effect);
+      }
+      return { success: true, state_changed: true, pending: true };
     } else if (effect.type === 'STAT_CHOICE') {
       request_card_step(game, context, 'STAT_CHOICE', effect.choices.map(stat => ({ id: stat, label: stat, stat })), {
         minimum: effect.count, maximum: effect.count
@@ -1767,26 +3123,22 @@ function advance_card_effects(game, context) {
       request_card_step(game, context, 'STAT_REDUCTION_CHOICE', effect.choices.map(stat => ({
         id: stat, label: stat, stat
       })));
-    } else if (effect.type === 'DISCARD_ALL') {
-      if (!Object.hasOwn(effect, 'targets')) {
-        effect.targets = get_effect_discard_targets(
-          game, context.player_id, { from_hand: false, zone_index: context.zone_index }, effect
-        );
-        context.values[effect.store] = 0;
-      }
-      if (effect.targets.length === 0) continue;
-      const target = effect.targets.shift();
-      const validation = validate_discard_triggers(game, target, context.player_id);
-      if (!validation.success) throw new Error(validation.message);
-      const label = target.zone === 'GEOMANCY'
-        ? `${validation.card.name} on Abode ${target.index + 1}`
-        : `Player ${game.players[target.player_id].name} Field ${target.index + 1}: ${validation.card.is_face_down ? 'face-down card' : validation.card.name}`;
-      context.result.effects.push({ type: 'DISCARD', target: label });
-      context.values[effect.store] += 1;
-      context.remaining_effects.unshift(effect);
-      return discard_with_triggers(game, target, context.player_id, context);
     } else if (effect.type === 'DAMAGE') {
       return resolve_choice_damage(game, context, effect);
+    } else if (effect.type === 'MILL_HEART') {
+      const milled = [];
+      for (const player_id of ['p1', 'p2']) {
+        milled.push(...mill_cards(game, player_id, effect.count).map(card => ({
+          player_id, card_id: card.id
+        })));
+      }
+      context.result.effects.push({ type: 'MILL_HEART', count: effect.count, cards: milled });
+      continue;
+    } else if (effect.type === 'BLOCK_DAMAGE') {
+      const target_id = context.player_id === 'p1' ? 'p2' : 'p1';
+      game.players[target_id].flags.damage_blocked_turn = game.current_battle_turn_number;
+      context.result.effects.push({ type: 'BLOCK_DAMAGE', target_id });
+      continue;
     } else {
       throw new Error(`Unsupported card effect: ${effect.type}`);
     }
@@ -1795,12 +3147,112 @@ function advance_card_effects(game, context) {
   return finish_choice_card(game, context);
 }
 
+function resume_discard_effect(game, context, effect) {
+  if (effect.type === 'DISCARD') {
+    effect.remaining = effect.count;
+    const result = request_card_step(
+      game,
+      context,
+      'DISCARD_TARGET',
+      discard_choice_options(game, context, effect)
+    );
+    return { success: true, state_changed: true, ...result };
+  }
+  if (!Object.hasOwn(effect, 'targets')) {
+    effect.targets = get_effect_discard_targets(
+      game,
+      context.player_id,
+      { from_hand: false, zone_index: context.zone_index },
+      effect
+    );
+    context.values[effect.store] = 0;
+  }
+  if (effect.targets.length === 0) return advance_card_effects(game, context);
+  const target = effect.targets.shift();
+  const validation = validate_discard_triggers(game, target, context.player_id);
+  if (!validation.success) throw new Error(validation.message);
+  const label = target.zone === 'GEOMANCY'
+    ? `${validation.card.name} on Abode ${target.index + 1}`
+    : `Player ${game.players[target.player_id].name} Field ${target.index + 1}: ${validation.card.is_face_down ? 'face-down card' : validation.card.name}`;
+  context.result.effects.push({ type: 'DISCARD', target: label });
+  context.values[effect.store] += 1;
+  context.remaining_effects.unshift(effect);
+  return discard_with_triggers(game, target, context.player_id, context);
+}
+
+function begin_laddy_discard_response(game, context, effect) {
+  if (!can_laddy_discard(game, context, effect)) return false;
+  const laddy_id = context.player_id === 'p1' ? 'p2' : 'p1';
+  request_choice(game, laddy_id, [
+    { id: 'CANCEL_DISCARD', label: 'Cancel Discard' },
+    { id: 'PASS', label: 'Pass' }
+  ], {
+    type: 'MONSTER_ABILITY',
+    step: 'LADDY_DISCARD_RESPONSE',
+    card_context: context,
+    discard_effect: effect
+  });
+  return true;
+}
+
+function can_laddy_discard(game, context, effect) {
+  const acting_player = game.players[context.player_id];
+  const laddy_id = context.player_id === 'p1' ? 'p2' : 'p1';
+  const laddy = game.players[laddy_id];
+  if (acting_player.player_id === laddy.player_id
+      || laddy.selected_monster?.id !== 'M019'
+      || (laddy.ability_counters.laddy_monolith_guard_uses || 0) < 1
+      || effect.laddy_response_resolved
+      || !card_database.techs.some(card => card.id === context.card_id)) {
+    return false;
+  }
+  const source = {
+    from_hand: false,
+    player_id: context.source_player_id || context.player_id,
+    zone_index: context.zone_index
+  };
+  const has_protected_target = get_effect_discard_targets(
+    game,
+    context.player_id,
+    source,
+    effect
+  ).some(target => (
+    target.zone === 'GEOMANCY'
+    || (target.zone === 'FIELD' && target.player_id === laddy_id)
+  ));
+  return has_protected_target;
+}
+
+function finish_laddy_discard_cancel(game, continuation) {
+  const context = continuation.card_context;
+  context.result.effects.push({ type: 'DISCARD_CANCELLED', card_id: 'M019' });
+  return advance_card_effects(game, context);
+}
+
 function resume_card_effect(game, interaction, options) {
   const context = interaction.continuation.context;
+  if (context.type === 'MUSHROOMIN_DAMAGE_EFFECT') {
+    context.interaction_continuation = {
+      ...(context.interaction_continuation || {}),
+      ...(interaction.continuation.played_attack
+        ? { played_attack: interaction.continuation.played_attack }
+        : {}),
+      ...(interaction.continuation.played_effect
+        ? { played_effect: interaction.continuation.played_effect }
+        : {}),
+      ...(interaction.continuation.card_effect
+        ? { card_effect: interaction.continuation.card_effect }
+        : {})
+    };
+  }
   const effect = context.current_effect;
   const player = game.players[context.player_id];
   const source = { from_hand: false, zone_index: context.zone_index };
   const option = options[0];
+  if (context.step === 'DISCARD_TARGET' && option.id === 'SKIP') {
+    game.pending_interaction = null;
+    return advance_card_effects(game, context);
+  }
   if (context.step === 'CHOOSE' || (context.step === 'ACTION_CHOICE' && option.id !== 'DONE')) {
     const actions = options.flatMap(choice => {
       const selected = effect.options.find(candidate => candidate.id === (choice.action_id || choice.id));
@@ -1829,14 +3281,14 @@ function resume_card_effect(game, interaction, options) {
       resolve: increase_resolve, speed: increase_speed };
     for (const selected of options) {
       const before = player.stats.current[selected.stat];
-      functions[selected.stat](player, effect.amount);
+      functions[selected.stat](player, effect.amount, game);
       const after = player.stats.current[selected.stat];
       context.result.effects.push({ type: 'STAT_CHANGE', stat: selected.stat, before, after, amount: after - before });
     }
   } else if (context.step === 'PAY_AMOUNT') {
     const before = player.stats.current[effect.resource];
     const bonus_sources = get_card_cost_bonus_sources(player, effect.resource);
-    if (!pay_card_cost(player, effect.resource, option.amount)) throw new Error('Payment became unaffordable.');
+    if (!pay_card_cost(player, effect.resource, option.amount, game)) throw new Error('Payment became unaffordable.');
     const paid = before - player.stats.current[effect.resource];
     context.values[effect.store] = paid;
     context.result.effects.push({ type: 'PAYMENT', resource: effect.resource, amount: paid,
@@ -1849,8 +3301,12 @@ function resume_card_effect(game, interaction, options) {
     const before = target.stats.current[option.stat];
     const functions = {
       power: decrease_power, resolve: decrease_resolve, speed: decrease_speed,
-      mana: (player, value) => spend_mana(player, Math.min(value, player.stats.current.mana)),
-      faith: (player, value) => spend_faith(player, Math.min(value, player.stats.current.faith))
+      mana: (player, value) => spend_mana(
+        player,
+        Math.min(value, player.stats.current.mana),
+        game
+      ),
+      faith: (player, value) => spend_faith(player, Math.min(value, player.stats.current.faith), game)
     };
     functions[option.stat](target, amount);
     context.result.effects.push({
@@ -1885,7 +3341,7 @@ function resume_card_effect(game, interaction, options) {
         if (!result.success) throw new Error(result.message);
         effect.progress.used_targets.push(option.index);
         context.result.effects.push({ type: 'SHUFFLE_ABODE', index: option.index });
-      } else if (action.effect.type === 'DISCARD') {
+      } else if (action.effect.type === 'DISCARD' && option.target) {
         context.current_effect = JSON.parse(JSON.stringify(action.effect));
         context.current_effect.remaining = context.current_effect.count;
         context.step = 'DISCARD_TARGET';
@@ -1906,7 +3362,7 @@ function resume_card_effect(game, interaction, options) {
     if (!result.success) throw new Error(result.message);
     context.result.effects.push({ type: 'TERRAFORM', index: effect.abode_index, alignment: option.alignment });
   } else if (context.step === 'MONSTER_ALIGNMENT') {
-    transmute_alignment(player, option.alignment);
+    transmute_alignment(player, option.alignment, game);
     context.result.effects.push({ type: 'ALIGNMENT', alignment: option.alignment });
   } else if (context.step === 'SHUFFLE_MATCHING_TARGET') {
     if (option.id !== 'DONE') {
@@ -1947,43 +3403,244 @@ function resume_card_effect(game, interaction, options) {
 
 function count_active_treasures(game) {
   return Object.values(game.players).reduce((total, player) => (
-    total + player.treasures.length + player.field_card_slots.filter(card => (
-      card && !card.is_face_down && card.sub_type === 'TREASURE'
-        && !player.treasures.some(treasure => treasure.instance_id === card.instance_id)
-    )).length
+    total + player.treasures.length
   ), 0);
 }
 
-function get_unsupported_start_of_turn_action(player) {
-  return player.treasures.find(card => card.effect_type === 'TURN_START_RESOURCE_CHOICE')
-    || player.field_card_slots.find(card => (
-    card && !card.is_face_down && card.effect_type === 'TURN_START_RESOURCE_CHOICE'
+function sync_sanctuary_resolve_bonuses(game) {
+  const sanctuaries = game.center_abode_slots.flatMap(abode => (
+    abode?.geomancy_on_top?.id === 'T037' ? [abode.geomancy_on_top] : []
   ));
-}
-
-function get_unsupported_end_of_turn_action(game, player_id) {
-  return game.center_abode_slots.find(slot => (
-    slot && slot.geomancy_on_top
-    && slot.geomancy_on_top.controller_id !== player_id
-    && slot.geomancy_on_top.params.end_turn_damage_scaling
-  ));
-}
-
-function activate_treasure(game, player, treasure) {
-  throw new Error(`Start-of-turn Treasure effect ${treasure.effect_type} is not implemented yet.`);
+  const sanctuary_bonuses = sanctuaries.map(sanctuary => ({
+    id: sanctuary.id,
+    source_instance_id: sanctuary.instance_id,
+    amount: sanctuary.params.exposed_global_stat_buff.amount,
+    remaining_uses: null
+  }));
+  let previous_total = 0;
+  let next_total = 0;
+  for (const player of Object.values(game.players)) {
+    const totals = apply_materialized_stat_bonus(
+      player,
+      'resolve',
+      'SANCTUARY',
+      sanctuary_bonuses
+    );
+    previous_total = totals.previous_total;
+    next_total = totals.next_total;
+  }
+  if (next_total !== previous_total) {
+    const amount = Math.abs(next_total - previous_total);
+    log_system_text(
+      game,
+      'SANCTUARY_BONUS',
+      next_total > previous_total
+        ? `Sanctuary is exposed: both Monsters gained ${amount} Resolve.`
+        : `Sanctuary is no longer exposed: both Monsters lost ${amount} Resolve.`
+    );
+  }
 }
 
 function resolve_start_of_turn_actions(game, player) {
-  const treasure = get_unsupported_start_of_turn_action(player);
-  if (treasure) {
-    activate_treasure(game, player, treasure);
+  resolve_monster_turn_counter_start_of_turn_effect(player);
+  resolve_mahoraga_start_of_turn_effect(game);
+  resolve_mushroomin_start_of_turn_effect(game);
+  resolve_laddy_start_of_turn_effect(game);
+  resolve_celestial_maiden_start_of_turn_effect(game);
+  resolve_hyper_speed_start_of_turn_effect(game);
+
+  const result = resolve_gilt_bronze_burner_start_of_turn_effect(game, player);
+  if (result.pending) return result;
+  return resolve_djinn_start_of_turn_effect(player);
+}
+
+function resolve_monster_turn_counter_start_of_turn_effect(player) {
+  if (player.selected_monster) {
+    player.ability_counters.own_turn_number
+      = (player.ability_counters.own_turn_number || 0) + 1;
   }
 }
 
-function resolve_end_of_turn_actions(game, player_id) {
-  if (get_unsupported_end_of_turn_action(game, player_id)) {
-    throw new Error('End-of-turn Geomancy effects are not implemented yet.');
+function resolve_mahoraga_start_of_turn_effect(game) {
+  for (const current_player of Object.values(game.players)) {
+    reset_mahoraga_spell_counter(current_player);
   }
+}
+
+function resolve_mushroomin_start_of_turn_effect(game) {
+  for (const player of Object.values(game.players)) {
+    reset_mushroomin_turn_counter(player);
+  }
+}
+
+function resolve_laddy_start_of_turn_effect(game) {
+  for (const player of Object.values(game.players)) {
+    reset_laddy_turn_counter(player);
+  }
+}
+
+function resolve_celestial_maiden_start_of_turn_effect(game) {
+  apply_celestial_maiden_turn_start(game, battle_heal);
+}
+
+function resolve_hyper_speed_start_of_turn_effect(game) {
+  for (const current_player of Object.values(game.players)) {
+    for (const treasure of current_player.treasures) {
+      if (treasure.id === 'T043') treasure.uses_remaining_this_turn = 1;
+    }
+  }
+}
+
+function resolve_gilt_bronze_burner_start_of_turn_effect(game, player) {
+  const burners = player.treasures.filter(card => (
+    card.id === 'T020' && card.effect_type === 'TURN_START_RESOURCE_CHOICE'
+  ));
+  if (burners.length > 0) {
+    request_gilt_bronze_burner_choice(game, player, burners, 0);
+    return { pending: true };
+  }
+  return { pending: false };
+}
+
+function resolve_djinn_start_of_turn_effect(player) {
+  return can_use_djinn_turn_start(player);
+}
+
+function can_use_djinn_turn_start(player) {
+  return (
+    player.selected_monster?.id === 'M008'
+    && (player.ability_counters.own_turn_number || 0) >= 2
+    && (player.ability_counters.djinn_wishes_used || 0)
+      < GAME_RULES.DJINN_MAX_WISHES_PER_BATTLE
+    && player.ability_counters.djinn_last_used_own_turn
+      !== (player.ability_counters.own_turn_number || 1) - 1
+  );
+}
+
+function request_gilt_bronze_burner_choice(game, player, burners, next_index) {
+  const burner = burners[next_index];
+  if (!burner) throw new Error('Gilt-Bronze Burner continuation is missing its Treasure.');
+  request_choice(game, player.player_id, burner.params.choices.map(resource => ({
+    id: resource,
+    label: resource
+  })), {
+    type: 'START_OF_TURN_TREASURE',
+    step: 'GILT_BRONZE_BURNER',
+    card_instance_id: burner.instance_id,
+    burner_instance_ids: burners.map(card => card.instance_id),
+    next_index
+  });
+}
+
+function resume_spell_after_mahoraga(game, continuation) {
+  const player = game.players[continuation.player_id];
+  const card = player.field_card_slots[continuation.zone_index];
+  if (!card || card.instance_id !== continuation.card_instance_id || card.sub_type !== 'SPELL') {
+    throw new Error('Mahoraga Spell continuation could not find the original Spell.');
+  }
+  if (is_choice_effect(card)) {
+    begin_choice_card(
+      game,
+      continuation.player_id,
+      card,
+      { from_hand: false, zone_index: continuation.zone_index },
+      continuation.payment,
+      continuation.values || {}
+    );
+    return { success: true, state_changed: true };
+  }
+  const effect_result = resolve_card_effect(game, continuation.player_id, card);
+  if (effect_result.type === 'DAMAGE' && effect_result.damage?.pending) {
+    game.pending_interaction.continuation.played_effect = {
+      player_id: continuation.player_id,
+      zone_index: continuation.zone_index,
+      effect_result: { ...effect_result, payment: continuation.payment }
+    };
+    return { success: true, state_changed: true };
+  }
+  finish_card_play(game, continuation.player_id, continuation.zone_index, 'PLAY_EFFECT', {
+    ...effect_result,
+    payment: continuation.payment
+  });
+  check_battle_end(game);
+  return { success: true, state_changed: true, effect_result };
+}
+
+function complete_battle_end_turn(game, player_id) {
+  const next_player_id = player_id === 'p1' ? 'p2' : 'p1';
+  expire_turn_stat_bonuses(game);
+  game.active_player_id = next_player_id;
+  game.current_battle_turn_number += 1;
+  const draw_result = draw_at_battle_turn_start(game, next_player_id);
+  return { success: true, state_changed: true, draw_result };
+}
+
+function finalize_battle_turn(game, player_id) {
+  const player = game.players[player_id];
+  for (let index = 0; index < player.hand_cards.length; index += 1) {
+    const validation = validate_tech_discard(game, {
+      zone: 'HAND', player_id, index
+    });
+    if (!validation.success) return validation;
+  }
+  while (player.hand_cards.length > 0) {
+    const discarded = discard_tech(game, {
+      zone: 'HAND', player_id, index: 0
+    });
+    if (!discarded.success) return discarded;
+  }
+  return resolve_end_of_turn_actions(game, player_id);
+}
+
+function resolve_spiral_storms(game, ending_player_id, storms, next_index = 0) {
+  while (next_index < storms.length) {
+    const storm = storms[next_index];
+    const source_id = storm.controller_id;
+    const amount = count_active_treasures(game);
+    const details = {
+      amount,
+      defer_battle_end: true,
+      damage_bonuses: []
+    };
+    const damage = resolve_damage(game, 'SPELL', source_id, ending_player_id, details);
+    const end_turn_continuation = {
+      ending_player_id,
+      storms,
+      next_index: next_index + 1,
+      source_id,
+      card_instance_id: storm.instance_id
+    };
+    if (damage?.pending) {
+      game.pending_interaction.continuation.end_turn_continuation = end_turn_continuation;
+      return { success: true, state_changed: true, pending: true };
+    }
+    log_action(game, game.players[source_id], 'SPIRAL_STORM_DAMAGE', {}, {
+      target_id: ending_player_id,
+      damage,
+      card_instance_id: storm.instance_id,
+      damage_bonuses: details.damage_bonuses
+    });
+    check_battle_end(game);
+    if (game.current_phase !== GAME_PHASES.BATTLE) {
+      return { success: true, state_changed: true, battle_ended: true };
+    }
+    next_index += 1;
+  }
+  return complete_battle_end_turn(game, ending_player_id);
+}
+
+function resolve_end_of_turn_actions(game, player_id) {
+  return resolve_spiral_storm_end_of_turn_effect(game, player_id);
+}
+
+function resolve_spiral_storm_end_of_turn_effect(game, player_id) {
+  const storms = game.center_abode_slots.flatMap(slot => (
+    slot?.geomancy_on_top?.id === 'T036'
+    && slot.geomancy_on_top.controller_id !== player_id
+      ? [slot.geomancy_on_top]
+      : []
+  ));
+  return resolve_spiral_storms(game, player_id, storms);
 }
 
 function get_battle_turn_draw_count(player) {
@@ -2003,8 +3660,10 @@ function get_battle_turn_draw_count(player) {
 }
 
 function draw_battle_cards(game, player_id, count, draw_modifiers, previously_drawn, card_context) {
+  const player = game.players[player_id];
   return draw_from_heart(game, player_id, count, draw_modifiers, {
     previously_drawn,
+    on_card_drawn: () => apply_automobile_draw_effect(game, player),
     on_vitality_loss: (vitality_before, remaining, drawn_count) => (
       vitality_before > 0 && request_ichor(game, player_id, {
         type: 'DRAW', player_id, remaining, draw_modifiers,
@@ -2014,13 +3673,45 @@ function draw_battle_cards(game, player_id, count, draw_modifiers, previously_dr
   });
 }
 
-function draw_at_battle_turn_start(game, player_id) {
+function apply_automobile_draw_effect(game, player) {
+  if (player.selected_monster?.id !== 'M020') return false;
+  gain_mana(player, 1, game);
+  if (player.stats.current.mana < GAME_RULES.AUTOMOBILE_MAX_DRAW_LIMIT) return false;
+  const lost_mana = player.stats.current.mana;
+  if (!spend_mana(player, lost_mana, game)) {
+    throw new Error('Automobile overload could not spend its Mana.');
+  }
+  player.flags.automobile_overload_turn = game.current_battle_turn_number;
+  const damage = resolve_damage(game, 'VITALITY_LOSS', player.player_id, player.player_id, {
+    amount: lost_mana,
+    defer_battle_end: true,
+    damage_bonuses: []
+  });
+  log_action(game, player, 'AUTOMOBILE_OVERLOAD', {}, {
+    mana_lost: lost_mana,
+    vitality_lost: damage?.pending ? lost_mana : damage
+  });
+  return true;
+}
+
+function draw_at_battle_turn_start(game, player_id, options = {}) {
   const player = game.players[player_id];
   const draw_count = get_battle_turn_draw_count(player);
   if (!Number.isInteger(draw_count) || draw_count < 0) {
     throw new RangeError('Battle turn start draw count must be a non-negative integer.');
   }
-  resolve_start_of_turn_actions(game, player);
+  const start_effect = options.turn_start_resumed
+    ? Boolean(options.djinn_available)
+    : resolve_start_of_turn_actions(game, player);
+  if (start_effect?.pending) return start_effect;
+  if (!options.djinn_resolved
+      && start_effect) {
+    request_choice(game, player_id, [
+      { id: 'DRAW', label: 'Normal draw' },
+      { id: 'WISH', label: 'Use Wish' }
+    ], { type: 'MONSTER_ABILITY', step: 'DJINN_DRAW' });
+    return { pending: true };
+  }
   const vitality_before = player.stats.current.vitality;
   const active_modifiers = player.draw_modifiers.filter(modifier => (
     modifier.target === 'TURN_START_DRAW' && modifier.remaining_uses !== 0
@@ -2041,6 +3732,12 @@ function draw_at_battle_turn_start(game, player_id) {
   player.draw_modifiers = player.draw_modifiers.filter(modifier => (
     modifier.target !== 'TURN_START_DRAW' || modifier.remaining_uses !== 0
   ));
+  if (player.flags.automobile_overload_turn === game.current_battle_turn_number
+      && game.pending_interaction === null
+      && game.active_player_id === player_id) {
+    player.flags.automobile_overload_turn = null;
+    return finalize_battle_turn(game, player_id);
+  }
   if (game.current_phase === GAME_PHASES.BATTLE && player.stats.current.vitality < vitality_before) {
     check_battle_end(game);
   }
@@ -2053,6 +3750,10 @@ module.exports = {
   attack, deal_attack_damage, check_battle_end,
   expire_turn_stat_bonuses,
   request_choice, request_number_choice, validate_number_choice, open_response_window, resolve_battle_choice,
+  begin_counter_response_window, begin_damage_resolution, resume_counter_continuation,
+  request_monster_stat_choices, begin_mimic_battle_start, begin_attack_declaration_ability,
+  resolve_battle_start_actions,
+  resume_spell_after_mahoraga,
   resolve_damage, deal_spell_damage, validate_effect_card,
   resolve_card_effect, get_battle_card_options, get_activatable_field_slots,
   finish_card_play, finish_attack_play, fill_abode,
@@ -2061,6 +3762,8 @@ module.exports = {
   is_choice_effect, begin_choice_card, discard_with_triggers, count_active_treasures,
   begin_monster_ability,
   has_implemented_treasure, validate_card_effects,
-  get_unsupported_start_of_turn_action, get_unsupported_end_of_turn_action, resolve_end_of_turn_actions,
+  resolve_end_of_turn_actions, complete_battle_end_turn,
+  finalize_battle_turn,
+  sync_sanctuary_resolve_bonuses, resolve_spiral_storms,
   get_battle_turn_draw_count, draw_at_battle_turn_start
 };

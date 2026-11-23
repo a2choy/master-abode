@@ -62,6 +62,10 @@ test('secret room supports mirror selection, custom Raising, and regular deck bu
   assert.equal(game.current_phase, GAME_PHASES.RAISING);
   assert.equal(game.players.p1.selected_monster.id, game.players.p2.selected_monster.id);
   assert.notStrictEqual(game.players.p1.selected_monster, game.players.p2.selected_monster);
+  for (const player_id of ['p1', 'p2']) {
+    assert.equal(game.players[player_id].stats.current.mana, 99);
+    assert.equal(game.players[player_id].stats.current.faith, 99);
+  }
   assert.equal(game.river_cards.length, card_database.techs.length);
   assert.equal(game.item_market_cards.length, card_database.items.length);
 

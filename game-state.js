@@ -8,13 +8,16 @@ const GAME_PHASES = Object.freeze({
   RAISING: 'RAISING',
   DECK_BUILDING: 'DECK_BUILDING',
   BATTLE: 'BATTLE',
+  BATTLE_RESULTS: 'BATTLE_RESULTS',
   MATCH_COMPLETE: 'MATCH_COMPLETE'
 });
 
 function create_player_state(player_id) {
   return {
     player_id,
-    name: player_id,
+    name: player_id === 'p1'
+      ? GAME_RULES.DEFAULT_PLAYER_NAMES[0]
+      : GAME_RULES.DEFAULT_PLAYER_NAMES[1],
     is_ready: false,
     selected_monster: null,
     offered_monster_cards: [],
@@ -90,7 +93,15 @@ function create_player_state(player_id) {
     draw_modifiers: [],
     action_bonuses: [],
     temporary_stat_modifiers: [],
-    flags: {}
+    bonus_heart_card_instance_id: null,
+    inter_battle_level_up_completed: false,
+    ability_counters: {},
+    flags: {
+      spell_play_blocked_turn: null,
+      damage_taken_turn: null,
+      damage_blocked_turn: null,
+      automobile_overload_turn: null
+    }
   };
 }
 
@@ -115,7 +126,9 @@ function create_game() {
       xp_cost_level_up: GAME_RULES.XP_COST_LEVEL_UP,
       xp_cost_draft_river_discard: GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD,
       xp_cost_transmutation_full: GAME_RULES.XP_COST_TRANSMUTATION_FULL,
-      xp_cost_transmutation_alignment: GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT
+      xp_cost_transmutation_alignment: GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT,
+      moai_max_activations_per_battle: GAME_RULES.MOAI_MAX_ACTIVATIONS_PER_BATTLE,
+      moai_min_turn_gap: GAME_RULES.MOAI_MIN_TURN_GAP
     },
     players: {
       p1: create_player_state('p1'),
@@ -137,13 +150,19 @@ function create_game() {
     item_market_cards: [],
     item_discard_pile: [],
     current_battle_turn_number: 0,
+    battle_water_alignment_count: null,
+    pending_ayuyu_player_ids: [],
+    pending_mimic_player_ids: [],
     abode_deck: [],
     abode_discard_pile: [],
     center_abode_slots: Array(GAME_RULES.CENTER_ABODE_COUNT).fill(null),
     battle_order_reason: null,
+    next_battle_first_player_id: null,
     deck_building_mode: null,
     bonus_draft_player_id: null,
     bonus_draft_completed: false,
+    last_battle_winner_player_id: null,
+    last_battle_loser_player_id: null,
     battle_order_chooser_player_id: null,
     battle_order_choice_completed: false,
     pending_interaction: null,

@@ -118,7 +118,7 @@ const StatChoicePrompt = ({ interaction, onResolve }) => (
 
 const TreasureAlignmentPrompt = ({ interaction, onResolve }) => (
   <>
-    <h2 style={{ margin: 0 }}>CHOOSE ALIGNMENT</h2>
+    <h2 style={{ margin: 0 }}>Select Alignment</h2>
     <div>Choose the alignment represented by {interaction.card.name}.</div>
     {interaction.alignments.map(alignment => (
       <button key={alignment} onClick={() => onResolve({ alignment })}>
@@ -453,17 +453,6 @@ const MonsterAbilityPrompt = ({ interaction, onResolve }) => {
         <button onClick={() => onResolve({ choice: 'decrease' })}>
           Deal {interaction.amount} less Spell damage
         </button>
-      </>
-    );
-  }
-
-  if (interaction.type === 'HYPER_SPEED_CHOICE') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>HYPER-SPEED</h2>
-        <div>Roll a d20 to try to negate this damage?</div>
-        <button onClick={() => onResolve({ choice: 'ROLL' })}>Roll</button>
-        <button onClick={() => onResolve({ choice: 'PASS' })}>Take the damage</button>
       </>
     );
   }

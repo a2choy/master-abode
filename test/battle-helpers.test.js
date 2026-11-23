@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { create_game, GAME_PHASES } = require('../game-state');
 const { create_player_state_view } = require('../state-view');
 const { handle_deck_building_action } = require('../phases/deck-building-phase');
+const { handle_battle_results_action } = require('../phases/battle-results-phase');
 const { gain_faith, spend_faith, pay_card_cost } = require('../player-statistics');
 const {
   terraform_abode,
@@ -289,7 +290,7 @@ test('declining Ichor retains it and completes the Battle without re-prompting',
   player.stats.current.vitality = 1;
   assert.deepEqual(resolve_damage(game, 'VITALITY_LOSS', 'p1', 'p2', { amount: 3 }), { pending: true });
   assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'NO' }).success, true);
-  assert.equal(game.current_phase, GAME_PHASES.DECK_BUILDING);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
   assert.equal(game.match_wins_by_player_id.p1, 1);
   assert.equal(player.inventory_items.length, 2);
   assert.equal(game.item_discard_pile.length, 0);
@@ -313,7 +314,7 @@ test('declining Ichor finalizes the interrupted Attack before the match ends', t
     cardIndex: 0, zoneIndex: 0, faceUp: true
   }).success, true);
   assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'NO' }).success, true);
-  assert.equal(game.current_phase, GAME_PHASES.MATCH_COMPLETE);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
   assert.equal(game.players.p1.stats.current.vitality, 1);
   assert.equal(game.players.p1.field_card_slots[0], null);
   assert.equal(game.players.p1.reliquary_cards[0].id, 'T049');
@@ -526,7 +527,7 @@ test('simultaneous defeat restores base stats and returns every card to its owne
   game.players.p1.stats.current.vitality = -1;
   game.players.p2.stats.current.vitality = 0;
   assert.deepEqual(check_battle_end(game), { status: 'draw', winner_id: null });
-  assert.equal(game.current_phase, GAME_PHASES.DECK_BUILDING);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
   assert.deepEqual(game.match_wins_by_player_id, { p1: 0, p2: 0 });
   assert.equal(game.players.p1.stats.current.vitality, 10);
   assert.equal(game.players.p2.stats.current.vitality, 10);
@@ -549,6 +550,7 @@ test('a drawn Battle returns both players to deck building and starts a fresh Ba
     }));
   }
   check_battle_end(game);
+  assert.equal(handle_battle_results_action(game, 'p1', 'CONTINUE').success, true);
   for (const player_id of ['p1', 'p2']) {
     const heart = game.players[player_id].draft_pool_cards;
     assert.equal(handle_deck_building_action(game, player_id, 'SUBMIT_DECK', { heart, sideboard: [] }).success, true);
@@ -572,7 +574,7 @@ test('deck-out Vitality loss is not clamped and a lethal turn-start draw ends th
   game.players.p1.stats.current.vitality = 1;
   game.players.p1.reliquary_cards = [{ id: 'T002', instance_id: 'p1-card', owner_id: 'p1' }];
   draw_at_battle_turn_start(game, 'p1');
-  assert.equal(game.current_phase, GAME_PHASES.DECK_BUILDING);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
   assert.equal(game.match_wins_by_player_id.p2, 1);
 });
 
@@ -581,7 +583,7 @@ test('defeat records wins and ends the match at the required number', () => {
   game.match_wins_by_player_id.p1 = 1;
   game.players.p2.stats.current.vitality = 0;
   assert.deepEqual(check_battle_end(game), { status: 'match_complete', winner_id: 'p1' });
-  assert.equal(game.current_phase, GAME_PHASES.MATCH_COMPLETE);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
   assert.equal(game.match_winner_player_id, 'p1');
   assert.equal(game.match_wins_by_player_id.p1, 2);
 });
@@ -592,7 +594,96 @@ test('a Battle win does not silently skip the loser inter-Battle choices', () =>
   assert.deepEqual(check_battle_end(game), { status: 'battle_complete', winner_id: 'p1' });
   assert.equal(game.match_wins_by_player_id.p1, 1);
   assert.equal(game.bonus_draft_player_id, 'p2');
+  assert.equal(handle_battle_results_action(game, 'p1', 'CONTINUE').success, true);
   assert.equal(handle_deck_building_action(game, 'p1', 'SUBMIT_DECK', {
     heart: [], sideboard: []
-  }).error_code, 'INTER_BATTLE_CHOICES_NOT_IMPLEMENTED');
+  }).error_code, 'INTER_BATTLE_CHOICES_INCOMPLETE');
+});
+
+test('the Battle loser drafts, levels up, chooses order, and includes the bonus card', () => {
+  const game = battle_game();
+  const loser = game.players.p2;
+  game.players.p2.stats.current.vitality = 0;
+  game.river_cards = [{
+    ...structuredClone(card_database.techs.find(card => card.id === 'T013')),
+    instance_id: 'bonus-card', owner_id: 'p1'
+  }];
+  check_battle_end(game);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
+  assert.equal(game.last_battle_winner_player_id, 'p1');
+  assert.equal(game.last_battle_loser_player_id, 'p2');
+  assert.deepEqual(game.match_wins_by_player_id, { p1: 1, p2: 0 });
+  assert.equal(handle_battle_results_action(game, 'p1', 'CONTINUE').success, true);
+
+  assert.equal(handle_deck_building_action(game, 'p1', 'DRAFT_BONUS_CARD', {
+    source: 'river', index: 0
+  }).error_code, 'INVALID_BONUS_DRAFT_PLAYER');
+  assert.equal(handle_deck_building_action(game, 'p2', 'DRAFT_BONUS_CARD', {
+    source: 'river', index: 0
+  }).success, true);
+  assert.equal(handle_deck_building_action(game, 'p2', 'DRAFT_BONUS_CARD', {
+    source: 'riverDeck', index: 0
+  }).error_code, 'BONUS_DRAFT_COMPLETED');
+  assert.equal(handle_deck_building_action(game, 'p2', 'LEVEL_UP', {
+    stat: 'speed'
+  }).success, true);
+  assert.equal(handle_deck_building_action(game, 'p2', 'LEVEL_UP', {
+    stat: 'power'
+  }).error_code, 'BONUS_LEVEL_UP_COMPLETED');
+  assert.equal(handle_deck_building_action(game, 'p2', 'CHOOSE_BATTLE_ORDER', {
+    go_first: true
+  }).success, true);
+  assert.equal(handle_deck_building_action(game, 'p2', 'CHOOSE_BATTLE_ORDER', {
+    go_first: false
+  }).error_code, 'BATTLE_ORDER_CHOICE_COMPLETED');
+  assert.equal(loser.bonus_heart_card_instance_id, 'bonus-card');
+  assert.equal(loser.inter_battle_level_up_completed, true);
+  assert.equal(game.next_battle_first_player_id, 'p2');
+
+  for (const [player_id, player] of Object.entries(game.players)) {
+    const required_size = player_id === 'p2'
+      ? GAME_RULES.MIN_MONSTER_HEART_SIZE + 1
+      : GAME_RULES.MIN_MONSTER_HEART_SIZE;
+    while (player.draft_pool_cards.length < required_size) {
+      const index = player.draft_pool_cards.length;
+      player.draft_pool_cards.push({
+        ...structuredClone(card_database.techs[index]),
+        instance_id: `${player_id}-heart-${index}`,
+        owner_id: player_id
+      });
+    }
+  }
+  assert.equal(handle_deck_building_action(game, 'p2', 'SUBMIT_DECK', {
+    heart: game.players.p2.draft_pool_cards.filter(card => card.instance_id !== 'bonus-card'),
+    sideboard: game.players.p2.draft_pool_cards.filter(card => card.instance_id === 'bonus-card')
+  }).error_code, 'BONUS_CARD_REQUIRED');
+  assert.equal(handle_deck_building_action(game, 'p1', 'SUBMIT_DECK', {
+    heart: game.players.p1.draft_pool_cards,
+    sideboard: []
+  }).success, true);
+  assert.equal(handle_deck_building_action(game, 'p2', 'SUBMIT_DECK', {
+    heart: game.players.p2.draft_pool_cards,
+    sideboard: []
+  }).success, true);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE);
+  assert.equal(game.active_player_id, 'p2');
+  assert.equal(game.players.p2.stats.battle_base.speed, 1);
+});
+
+test('ending a completed match resets the game and preserves player names', () => {
+  const game = battle_game();
+  game.players.p1.name = 'Kai';
+  game.players.p2.name = 'Eureka';
+  game.match_wins_by_player_id.p1 = 1;
+  game.players.p2.stats.current.vitality = 0;
+  check_battle_end(game);
+
+  assert.equal(handle_battle_results_action(game, 'p1', 'CONTINUE').error_code, 'MATCH_COMPLETE');
+  assert.equal(handle_battle_results_action(game, 'p1', 'END_GAME').success, true);
+  assert.equal(game.current_phase, GAME_PHASES.MONSTER_SELECTION);
+  assert.deepEqual(game.match_wins_by_player_id, { p1: 0, p2: 0 });
+  assert.equal(game.players.p1.name, 'Kai');
+  assert.equal(game.players.p2.name, 'Eureka');
+  assert.equal(game.players.p1.offered_monster_cards.length, 3);
+  assert.equal(game.players.p2.offered_monster_cards.length, 3);
 });

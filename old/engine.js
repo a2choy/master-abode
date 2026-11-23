@@ -921,14 +921,14 @@ const resolve_custom_card_effect = (state, player, card, opponent, opponentId, o
     case "handle_nazaar": // Nazaar
     case "handle_abjuration_field": // Abjuration Field
     case "handle_bomb_trap": // Bomb Trap
-    case "handle_bait_trap": // Bait Trap G
+    case "handle_bait_trap": // Bait Trap
     case "handle_counter_attack": // Counter Attack
       push_log(state, 'responseWindowOnly', { cardName: card.name }, player.id);
       break;
     case "handle_adrenaline": // Adrenaline
       push_log(state, 'damageResponseOnly', { cardName: card.name }, player.id);
       break;
-    case "handle_mana_burn": { // Mana Burn?
+    case "handle_mana_burn": { // Mana Burn
       const drainAmount = Math.max(0, (options.paidMana || 0) - 2);
       queue_pending_interaction(state, 'MANA_BURN_STAT_CHOICE', player.id, {
         card,
@@ -966,7 +966,7 @@ const resolve_custom_card_effect = (state, player, card, opponent, opponentId, o
       });
       return null;
     }
-    case "handle_necromancy": { // Necromancy x10
+    case "handle_necromancy": { // Necromancy
       const reliquaryCount = player.reliquary.length;
       options.spellDamageLogged = true;
       return deal_spell_damage(state, player, card, opponentId, reliquaryCount);
@@ -1695,7 +1695,7 @@ const activate_counter = (state, playerId, counterIndex) => {
       }
       break;
     }
-    case 'handle_bait_trap': { // Bait Trap G
+    case 'handle_bait_trap': { // Bait Trap
       const damage = roll_dice_for_player(player, 8, 1)[0].value;
       deal_damage(state, interaction.sourcePlayerId, damage, 'SPELL', { sourceId: playerId });
       push_log(state, 'counterDamage', {

@@ -275,7 +275,7 @@ const cards = {
       logKey: "T010",
     },
     {
-      id: "T011", name: "Bait Trap G", subType: "COUNTER",
+      id: "T011", name: "Bait Trap", subType: "COUNTER",
       effectType: "CUSTOM_HANDLER", handlerName: "handle_bait_trap",
       logKey: "T011",
     },
@@ -380,7 +380,7 @@ const cards = {
       logKey: "T031",
     },
     {
-      id: "T032", name: "Mana Burn?", subType: "SPELL", cost: { mana: "variable" },
+      id: "T032", name: "Mana Burn", subType: "SPELL", cost: { mana: "variable" },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_mana_burn",
       logKey: "T032",
     },
@@ -448,7 +448,7 @@ const cards = {
       logKey: "T042",
     },
     {
-      id: "T044", name: "Necromancy x10", subType: "SPELL", cost: { mana: 10, discountScaling: "reliquary_size" },
+      id: "T044", name: "Necromancy", subType: "SPELL", cost: { mana: 10, discountScaling: "reliquary_size" },
       effectType: "CUSTOM_HANDLER", handlerName: "handle_necromancy",
       logKey: "T044",
     },

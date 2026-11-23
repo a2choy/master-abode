@@ -465,6 +465,31 @@ test('secret Raising applies purchased Votive Figure to each Fragrance trigger',
   assert.ok(events.every(entry => entry.text.includes('+ 2 from Votive Figure')));
 });
 
+test('the item market does not refill after purchases in the final Raising round', () => {
+  const game = create_raising_game();
+  const player = game.players.p1;
+  player.gold_amount = 100;
+  game.current_raising_round_number = GAME_RULES.RAISING_ROUNDS_PER_SEASON;
+  game.item_market_cards = card_database.items
+    .slice(0, GAME_RULES.RAISING_MARKET_SIZE)
+    .map((item, index) => ({ ...structuredClone(item), instance_id: `market-${index}` }));
+  game.item_deck = card_database.items
+    .slice(0, 5)
+    .map((item, index) => ({ ...structuredClone(item), instance_id: `deck-${index}` }));
+
+  const result = handle_raising_action(game, 'p1', 'BUY_ITEM', { index: 0 });
+  assert.equal(result.success, true);
+  assert.equal(game.item_market_cards.length, GAME_RULES.RAISING_MARKET_SIZE - 1);
+  assert.equal(game.item_deck.length, 5);
+
+  game.active_player_id = 'p2';
+  assert.equal(handle_raising_action(game, 'p2', 'END_TURN').success, true);
+  assert.equal(game.current_season_number, 2);
+  assert.equal(game.current_raising_round_number, 1);
+  assert.equal(game.item_market_cards.length, GAME_RULES.RAISING_MARKET_SIZE);
+  assert.equal(game.item_deck.length, 0);
+});
+
 test('a Fragrance already owned at the first Season triggers after either Raising setup', () => {
   for (const secret of [false, true]) {
     const game = create_game();
@@ -701,6 +726,41 @@ test('drafting items reject empty sources, invalid selections, and Battle withou
   }
 });
 
+test('Looking Glass can only draft from the top 10 River Deck cards', () => {
+  const game = create_raising_game();
+  const player = game.players.p1;
+  player.inventory_items.push(structuredClone(
+    card_database.items.find(item => item.id === 'I007')
+  ));
+  game.river_deck = card_database.techs
+    .slice(0, 12)
+    .map((card, index) => ({
+      ...structuredClone(card),
+      instance_id: `looking-glass-${index}`
+    }));
+  const before = structuredClone(game);
+
+  assert.equal(
+    handle_raising_action(game, 'p1', 'USE_ITEM', {
+      index: 0,
+      selected_indices: [10]
+    }).error_code,
+    'INVALID_RIVER_DECK_SELECTION'
+  );
+  assert.deepEqual(game, before);
+
+  const tenth_card = game.river_deck[9];
+  const result = handle_raising_action(game, 'p1', 'USE_ITEM', {
+    index: 0,
+    selected_indices: [9]
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.drafted_card.instance_id, tenth_card.instance_id);
+  assert.equal(game.river_deck[9].instance_id, 'looking-glass-10');
+  assert.equal(player.draft_pool_cards.at(-1), tenth_card);
+  assert.equal(player.inventory_items.length, 0);
+});
+
 test('Diamond Pickaxe sets Work fatigue to one without rolling a fatigue die', t => {
   for (const has_pickaxe of [false, true]) {
     const game = create_raising_game();
@@ -925,7 +985,7 @@ test('Funny Flower can end Battle when lowering maximum Vitality to zero', () =>
   game.rules.enable_battle_consumables = true;
   assert.equal(handle_battle_action(game, 'p1', 'USE_ITEM', { index: 0, stat: 'maximum_vitality' }).success, true);
   assert.equal(game.match_wins_by_player_id.p2, 1);
-  assert.equal(game.current_phase, GAME_PHASES.DECK_BUILDING);
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
   assert.equal(player.stats.current.vitality, 0);
   assert.equal(game.item_discard_pile.at(-1).id, 'I016');
 });

@@ -184,7 +184,8 @@ const CardTileGrid = ({
   onConfirm,
   renderFooter,
   confirmLabel = 'Confirm selection',
-  resetKey
+  resetKey,
+  layout = 'grid'
 }) => {
   const cardsIdentity = JSON.stringify([resetKey, cards.map(entry => entry.key)]);
   const [internalSelectionState, setInternalSelectionState] = useState({
@@ -233,11 +234,12 @@ const CardTileGrid = ({
   return (
     <>
       <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 100px))',
+        display: layout === 'horizontal' ? 'flex' : 'grid',
+        ...(layout === 'horizontal'
+          ? { flexDirection: 'row', flexWrap: 'nowrap', overflowX: 'auto' }
+          : { gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 100px))', overflowY: 'auto' }),
         gap: '8px',
         justifyContent: 'center',
-        overflowY: 'auto',
         maxHeight: '60vh',
         width: '100%',
         padding: '4px',

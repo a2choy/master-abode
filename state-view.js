@@ -18,6 +18,38 @@ function create_waiting_state_view(player_id) {
   };
 }
 
+function get_deck_search_view(game, player_id, continuation, options, selection) {
+  const search_sources = {
+    SEARCH_HEART: game.players[player_id].monster_heart_cards,
+    DJINN_SEARCH: game.players[player_id].monster_heart_cards,
+    MIMIC_HEART: game.players[player_id].monster_heart_cards,
+    COUNTER_ATTACK_SEARCH: game.players[player_id].monster_heart_cards,
+    MOAI_RELIQUARY: game.players[player_id].reliquary_cards
+  };
+  const step = continuation.type === 'CARD_EFFECT'
+    ? continuation.context.step
+    : continuation.step;
+  const source_cards = search_sources[step];
+  if (!source_cards) return null;
+  return {
+    title: step === 'MOAI_RELIQUARY'
+      ? 'Search your Reliquary'
+      : step === 'COUNTER_ATTACK_SEARCH' ? 'Choose an Attack' : 'Search your Heart',
+    presentation: 'CARD_TILES',
+    options: options
+      .filter(option => option.id !== 'SKIP')
+      .map(option => ({
+        id: option.id,
+        card: {
+          ...source_cards[option.index],
+          is_face_down: false
+        }
+      })),
+    selection,
+    cancel_option: options.find(option => option.id === 'SKIP') || null
+  };
+}
+
 function create_player_state_view(game, requesting_player_id) {
   const view = clone_value(game);
   const opponent_player_id = requesting_player_id === 'p1' ? 'p2' : 'p1';
@@ -31,7 +63,8 @@ function create_player_state_view(game, requesting_player_id) {
     .map(() => ({ hidden: true }));
   opponent_player.field_card_slots = opponent_player.field_card_slots
     .map(card => card && card.is_face_down ? { is_face_down: true } : card);
-  if (view.current_phase === GAME_PHASES.DECK_BUILDING && view.deck_building_mode === 'INTER_BATTLE') {
+  if ((view.current_phase === GAME_PHASES.DECK_BUILDING && view.deck_building_mode === 'INTER_BATTLE')
+      || view.current_phase === GAME_PHASES.BATTLE_RESULTS) {
     opponent_player.draft_pool_cards = opponent_player.draft_pool_cards.map(() => ({ hidden: true }));
   }
   if (view.current_phase === GAME_PHASES.BATTLE) {
@@ -65,12 +98,13 @@ function create_player_state_view(game, requesting_player_id) {
   if (view.pending_interaction && view.pending_interaction.type === 'BATTLE_CHOICE') {
     const { type, player_id, options, selection, number, continuation } = view.pending_interaction;
     view.pending_interaction = { type, player_id };
-    if ((continuation.type === 'MONSTER_ABILITY' && continuation.step === 'DEVA_TARGET')
+    if ((continuation.type === 'MONSTER_ABILITY'
+        && ['DEVA_TARGET', 'HORANGI_ATTACK'].includes(continuation.step))
         || (continuation.type === 'CARD_EFFECT'
         && (['DISCARD_TARGET', 'TERRAFORM_TARGET', 'SHUFFLE_ALIGNMENT_TARGET', 'SHUFFLE_ABODE_TARGET', 'SHUFFLE_MATCHING_TARGET']
           .includes(continuation.context.step)
-          || (continuation.context.step === 'ACTION_CHOICE' && options.every(option => (
-            option.id === 'DONE' || option.target || (option.action_id && Number.isInteger(option.index))
+          || (continuation.context.step === 'ACTION_CHOICE' && options.some(option => (
+            option.target || Number.isInteger(option.index)
           )))))) {
       view.pending_interaction.presentation = 'BOARD_TARGETS';
     }
@@ -80,7 +114,61 @@ function create_player_state_view(game, requesting_player_id) {
         view.pending_interaction.presentation = 'YES_NO';
       }
       if (continuation.type === 'MONSTER_ABILITY') {
-        view.pending_interaction.title = continuation.step === 'SLEYEME_ALIGNMENT' ? 'Change Alignment' : 'Terraform';
+        if (continuation.step === 'SLEYEME_ALIGNMENT') {
+          view.pending_interaction.title = 'Change Alignment';
+        } else if (continuation.step === 'HORANGI_ATTACK') {
+          view.pending_interaction.title = 'Hunting Eyes';
+          view.pending_interaction.presentation = 'BOARD_TARGETS';
+        } else if (continuation.step === 'SEA_CREATURE_ATTACK') {
+          view.pending_interaction.title = 'Tidal Rave';
+          view.pending_interaction.presentation = 'YES_NO';
+        } else if (continuation.step === 'DJINN_DRAW') {
+          view.pending_interaction.title = 'Djinn Wish';
+        } else if (continuation.step === 'DJINN_WISH') {
+          view.pending_interaction.title = 'Choose a Wish';
+        } else if (continuation.step === 'MOAI_DISCARD') {
+          view.pending_interaction.title = 'Discard a Field Card';
+        } else if (continuation.step === 'MOAI_FIELD') {
+          view.pending_interaction.title = 'Choose a Field Slot';
+        } else if (continuation.step === 'MIMIC_FIELD') {
+          view.pending_interaction.title = 'Choose a Field Slot';
+        } else if (continuation.step === 'LADDY_DISCARD_RESPONSE') {
+          view.pending_interaction.title = '';
+        } else if (
+          continuation.step === 'DEVA_TARGET'
+          || continuation.step === 'DEVA_ALIGNMENT'
+        ) {
+          view.pending_interaction.title = 'Terraform';
+        } else {
+          view.pending_interaction.title = 'Monster Ability';
+        }
+      }
+      if (continuation.type === 'MONSTER_STAT_CHOICE') {
+        view.pending_interaction.title = `Monster Level Up (${continuation.remaining} remaining)`;
+      }
+      if (continuation.type === 'COUNTER_RESPONSE') {
+        view.pending_interaction.title = continuation.timing === 'CARD_PLAY'
+          ? 'Respond to Card Play'
+          : 'Respond to Damage';
+        view.pending_interaction.presentation = 'COUNTER_CARDS';
+      }
+      if (continuation.type === 'COUNTER_FOLLOWUP') {
+        view.pending_interaction.title = continuation.step === 'ADRENALINE_STAT'
+          ? 'Adrenaline'
+          : 'Choose an Attack';
+      }
+      if (continuation.type === 'START_OF_TURN_TREASURE'
+          && continuation.step === 'GILT_BRONZE_BURNER') {
+        view.pending_interaction.title = 'Gilt-Bronze Burner';
+      }
+      if (continuation.type === 'PAYMENT_CHOICE' && !number) {
+        view.pending_interaction.title = 'Choose Offerings';
+      }
+      if (continuation.type === 'PAYMENT_RESOURCE_CHOICE') {
+        view.pending_interaction.title = 'Use:';
+      }
+      if (continuation.type === 'TREASURE_ALIGNMENT_CHOICE') {
+        view.pending_interaction.title = 'Select Alignment';
       }
       if (continuation.type === 'CARD_EFFECT') {
         if (continuation.context.step === 'TERRAFORM_ALIGNMENT') {
@@ -91,19 +179,45 @@ function create_player_state_view(game, requesting_player_id) {
       }
       if (number) {
         view.pending_interaction.number = number;
-      } else if (continuation.type === 'CARD_EFFECT' && continuation.context.step === 'SEARCH_HEART') {
-        view.pending_interaction.presentation = 'CARD_TILES';
-        view.pending_interaction.options = options.map(option => ({
-          id: option.id,
-          card: { ...game.players[player_id].monster_heart_cards[option.index], is_face_down: false }
-        }));
+      } else if (continuation.type === 'COUNTER_RESPONSE') {
+        const pass_option = options.find(option => option.id === 'PASS');
+        view.pending_interaction.options = options
+          .filter(option => option.id !== 'PASS')
+          .sort((a, b) => (
+            (a.field_index ?? Number.MAX_SAFE_INTEGER)
+            - (b.field_index ?? Number.MAX_SAFE_INTEGER)
+          ))
+          .map(option => ({
+            id: option.id,
+            card: {
+              ...(option.response_type === 'TREASURE'
+                ? game.players[player_id].treasures.find(card => (
+                  card.instance_id === option.treasure_instance_id
+                ))
+                : game.players[player_id].field_card_slots[option.field_index]),
+              is_face_down: false
+            },
+            disabled: option.disabled
+          }));
         view.pending_interaction.selection = selection;
+        view.pending_interaction.pass_option = pass_option;
       } else {
-        view.pending_interaction.options = options.map(({ id, label, disabled }) => ({
-          id, label: label.charAt(0).toUpperCase() + label.slice(1),
-          ...(disabled === undefined ? {} : { disabled })
-        }));
-        view.pending_interaction.selection = selection;
+        const search_view = get_deck_search_view(
+          game,
+          player_id,
+          continuation,
+          options,
+          selection
+        );
+        if (search_view) {
+          Object.assign(view.pending_interaction, search_view);
+        } else {
+          view.pending_interaction.options = options.map(({ id, label, disabled }) => ({
+            id, label: label.charAt(0).toUpperCase() + label.slice(1),
+            ...(disabled === undefined ? {} : { disabled })
+          }));
+          view.pending_interaction.selection = selection;
+        }
       }
     }
   }

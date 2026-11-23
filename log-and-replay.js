@@ -113,7 +113,12 @@ function format_card_choice_effect(game, effect) {
     return `${verb} ${Math.abs(effect.amount)} ${effect.stat} (${effect.before} -> ${effect.after})`;
   }
   if (effect.type === 'DISCARD') return `discarded ${effect.target}`;
+  if (effect.type === 'DISCARD_CANCELLED') return 'the discard was cancelled by Laddy';
   if (effect.type === 'DRAW') return `drew ${effect.count} ${effect.count === 1 ? 'card' : 'cards'}`;
+  if (effect.type === 'MILL_HEART') return `milled ${effect.count} card from each Monster Heart`;
+  if (effect.type === 'BLOCK_DAMAGE') {
+    return `prevented Player ${game.players[effect.target_id].name} from taking Damage for the rest of this turn`;
+  }
   if (effect.type === 'DRAW_MODIFIER') {
     if (effect.operation === 'ADD' && effect.value === 0) return '';
     const change = effect.operation === 'SET_BASELINE' ? `set to ${effect.value}` : `modified by ${effect.value}`;
@@ -151,10 +156,94 @@ function log_action(game, player, action, payload, result) {
     case 'MULLIGAN_CUBE':
       text = `Player ${player.name} used Mulligan Cube; rerolled d${result.sides} from ${result.previous_raw} to ${result.raw}.`;
       break;
+    case 'MUSHROOMIN_ROLL':
+      text = `Player ${player.name}'s Mushroomin used Toxic Spores and rolled ${result.roll}; ${result.effect}.`;
+      break;
+    case 'MUSHROOMIN_TERRAFORM':
+      text = `Player ${player.name}'s Mushroomin terraformed Abode ${result.abode_index + 1} to ${result.alignment}.`;
+      break;
+    case 'AUTOMOBILE_OVERLOAD':
+      text = `Player ${player.name}'s Automobile overloaded: lost ${result.mana_lost} Mana, took ${result.vitality_lost} Vitality loss, stopped drawing, and ended its Turn.`;
+      break;
+    case 'COUNTER_USE':
+      text = `Player ${player.name} used ${card_name_by_id.get(result.card_id)}.`;
+      break;
+    case 'COUNTER_NEGATE':
+      text = `Player ${player.name}'s ${card_name_by_id.get(result.card_id)} was negated by ${card_name_by_id.get(result.counter_id)}.`;
+      break;
+    case 'BOMB_TRAP_ROLL':
+      text = `Player ${player.name} used Bomb Trap; rolled ${result.roll} - Resolve ${result.resolve} = ${result.amount}.`;
+      break;
+    case 'COUNTER_STAT':
+      text = `Player ${player.name} used ${card_name_by_id.get(result.card_id)} and gained ${result.amount} ${result.stat}.`;
+      break;
+    case 'TURN_START_RESOURCE_GAIN':
+      text = `Player ${player.name}'s Gilt-Bronze Burner granted ${result.amount} ${result.resource[0].toUpperCase()}${result.resource.slice(1)}.`;
+      break;
+    case 'GODDESS_SLATE_BONUS':
+      text = result.copy_count === 0
+        ? `Player ${player.name}'s Goddess Slate bonus is now +0 Power and +0 Resolve because there are no active copies.`
+        : `Player ${player.name}'s ${result.copy_count > 1
+          ? `${result.copy_count} Goddess Slates` : 'Goddess Slate'} ${result.copy_count > 1 ? 'grant' : 'grants'} +${result.amount} Power and +${result.amount} Resolve from ${result.faith} Faith.`;
+      break;
+    case 'LABYRINTH_ILLUSION_DAMAGE': {
+      const mana = `absorbed ${result.absorbed} damage with Mana (${result.mana_before} -> ${result.mana_after} Mana)`;
+      const overflow = result.vitality_damage > 0
+        ? `; ${result.vitality_damage} damage continued to Vitality` : '';
+      const discard = result.discarded_count > 0
+        ? ', and Labyrinth Illusion was discarded' : '';
+      text = `Player ${player.name}'s Labyrinth Illusion ${mana}${overflow}${discard}.`;
+      break;
+    }
+    case 'HYPER_SPEED_ROLL':
+      text = `Player ${player.name} used Hyper-Speed: rolled ${result.roll} + Speed ${result.own_speed} - Speed ${result.opponent_speed} = ${result.score}; ${result.prevented
+        ? 'the incoming damage was prevented'
+        : 'the incoming damage continued resolving'}.`;
+      break;
+    case 'SYNCRETISM_PAYMENT':
+      text = `Player ${player.name} used Syncretism to pay ${card_name_by_id.get(result.card_id)}'s ${result.amount} ${result.original_resource[0].toUpperCase()}${result.original_resource.slice(1)} cost with ${result.amount} ${result.payment_resource[0].toUpperCase()}${result.payment_resource.slice(1)}.`;
+      break;
+    case 'SPIRAL_STORM_DAMAGE':
+      text = `Player ${player.name}'s Spiral Storm dealt ${result.damage} Spell damage to Player ${game.players[result.target_id].name}${format_bonus_note(result.damage_bonuses, 'damage bonuses')}.`;
+      break;
+    case 'TREASURE_ALIGNMENT':
+      text = `Player ${player.name} set ${card_name_by_id.get(result.card_id)} to ${result.alignment}.`;
+      break;
+    case 'COUNTER_ATTACK': {
+      const name = card_name_by_id.get(result.card_id);
+      const attack = result.attack_result;
+      text = `Player ${player.name} used Counter Attack with ${name}: ${format_roll(attack.roll)}; dealt ${result.damage} Attack damage.`;
+      break;
+    }
     case 'MONSTER_ABILITY':
       text = Object.hasOwn(result, 'abode_index')
         ? `Player ${player.name}'s Deva paid 2 Faith and terraformed Abode ${result.abode_index + 1} to ${result.alignment}.`
         : `Player ${player.name}'s Sleyeme changed Alignment to ${result.alignment}.`;
+      break;
+    case 'DJINN_NORMAL_DRAW':
+      text = `Player ${player.name}'s Djinn took the normal turn-start draw.`;
+      break;
+    case 'DJINN_HEART_SEARCH':
+      text = `Player ${player.name}'s Djinn used Wish to search two cards from the Heart.`;
+      break;
+    case 'DJINN_LEVEL_UPS':
+      text = `Player ${player.name}'s Djinn used Wish to gain two Level Ups.`;
+      break;
+    case 'MOAI_DISCARD_SET':
+      text = `Player ${player.name}'s Mo’ai discarded a Field card and set one Reliquary card face down.`;
+      break;
+    case 'MIMIC_SET':
+      text = `Player ${player.name}'s Mimic ${result.skipped
+        ? 'skipped its Battle-start search.'
+        : 'set one card from the Heart face down.'}`;
+      break;
+    case 'HORANGI_DISCARD':
+      text = `Player ${player.name}'s Horangi ${result.skipped
+        ? 'declined its pre-Attack discard.'
+        : 'discarded a card before the Attack.'}`;
+      break;
+    case 'SEA_CREATURE_WATER':
+      text = `Player ${player.name}'s Sea Creature changed Abode ${result.abode_index + 1} to Water after returning ${result.returned_geomancies} Geomancy card(s) to their owners.`;
       break;
     case 'REST':
       text = format_rest_log_text(player, payload, result);
@@ -164,6 +253,12 @@ function log_action(game, player, action, payload, result) {
       break;
     case 'DRAFT_DISCARD':
       text = format_draft_discard_log_text(player, payload, result);
+      break;
+    case 'DRAFT_BONUS_CARD':
+      text = `Player ${player.name} drafted ${card_name_by_id.get(result.card_id)} as the inter-Battle bonus card.`;
+      break;
+    case 'BONUS_LEVEL_UP':
+      text = `Player ${player.name} used the inter-Battle bonus to level up ${result.stat}.`;
       break;
     case 'BUY_ITEM':
       text = format_buy_item_log_text(player, payload, result);
@@ -228,13 +323,16 @@ function log_action(game, player, action, payload, result) {
       text = `Player ${player.name} shuffled their Reliquary into their Heart and lost ${result.vitality_lost} Vitality.`;
       break;
     case 'PLAY_CARD':
-      text = `Player ${player.name} played ${card_database.techs.find(card => card.id === result.card_id).name}.`;
+      text = result.card_id === 'T038'
+        ? `Player ${player.name} played Goddess Slate: +${result.goddess_slate_amount} Power and +${result.goddess_slate_amount} Resolve from ${result.faith} Faith.`
+        : `Player ${player.name} played ${card_database.techs.find(card => card.id === result.card_id).name}.`;
       break;
     case 'PLAY_GEOMANCY_ALIGNMENT':
       text = `Player ${player.name} played ${card_database.techs.find(card => card.id === result.card_id).name} and set their Monster's Alignment to ${result.alignment}.`;
       break;
     case 'TRIGGER_EFFECT': {
-      const name = card_database.techs.find(card => card.id === result.card_id).name;
+      const name = card_name_by_id.get(result.card_id);
+      if (!name) throw new Error(`Unknown trigger card: ${result.card_id}`);
       const details = [format_dice_rolls(result.dice_rolls), ...result.effects.map(effect => format_card_choice_effect(game, effect))]
         .filter(Boolean);
       text = `Player ${player.name} resolved ${name}: ${details.join('; ')}.`;
@@ -287,7 +385,10 @@ function log_action(game, player, action, payload, result) {
         ...before_effects,
         ...(dice_text ? [dice_text] : []),
         `dealt ${result.damage} Attack damage${format_bonus_note(result.damage_bonuses, 'damage bonuses')}`,
-        ...after_effects
+        ...after_effects,
+        ...(result.damage_target_vitality ? [
+          `Player ${game.players[result.damage_target_vitality.target_id].name} lost ${Math.max(0, result.damage_target_vitality.before - result.damage_target_vitality.after)} Vitality (${result.damage_target_vitality.before} -> ${result.damage_target_vitality.after})`
+        ] : [])
       ].join('; ');
       const attacker_speed = result.modifiers.attacker_speed === 0 ? '' : ` + Speed ${result.modifiers.attacker_speed}`;
       const defender_speed = result.modifiers.defender_speed === 0 ? '' : ` - Speed ${result.modifiers.defender_speed}`;

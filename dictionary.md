@@ -64,12 +64,18 @@ This glossary is a shared reference for discussing card rules, tests, and implem
 | **T031 Space Shooter** | Shuffle any number of exposed Star, Moon, or Sun Abodes and Geomancies, then deal one Spell damage per card shuffled. Newly uncovered layers can be chosen, but newly drawn replacement Abodes cannot. |
 | **T032 Mana Burn** | Choose the Mana actually paid using the slider or number input, then reduce a chosen opposing stat by that payment minus 2, to a minimum reduction of zero. Cost modifiers affect the available payment range. |
 | **T035 Geoglyph** | When discarded from the Field while face up, choose a one-use bonus of +2 to the controller's Spell damage or -2 to the opponent's Spell damage. |
-| **T011 Bait Trap G** | When the opponent causes it to be discarded from the Field, whether face up or face down, automatically deal 1d8 Spell damage to that opponent. |
+| **T001 Pure Field** | Respond to damage dealt to its controller and change that damage event to zero before bonuses, Vitality loss, and damage-triggered effects. |
+| **T010 Bomb Trap** | Respond to an Attack declaration by rolling d20 minus the declaring Monster's Resolve. A positive result deals that much Spell damage to the attacker and negates the Attack; a zero result lets the Attack continue. |
+| **T011 Bait Trap** | When the opponent causes it to be discarded from the Field, whether face up or face down, automatically deal 1d8 Spell damage to that opponent. |
+| **T012 Nazaar** | Respond to Spell damage targeting its controller and redirect that damage event to the Spell caster. |
+| **T041 Adrenaline** | Respond when its controller takes damage, then add the final damage amount to one of Mana, Resolve, or Speed. |
 | **T042 Super Combination** | Costs 2 Mana and adds 3 Power and Speed to Attack calculations for the turn; the Speed bonus also applies to Accuracy. |
-| **T044 Necromancy** | Costs 10 Mana, reduced by 1 per card in the caster's Reliquary, and deals Spell damage equal to that count. |
+| **T044 Necromancy** | Costs 10 Mana, reduced by 1 per card in the caster's Reliquary to a minimum of 4 Mana, and deals Spell damage equal to that count. |
 | **T045 Extinguish Life** | Costs 4 Mana; choose a Vitality payment from zero through current Vitality minus 1 using the slider or number input. Deal half the payment as Spell damage, rounded using `ROUND_UP`. |
 | **T047 Thunder Storm** | Costs 4 Faith. Roll one d4 per Water, Mountain, or Metal presence; each roll of 3 or 4 deals 2 Spell damage as a separate event. |
 | **T048 Wind Storm** | Costs 3 Faith; discard all other Field Techs and each exposed Geomancy, then deal Spell damage equal to the number discarded. |
+| **T053 Counter Attack** | Respond to an Attack declaration, search the controller's Heart for one Attack, discard that card to the Reliquary, and immediately perform it while negating the original Attack. |
+| **T054 Abjuration Field** | Respond to a paid Spell play, pay the same cost, negate that Spell, and prevent the caster from casting another Spell during the current Battle turn. |
 | **T056 Offerings** | Choose and pay one or more distinct costs of 1 Mana, Faith, or Vitality; draw once per cost. The Vitality cost cannot reduce Vitality to zero. |
 | **Set a card** | Put a card face down in a Field slot. Setting is different from playing it face up from Hand; face-down cards can be hidden counters or other effects, with activation timing determined by their rules. |
 | **Face-down / face-up** | A Field card's visibility state. Face-down cards are hidden from the opponent in normal play; face-up cards are visible. This does not by itself define what the card does. |

@@ -24,7 +24,7 @@ test('submitting both Hearts initializes the battle board and first turn', () =>
   assert.equal(game.current_phase, GAME_PHASES.BATTLE);
   assert.equal(game.active_player_id, 'p1');
   assert.equal(game.players.p1.hand_cards.length, GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
-  assert.equal(game.combat_log.at(-1).text, 'Player p1 drew 2 cards.');
+  assert.equal(game.combat_log.at(-1).text, `Player ${game.players.p1.name} drew 2 cards.`);
   assert.equal(game.players.p1.monster_heart_cards.length, GAME_RULES.MIN_MONSTER_HEART_SIZE - GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
   assert.equal(game.players.p2.hand_cards.length, 0);
   assert.equal(game.players.p2.monster_heart_cards.length, GAME_RULES.MIN_MONSTER_HEART_SIZE);
@@ -90,10 +90,130 @@ test('turn-start draw honors a face-up draw baseline card', () => {
     ...card_database.techs.find(card => card.effect_type === 'TURN_START_DRAW_BASELINE'),
     instance_id: 'latte', owner_id: 'p1'
   });
+
   assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
     cardIndex: 0, zoneIndex: 0, faceUp: true
   }).success, true);
   assert.equal(draw_at_battle_turn_start(game, 'p1').length, 3);
+});
+
+test('declared cards open a hidden Counter response window before resolving', t => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.current_battle_turn_number = 2;
+  game.players.p1.selected_monster = structuredClone(card_database.monsters[0]);
+  game.players.p2.selected_monster = structuredClone(card_database.monsters[1]);
+  for (const player of Object.values(game.players)) {
+    player.stats.current.vitality = 20;
+    player.stats.current.maximum_vitality = 20;
+  }
+  game.players.p1.stats.current.mana = 5;
+  game.players.p1.hand_cards.push({
+    ...structuredClone(card_database.techs.find(card => card.id === 'T026')),
+    instance_id: 'declared-spell',
+    owner_id: 'p1'
+  });
+  game.players.p2.field_card_slots[0] = {
+    ...structuredClone(card_database.techs.find(card => card.id === 'T001')),
+    instance_id: 'hidden-pure-field',
+    owner_id: 'p2',
+    is_face_down: true
+  };
+  t.mock.method(Math, 'random', () => 0.5);
+
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0,
+    zoneIndex: 0,
+    faceUp: true
+  }).success, true);
+  assert.equal(game.pending_interaction.continuation.type, 'COUNTER_RESPONSE');
+  assert.deepEqual(game.pending_interaction.options.map(option => option.id), ['PASS']);
+
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', {
+    choice: 'PASS'
+  }).success, true);
+  assert.equal(game.pending_interaction.continuation.timing, 'DAMAGE');
+  assert.deepEqual(
+    game.pending_interaction.options.map(option => option.id),
+    ['COUNTER:0', 'PASS']
+  );
+  const counter_view = create_player_state_view(game, 'p2').game.pending_interaction;
+  assert.equal(counter_view.presentation, 'COUNTER_CARDS');
+  assert.deepEqual(counter_view.options.map(option => ({
+    id: option.id,
+    name: option.card.name,
+    face_down: option.card.is_face_down
+  })), [{ id: 'COUNTER:0', name: 'Pure Field', face_down: false }]);
+  assert.equal(counter_view.pass_option.id, 'PASS');
+});
+
+test('Spell declarations hide Attack-only Counters and only offer Pass', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.current_battle_turn_number = 2;
+  game.players.p1.selected_monster = structuredClone(card_database.monsters[0]);
+  game.players.p2.selected_monster = structuredClone(card_database.monsters[1]);
+  game.players.p1.stats.current.mana = 5;
+  game.players.p1.hand_cards.push({
+    ...structuredClone(card_database.techs.find(card => card.id === 'T026')),
+    instance_id: 'countered-spell',
+    owner_id: 'p1'
+  });
+
+  test('Horangi Attack declaration view uses an immediate Hunting Eyes choice', () => {
+    const game = create_game();
+    game.current_phase = GAME_PHASES.BATTLE;
+    game.active_player_id = 'p1';
+    game.current_battle_turn_number = 2;
+    game.players.p1.selected_monster = structuredClone(
+      card_database.monsters.find(monster => monster.id === 'M007')
+    );
+    game.players.p2.selected_monster = structuredClone(card_database.monsters[0]);
+    game.players.p2.field_card_slots[0] = {
+      ...structuredClone(card_database.techs.find(card => card.id === 'T003')),
+      instance_id: 'horangi-target',
+      owner_id: 'p2'
+    };
+    game.players.p1.hand_cards.push({
+      ...structuredClone(card_database.techs.find(card => card.id === 'T049')),
+      instance_id: 'horangi-raptor',
+      owner_id: 'p1'
+    });
+
+    assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+      cardIndex: 0,
+      zoneIndex: 0,
+      faceUp: true
+    }).success, true);
+    const view = create_player_state_view(game, 'p1').game.pending_interaction;
+    assert.equal(view.title, 'Hunting Eyes');
+    assert.equal(view.presentation, 'BOARD_TARGETS');
+    assert.deepEqual(view.options.map(option => option.id), ['SKIP', 'FIELD:p2:0']);
+  });
+  game.players.p2.field_card_slots[0] = {
+    ...structuredClone(card_database.techs.find(card => card.id === 'T053')),
+    instance_id: 'hidden-counter-attack',
+    owner_id: 'p2',
+    is_face_down: true
+  };
+
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0,
+    zoneIndex: 0,
+    faceUp: true
+  }).success, true);
+  const opponent_view = create_player_state_view(game, 'p1').game.pending_interaction;
+  assert.deepEqual(opponent_view.options, undefined);
+  assert.deepEqual(
+    game.pending_interaction.options.map(option => [option.id, option.card_id]),
+    [['PASS', undefined]]
+  );
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', {
+    choice: 'PASS'
+  }).success, true);
+  assert.equal(game.pending_interaction.continuation.timing, 'DAMAGE');
 });
 
 test('draws log the actual count without exposing drawn cards', () => {
@@ -169,6 +289,66 @@ test('setting a Tech card moves it without paying and hides it only from the opp
   }
 });
 
+test('Crystal Terrarium selects an Alignment and becomes an active Treasure', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.current_battle_turn_number = 2;
+  game.players.p1.selected_monster = structuredClone(card_database.monsters[0]);
+  game.players.p2.selected_monster = structuredClone(card_database.monsters[1]);
+  const terrarium = {
+    ...structuredClone(card_database.techs.find(card => card.id === 'T034')),
+    instance_id: 'terrarium',
+    owner_id: 'p1'
+  };
+  game.players.p1.hand_cards.push(terrarium);
+
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  assert.equal(game.players.p1.treasures.length, 0);
+  const view = create_player_state_view(game, 'p1').game.pending_interaction;
+  assert.equal(view.title, 'Select Alignment');
+  assert.equal(view.presentation, undefined);
+  assert.deepEqual(view.options.map(option => option.id), GAME_RULES.ALIGNMENTS);
+
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', {
+    choice: 'STAR'
+  }).success, true);
+  assert.equal(game.players.p1.treasures[0].chosen_alignment, 'STAR');
+  assert.equal(game.players.p1.treasures[0].is_face_down, false);
+  assert.equal(count_alignment(game, ['STAR']), 1);
+
+  assert.equal(handle_battle_action(game, 'p1', 'DISCARD_FIELD_CARD', {
+    zoneIndex: 0
+  }).success, true);
+  assert.equal(game.players.p1.treasures.length, 0);
+  assert.equal(count_alignment(game, ['STAR']), 0);
+});
+
+test('set Crystal Terrarium stays inactive until activated and chooses then', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.current_battle_turn_number = 2;
+  game.players.p1.selected_monster = structuredClone(card_database.monsters[0]);
+  game.players.p2.selected_monster = structuredClone(card_database.monsters[1]);
+  game.players.p1.field_card_slots[0] = {
+    ...structuredClone(card_database.techs.find(card => card.id === 'T034')),
+    instance_id: 'set-terrarium',
+    owner_id: 'p1',
+    is_face_down: true,
+    set_on_turn_number: 1
+  };
+
+  assert.equal(game.players.p1.treasures.length, 0);
+  assert.equal(count_alignment(game, ['STAR']), 0);
+  assert.equal(handle_battle_action(game, 'p1', 'ACTIVATE_FIELD_CARD', {
+    zoneIndex: 0
+  }).success, true);
+  assert.equal(create_player_state_view(game, 'p1').game.pending_interaction.title, 'Select Alignment');
+});
+
 test('placement rejects invalid actions and unimplemented play without changing state', () => {
   const game = create_game();
   game.current_phase = GAME_PHASES.BATTLE;
@@ -221,7 +401,7 @@ test('Geomancies stack on an Abode without replacing it or using a field slot', 
     action: 'PLAY_CARD',
     payload: {},
     result: { card_id: 'T057', area: 'ABODE' },
-    text: 'Player p1 played Geomancy of Water.'
+    text: `Player ${game.players.p1.name} played Geomancy of Water.`
   });
 
   game.active_player_id = 'p2';
@@ -413,7 +593,7 @@ test('ending each turn discards the hand and draws for the next player', () => {
   assert.equal(game.active_player_id, 'p2');
   assert.equal(game.current_battle_turn_number, 2);
   assert.deepEqual(game.players.p2.hand_cards.map(card => card.instance_id), ['p2-3', 'p2-2']);
-  assert.equal(game.combat_log.at(-1).text, 'Player p2 drew 2 cards.');
+  assert.equal(game.combat_log.at(-1).text, `Player ${game.players.p2.name} drew 2 cards.`);
 
   assert.equal(handle_battle_action(game, 'p2', 'END_TURN').success, true);
   assert.equal(game.active_player_id, 'p1');
@@ -422,7 +602,7 @@ test('ending each turn discards the hand and draws for the next player', () => {
   assert.equal(game.players.p1.hand_cards.length, 2);
 });
 
-test('end turn rejects inactive players, pending interactions, and unsupported turn effects without mutation', () => {
+test('end turn rejects inactive players, pending interactions, and invalid draw counts without mutation', () => {
   const game = create_game();
   game.current_phase = GAME_PHASES.BATTLE;
   game.current_battle_turn_number = 1;
@@ -434,25 +614,11 @@ test('end turn rejects inactive players, pending interactions, and unsupported t
   game.pending_interaction = { type: 'REACTION', player_id: 'p2' };
   assert.equal(handle_battle_action(game, 'p1', 'END_TURN').error_code, 'PENDING_INTERACTION');
   game.pending_interaction = null;
-  game.players.p2.field_card_slots[0] = card_database.techs.find(card => card.effect_type === 'TURN_START_RESOURCE_CHOICE');
-  const before_start = structuredClone(game);
-  assert.equal(handle_battle_action(game, 'p1', 'END_TURN').error_code, 'START_TURN_EFFECT_NOT_IMPLEMENTED');
-  assert.deepEqual(game, before_start);
-  game.players.p2.field_card_slots[0] = null;
   game.players.p2.draw_modifiers.push({ target: 'TURN_START_DRAW', operation: 'SET_BASELINE', value: -1, remaining_uses: 1 });
   const before_invalid_draw = structuredClone(game);
   assert.equal(handle_battle_action(game, 'p1', 'END_TURN').error_code, 'INVALID_BATTLE_DRAW_COUNT');
   assert.deepEqual(game, before_invalid_draw);
   game.players.p2.draw_modifiers = [];
-  game.center_abode_slots[0] = {
-    geomancy_on_top: {
-      controller_id: 'p2',
-      params: { end_turn_damage_scaling: 'face_up_treasures' }
-    }
-  };
-  const before_end = structuredClone(game);
-  assert.equal(handle_battle_action(game, 'p1', 'END_TURN').error_code, 'END_TURN_EFFECT_NOT_IMPLEMENTED');
-  assert.deepEqual(game, before_end);
 });
 
 test('hand and field discard actions move owned Techs to the Reliquary face down', () => {
@@ -477,6 +643,245 @@ test('hand and field discard actions move owned Techs to the Reliquary face down
   assert.equal(player.hand_cards[0].is_face_down, false);
   search_heart(player, 1).resolve([0]);
   assert.equal(player.hand_cards[1].is_face_down, false);
+});
+
+test('Sanctuary adds Resolve for both Monsters and removes it when covered or discarded', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.current_battle_turn_number = 2;
+  game.players.p1.selected_monster = structuredClone(card_database.monsters[0]);
+  game.players.p2.selected_monster = structuredClone(card_database.monsters[1]);
+  for (const player of Object.values(game.players)) {
+    player.stats.current.vitality = 20;
+    player.stats.current.maximum_vitality = 20;
+  }
+  game.center_abode_slots[0] = { base_alignment: 'FIRE', geomancy_on_top: null, covered_geomancies: [] };
+  const sanctuary = {
+    ...structuredClone(card_database.techs.find(card => card.id === 'T037')),
+    instance_id: 'sanctuary',
+    owner_id: 'p1'
+  };
+  game.players.p1.hand_cards.push(sanctuary);
+  const starting_resolve = {
+    p1: game.players.p1.stats.current.resolve,
+    p2: game.players.p2.stats.current.resolve
+  };
+
+  assert.equal(handle_battle_action(game, 'p1', 'PLAY_GEOMANCY', {
+    cardIndex: 0, abodeSlot: 0
+  }).success, true);
+  for (const player_id of ['p1', 'p2']) {
+    assert.equal(game.players[player_id].bonuses.stats.resolve.at(-1).amount, 3);
+    assert.equal(game.players[player_id].bonuses.stats.resolve.at(-1).materialized, true);
+    assert.equal(
+      game.players[player_id].stats.current.resolve,
+      starting_resolve[player_id] + 3
+    );
+  }
+  assert.equal(
+    game.combat_log.at(-2).text,
+    'Sanctuary is exposed: both Monsters gained 3 Resolve.'
+  );
+
+  const cover = {
+    ...structuredClone(card_database.techs.find(card => card.id === 'T058')),
+    instance_id: 'cover',
+    owner_id: 'p2'
+  };
+  game.players.p2.hand_cards.push(cover);
+  game.active_player_id = 'p2';
+  assert.equal(handle_battle_action(game, 'p2', 'PLAY_GEOMANCY', {
+    cardIndex: 0, abodeSlot: 0
+  }).success, true);
+  for (const player_id of ['p1', 'p2']) {
+    assert.equal(game.players[player_id].bonuses.stats.resolve.length, 0);
+    assert.equal(
+      game.players[player_id].stats.current.resolve,
+      starting_resolve[player_id]
+    );
+  }
+  assert.equal(
+    game.combat_log.at(-2).text,
+    'Sanctuary is no longer exposed: both Monsters lost 3 Resolve.'
+  );
+
+  assert.equal(discard_tech(game, { zone: 'GEOMANCY', index: 0 }).success, true);
+  for (const player_id of ['p1', 'p2']) {
+    assert.equal(game.players[player_id].bonuses.stats.resolve.at(-1).amount, 3);
+    assert.equal(
+      game.players[player_id].stats.current.resolve,
+      starting_resolve[player_id] + 3
+    );
+  }
+  assert.equal(
+    game.combat_log.at(-1).text,
+    'Sanctuary is exposed: both Monsters gained 3 Resolve.'
+  );
+});
+
+test('multiple Sanctuaries materialize and remove one Resolve bonus through the shared mutator', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.current_battle_turn_number = 2;
+  game.players.p1.selected_monster = structuredClone(card_database.monsters[0]);
+  game.players.p2.selected_monster = structuredClone(card_database.monsters[1]);
+  for (const player of Object.values(game.players)) {
+    player.stats.current.vitality = 20;
+    player.stats.current.maximum_vitality = 20;
+  }
+  game.center_abode_slots[0] = {
+    base_alignment: 'FIRE',
+    geomancy_on_top: null,
+    covered_geomancies: []
+  };
+  game.center_abode_slots[1] = {
+    base_alignment: 'WATER',
+    geomancy_on_top: null,
+    covered_geomancies: []
+  };
+  const starting_resolve = Object.fromEntries(
+    Object.entries(game.players).map(([player_id, player]) => (
+      [player_id, player.stats.current.resolve]
+    ))
+  );
+  for (const [index, instance_id] of ['sanctuary-1', 'sanctuary-2'].entries()) {
+    game.players.p1.hand_cards.push({
+      ...structuredClone(card_database.techs.find(card => card.id === 'T037')),
+      instance_id,
+      owner_id: 'p1'
+    });
+    assert.equal(handle_battle_action(game, 'p1', 'PLAY_GEOMANCY', {
+      cardIndex: game.players.p1.hand_cards.length - 1,
+      abodeSlot: index
+    }).success, true);
+  }
+  for (const player_id of ['p1', 'p2']) {
+    assert.equal(
+      game.players[player_id].stats.current.resolve,
+      starting_resolve[player_id] + 6
+    );
+  }
+
+  assert.equal(discard_tech(game, { zone: 'GEOMANCY', index: 0 }).success, true);
+  for (const player_id of ['p1', 'p2']) {
+    assert.equal(
+      game.players[player_id].stats.current.resolve,
+      starting_resolve[player_id] + 3
+    );
+    assert.equal(
+      game.players[player_id].bonuses.stats.resolve
+        .filter(bonus => bonus.source === 'SANCTUARY').length,
+      1
+    );
+  }
+});
+
+test('Spiral Storm damages the opponent of its controller at end turn', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.current_battle_turn_number = 2;
+  for (const player_id of ['p1', 'p2']) {
+    game.players[player_id].selected_monster = structuredClone(card_database.monsters[0]);
+    game.players[player_id].stats.current.vitality = 20;
+    game.players[player_id].stats.current.maximum_vitality = 20;
+  }
+  game.players.p1.treasures.push({ ...structuredClone(card_database.techs.find(card => card.id === 'T033')) });
+  game.players.p2.treasures.push({ ...structuredClone(card_database.techs.find(card => card.id === 'T034')) });
+  game.players.p2.treasures[0].chosen_alignment = 'WATER';
+  game.center_abode_slots[0] = {
+    base_alignment: 'STAR',
+    geomancy_on_top: {
+      ...structuredClone(card_database.techs.find(card => card.id === 'T036')),
+      owner_id: 'p2',
+      controller_id: 'p2',
+      instance_id: 'storm'
+    },
+    covered_geomancies: []
+  };
+
+  const result = handle_battle_action(game, 'p1', 'END_TURN');
+  assert.equal(result.success, true);
+  assert.equal(game.players.p1.stats.current.vitality, 18);
+  assert.equal(game.active_player_id, 'p2');
+  assert.equal(game.current_battle_turn_number, 3);
+  assert.equal(game.combat_log.some(entry => entry.action === 'SPIRAL_STORM_DAMAGE'), true);
+});
+
+test('Spiral Storm resumes end-turn transition after a Counter response', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.current_battle_turn_number = 2;
+  for (const player_id of ['p1', 'p2']) {
+    game.players[player_id].selected_monster = structuredClone(card_database.monsters[0]);
+    game.players[player_id].stats.current.vitality = 20;
+    game.players[player_id].stats.current.maximum_vitality = 20;
+  }
+  game.players.p1.field_card_slots[0] = {
+    ...structuredClone(card_database.techs.find(card => card.id === 'T001')),
+    owner_id: 'p1',
+    instance_id: 'pure-field',
+    is_face_down: true
+  };
+  game.players.p2.treasures.push({ ...structuredClone(card_database.techs.find(card => card.id === 'T033')) });
+  game.center_abode_slots[0] = {
+    base_alignment: 'STAR',
+    geomancy_on_top: {
+      ...structuredClone(card_database.techs.find(card => card.id === 'T036')),
+      owner_id: 'p2',
+      controller_id: 'p2',
+      instance_id: 'pending-storm'
+    },
+    covered_geomancies: []
+  };
+
+  assert.equal(handle_battle_action(game, 'p1', 'END_TURN').success, true);
+  assert.equal(game.active_player_id, 'p1');
+  assert.equal(game.current_battle_turn_number, 2);
+  assert.equal(game.pending_interaction.continuation.timing, 'DAMAGE');
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', {
+    choice: 'COUNTER:0'
+  }).success, true);
+  assert.equal(game.players.p1.stats.current.vitality, 20);
+  assert.equal(game.active_player_id, 'p2');
+  assert.equal(game.current_battle_turn_number, 3);
+});
+
+test('multiple Spiral Storms deal separate Treasure-scaled damage events', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE;
+  game.active_player_id = 'p1';
+  game.current_battle_turn_number = 2;
+  for (const player_id of ['p1', 'p2']) {
+    game.players[player_id].selected_monster = structuredClone(card_database.monsters[0]);
+    game.players[player_id].stats.current.vitality = 20;
+    game.players[player_id].stats.current.maximum_vitality = 20;
+  }
+  game.players.p1.treasures.push({ id: 'T033', instance_id: 'latte' });
+  game.players.p2.treasures.push({ id: 'T034', instance_id: 'terrarium' });
+  const storm = instance_id => ({
+    ...structuredClone(card_database.techs.find(card => card.id === 'T036')),
+    owner_id: 'p2',
+    controller_id: 'p2',
+    instance_id
+  });
+  game.center_abode_slots[0] = {
+    base_alignment: 'STAR',
+    geomancy_on_top: storm('storm-1'),
+    covered_geomancies: []
+  };
+  game.center_abode_slots[1] = {
+    base_alignment: 'MOON',
+    geomancy_on_top: storm('storm-2'),
+    covered_geomancies: []
+  };
+
+  assert.equal(handle_battle_action(game, 'p1', 'END_TURN').success, true);
+  assert.equal(game.players.p1.stats.current.vitality, 16);
+  assert.equal(game.combat_log.filter(entry => entry.action === 'SPIRAL_STORM_DAMAGE').length, 2);
 });
 
 test('discard rejects invalid targets without mutation', () => {

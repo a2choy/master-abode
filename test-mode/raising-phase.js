@@ -30,6 +30,8 @@ function secret_raising_phase(game) {
     player.remaining_main_raising_actions = 1;
     player.pending_work_reward = null;
     player.stats.current = structuredClone(player.selected_monster.stats);
+    player.stats.current.mana = GAME_RULES.SECRET_LEVEL_STARTING_RESOURCE;
+    player.stats.current.faith = GAME_RULES.SECRET_LEVEL_STARTING_RESOURCE;
     player.draft_pool_cards = game.river_deck.splice(0, GAME_RULES.RAISING_INITIAL_TECHS_DEALT);
   }
   log_system_text(game, 'RAISING_SEASON_START', 'Raising Season 1 begins.');

@@ -3,6 +3,8 @@ const GAME_RULES = {
   ALIGNMENTS: ['WATER', 'FOREST', 'FIRE', 'MOUNTAIN', 'METAL', 'STAR', 'MOON', 'SUN'],
   SECRET_LEVEL: 'ceesoft',
   SECRET_LEVEL_ENABLED: true,
+  SECRET_LEVEL_STARTING_RESOURCE: 99,
+  DEFAULT_PLAYER_NAMES: ['Pici', 'Aster', 'Percival', 'Paris', 'Kai', 'Eureka', 'Simone'],
   // ==========================================
   // INVENTORY & SLOTS
   // ==========================================
@@ -54,8 +56,14 @@ const GAME_RULES = {
   // ==========================================
   AUTOMOBILE_MAX_DRAW_LIMIT: 7,
   MOAI_MAX_ACTIVATIONS_PER_BATTLE: 5,
+  MOAI_MIN_TURN_GAP: 2,
   DJINN_MAX_WISHES_PER_BATTLE: 3,
+  SALAMANDER_LEVEL_UPS_PER_SPELL_DAMAGE: 2,
   ACCUMULATION_DRAW_HAND_TARGET: 4,
+  COUNTER_RESPONSE_CARD_IDS: {
+    CARD_PLAY: ['T053', 'T054', 'T010'],
+    DAMAGE: ['T001', 'T012', 'T041']
+  },
 
   // ==========================================
   // DICE PROFILES

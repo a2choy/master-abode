@@ -210,23 +210,25 @@ const MonsterStatsPanel = ({ player, playerId, sendAction, gmMode, ability_contr
           />
         ))}
         {selected_monster.name === 'Djinn' && (
-          <div>WISH: {player.abilityCounters?.djinnWishesUsed || 0}/3 used</div>
+          <div>WISH: {player.ability_counters?.djinn_wishes_used || 0}/3 used</div>
         )}
         {selected_monster.id === 'M014' && (
-          <div>MO’AI: {player.abilityCounters?.moaiActivations || 0}/5 used</div>
+          <div>MO’AI: {player.ability_counters?.moai_activations || 0}/5 used</div>
         )}
       </div>
     </div>
   );
 };
 
-const MonsterAbilityControls = ({ player, turnNumber, isEnabled, sendAction }) => {
+const MonsterAbilityControls = ({ player, turnNumber, isEnabled, sendAction, rules }) => {
   if (!player?.selected_monster) return null;
   const monsterName = player.selected_monster.name;
-  const counters = player.abilityCounters || {};
-  const moaiReady = (counters.moaiActivations || 0) < 5
-    && counters.moaiLastUsedTurn !== turnNumber
-    && counters.moaiLastUsedTurn !== turnNumber - 1;
+  const counters = player.ability_counters || {};
+  const own_turn_number = counters.own_turn_number || 1;
+  const moaiLastUsedTurn = counters.moai_last_used_own_turn;
+  const moaiReady = (counters.moai_activations || 0) < rules.moai_max_activations_per_battle
+    && (!Number.isInteger(moaiLastUsedTurn)
+      || own_turn_number - moaiLastUsedTurn >= rules.moai_min_turn_gap);
 
   if (monsterName === 'Sleyeme') {
     return (
@@ -250,7 +252,7 @@ const MonsterAbilityControls = ({ player, turnNumber, isEnabled, sendAction }) =
     return (
       <div style={{ display: 'flex', justifyContent: 'center', margin: '6px' }}>
         <button disabled={!isEnabled || !moaiReady} onClick={() => sendAction('ACTIVATE_MONSTER_ABILITY', { ability: 'MOAI' })}>
-          Activate Secrets of Mo’ai ({counters.moaiActivations || 0}/5)
+          Activate Secrets of Mo’ai ({counters.moai_activations || 0}/{rules.moai_max_activations_per_battle})
         </button>
       </div>
     );
@@ -331,10 +333,45 @@ const BattleChoiceOverlay = ({ interaction, role, onSubmit }) => {
   }
   if (interaction.number) return <BattleNumberChoice number={interaction.number} onSubmit={onSubmit} />;
   const { minimum, maximum } = interaction.selection;
+  if (interaction.presentation === 'COUNTER_CARDS') {
+    return (
+      <>
+        <strong>{interaction.title}</strong>
+        <CardTileGrid
+          cards={interaction.options.map(option => ({
+            key: option.id,
+            card: option.card,
+            value: option.id,
+            disabled: option.disabled
+          }))}
+          minSelectable={minimum}
+          maxSelectable={maximum}
+          layout="horizontal"
+          renderFooter={({ selectedCards, canConfirm, confirm }) => (
+            <div style={{ display: 'flex', justifyContent: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => onSubmit(interaction.pass_option.id)}
+              >
+                {interaction.pass_option.label}
+              </button>
+              <button type="button" disabled={!canConfirm} onClick={confirm}>Submit</button>
+            </div>
+          )}
+          onConfirm={selected_cards => onSubmit(selected_cards.map(entry => entry.value))}
+        />
+      </>
+    );
+  }
   if (interaction.presentation === 'CARD_TILES') {
     return (
       <>
-        <strong>Search your Heart: select {minimum} {minimum === 1 ? 'card' : 'cards'}</strong>
+        <strong>{interaction.title}: select {minimum} {minimum === 1 ? 'card' : 'cards'}</strong>
+        {interaction.cancel_option && (
+          <button type="button" onClick={() => onSubmit(interaction.cancel_option.id)}>
+            {interaction.cancel_option.label}
+          </button>
+        )}
         <CardTileGrid
           cards={interaction.options.map(option => ({ key: option.id, card: option.card, value: option.id }))}
           minSelectable={minimum}
@@ -347,7 +384,8 @@ const BattleChoiceOverlay = ({ interaction, role, onSubmit }) => {
   }
   const toggle_option = id => set_selected(current => (
     current.includes(id) ? current.filter(value => value !== id)
-      : current.length < maximum ? [...current, id] : current
+      : maximum === 1 ? [id]
+        : current.length < maximum ? [...current, id] : current
   ));
   const can_submit = selected.length >= minimum && selected.length <= maximum;
   return (
@@ -450,8 +488,11 @@ const DeckBuildingOverlay = ({
   bonusDraftComplete,
   canChooseBattleOrder,
   battleOrderChoiceComplete,
+  canLevelUpBonus,
+  bonusLevelUpComplete,
   onDraftBonus,
   onChooseBattleOrder,
+  onLevelUpBonus,
   freeplayDraftMode,
   isFreeplayTurn,
   canDraftFreeplayCard,
@@ -493,7 +534,7 @@ const DeckBuildingOverlay = ({
   const canSubmit = !freeplayDraftMode
     && (!canDraftBonus && !canChooseBattleOrder)
     && (!deckBuildingMode || deckBuildingMode !== 'INTER_BATTLE'
-      || (bonusDraftComplete && battleOrderChoiceComplete));
+      || (bonusDraftComplete && bonusLevelUpComplete && battleOrderChoiceComplete));
   const selectedCount = draftCards.filter(entry => selectedCardIds.has(entry.key)
     || entry.isTarget).length;
 
@@ -547,6 +588,14 @@ const DeckBuildingOverlay = ({
             </div>
           )}
           {!canChooseBattleOrder && !battleOrderChoiceComplete && <div>Waiting for the Battle loser to choose who goes first.</div>}
+          <strong style={{ display: 'block', marginTop: '8px' }}>
+            {bonusLevelUpComplete ? 'Bonus level-up complete' : canLevelUpBonus
+              ? 'Choose your one bonus level-up'
+              : 'Waiting for the Battle loser to level up'}
+          </strong>
+          {canLevelUpBonus && (
+            <button onClick={onLevelUpBonus} style={{ marginTop: '6px' }}>LEVEL UP</button>
+          )}
         </div>
       )}
       <div style={{ margin: '8px' }}>Select at least {minimumSize} cards. Selected: <strong>{selectedCount}</strong></div>
@@ -669,7 +718,7 @@ export default function App() {
     }
     setActionError('');
     const normalizedRoomCode = roomCode.trim() || DEFAULT_ROOM_CODE;
-    const normalizedPlayerName = playerName.trim() || (selectedRole === 'p1' ? 'p1' : 'p2');
+    const normalizedPlayerName = playerName.trim();
     setSelectedRole(selectedRole);
     setPlayerName(normalizedPlayerName);
     setRoomCode(normalizedRoomCode);
@@ -801,7 +850,13 @@ export default function App() {
     && battle_choice.presentation === 'BOARD_TARGETS';
   const board_options = board_targeting && battle_choice.player_id === role ? battle_choice.options : [];
   const board_target_ids = new Set(board_options.map(option => option.id));
-  const finish_board_choice = board_options.find(option => option.id === 'DONE');
+  const finish_board_choice = board_options.find(option => option.id === 'DONE' || option.id === 'SKIP');
+  const board_action_choices = board_options.filter(option => (
+    !['DONE', 'SKIP'].includes(option.id)
+    && !option.id.startsWith('FIELD:')
+    && !option.id.startsWith('ABODE:')
+    && !option.id.startsWith('GEOMANCY:')
+  ));
   const select_board_target = choice => sendAction('RESOLVE_INTERACTION', { choice });
   return (
     <div style={{ display: 'flex', height: '100vh', width: '100vw', fontFamily: 'monospace', backgroundColor: 'white', color: 'black', margin: 0, padding: 0 }}>
@@ -817,10 +872,15 @@ export default function App() {
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', position: 'relative' }}>
         
         {/* OVERLAYS */}
-        {raising_choice && isMyTurn
-          && (gameState.current_phase === 'RAISING' || raising_choice.item_index !== undefined) && (
+        {raising_choice && (
+          (isMyTurn && (gameState.current_phase === 'RAISING' || raising_choice.item_index !== undefined))
+          || (gameState.current_phase === 'DECK_BUILDING'
+            && gameState.deck_building_mode === 'INTER_BATTLE'
+            && gameState.bonus_draft_player_id === role
+            && raising_choice.type === 'bonus_level_up')
+        ) && (
           <RaisingChoiceOverlay
-            title={raising_choice.type === 'level_up' ? 'Level Up'
+            title={['level_up', 'bonus_level_up'].includes(raising_choice.type) ? 'Level Up'
               : raising_choice.type === 'level_down' ? 'Level Down' : 'New Alignment'}
             options={raising_choice.type !== 'alignment'
               ? [['Power', 'power'], ['Resolve', 'resolve'], ['Mana', 'mana'],
@@ -833,7 +893,8 @@ export default function App() {
             on_close={() => set_raising_choice(null)} on_submit={value => {
               if (raising_choice.item_index !== undefined) {
                 sendAction('USE_ITEM', { index: raising_choice.item_index, stat: value });
-              } else if (raising_choice.type === 'level_up') sendAction('LEVEL_UP', { stat: value });
+              } else if (raising_choice.type === 'level_up'
+                  || raising_choice.type === 'bonus_level_up') sendAction('LEVEL_UP', { stat: value });
               else sendAction('TRANSMUTE_ALIGNMENT_DURING_RAISING', { alignment: value });
               set_raising_choice(null);
             }} />
@@ -874,8 +935,10 @@ export default function App() {
 
         {item_draft && (
           <DiscardDraftOverlay
-            discardPile={item_draft.source === 'deck' ? gameState.river_deck : gameState.river_discard_pile}
-            title={item_draft.source === 'deck' ? 'DRAFT FROM RIVER DECK' : 'DRAFT FROM DISCARD'}
+            discardPile={item_draft.source === 'deck'
+              ? gameState.river_deck.slice(0, 10)
+              : gameState.river_discard_pile}
+            title={item_draft.source === 'deck' ? 'DRAFT FROM TOP 10 OF RIVER DECK' : 'DRAFT FROM DISCARD'}
             onClose={() => set_item_draft(null)}
             onSelect={index => {
               sendAction('USE_ITEM', { index: item_draft.index, selected_indices: [index] });
@@ -892,30 +955,37 @@ export default function App() {
         {(gameState.current_phase === 'DECK_BUILDING' || (gameState.current_phase === 'FREEPLAY_DRAFT' && gameState.freeplay_enabled)) && (
           <DeckBuildingOverlay 
             key={gameState.freeplay
-              ? `FREEPLAY:${gameState.battleNumber || 0}`
-              : `${gameState.deckBuildingMode || 'INITIAL'}:${gameState.battleNumber || 0}:${(myState.selectedHeartIds || []).join(',')}`}
+              ? `FREEPLAY:${gameState.battle_number || 0}`
+              : `${gameState.deck_building_mode || 'INITIAL'}:${gameState.battle_number || 0}:${(myState.selectedHeartIds || []).join(',')}`}
             draftPool={myState.draft_pool_cards}
             monsterPanel={<MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode} />}
             minimumSize={gameState.rules.minimum_monster_heart_size}
             isReady={myState.is_ready} 
             initialHeartIds={myState.selectedHeartIds || []}
-            mandatoryHeartCardId={myState.bonusHeartCardId}
-            deckBuildingMode={gameState.deckBuildingMode}
+            mandatoryHeartCardId={myState.bonus_heart_card_instance_id}
+            deckBuildingMode={gameState.deck_building_mode}
             availableDraftCards={{
               river: gameState.river_cards || [],
               riverDeck: gameState.river_deck || [],
               riverDiscard: gameState.river_discard_pile || []
             }}
-            canDraftBonus={gameState.deckBuildingMode === 'INTER_BATTLE'
-              && gameState.bonusDraftPlayer === role
-              && !gameState.bonusDraftComplete}
-            bonusDraftComplete={gameState.bonusDraftComplete}
-            canChooseBattleOrder={gameState.deckBuildingMode === 'INTER_BATTLE'
-              && gameState.battleOrderChooser === role
-              && !gameState.battleOrderChoiceComplete}
-            battleOrderChoiceComplete={gameState.battleOrderChoiceComplete}
+            canDraftBonus={gameState.deck_building_mode === 'INTER_BATTLE'
+              && gameState.bonus_draft_player_id === role
+              && !gameState.bonus_draft_completed}
+            bonusDraftComplete={gameState.bonus_draft_completed}
+            canChooseBattleOrder={gameState.deck_building_mode === 'INTER_BATTLE'
+              && gameState.battle_order_chooser_player_id === role
+              && !gameState.battle_order_choice_completed}
+            battleOrderChoiceComplete={gameState.battle_order_choice_completed}
+            canLevelUpBonus={gameState.deck_building_mode === 'INTER_BATTLE'
+              && gameState.bonus_draft_player_id === role
+              && !myState.inter_battle_level_up_completed}
+            bonusLevelUpComplete={
+              gameState.players[gameState.bonus_draft_player_id]?.inter_battle_level_up_completed
+            }
             onDraftBonus={(source, index) => sendAction('DRAFT_BONUS_CARD', { source, index })}
-            onChooseBattleOrder={goFirst => sendAction('CHOOSE_BATTLE_ORDER', { goFirst })}
+            onChooseBattleOrder={goFirst => sendAction('CHOOSE_BATTLE_ORDER', { go_first: goFirst })}
+            onLevelUpBonus={() => set_raising_choice({ type: 'bonus_level_up' })}
             freeplayDraftMode={gameState.current_phase === 'FREEPLAY_DRAFT'}
             isFreeplayTurn={gameState.current_phase === 'FREEPLAY_DRAFT' && gameState.active_player_id === role}
             canDraftFreeplayCard={gameState.current_phase === 'FREEPLAY_DRAFT'
@@ -959,6 +1029,22 @@ export default function App() {
                 <button onClick={() => sendAction('RESET_GAME')}>Start a new game</button>
               </div>
             ) : <strong>Waiting for the winner to choose what happens next...</strong>}
+          </div>
+        )}
+        {gameState.current_phase === 'BATTLE_RESULTS' && (
+          <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.96)', zIndex: 3000, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
+            {gameState.last_battle_winner_player_id ? (
+              <h2>
+                {gameState.players[gameState.last_battle_winner_player_id].name} defeated{' '}
+                {gameState.players[gameState.last_battle_loser_player_id].name}!
+              </h2>
+            ) : <h2>Battle Draw!</h2>}
+            <div>Score: {gameState.match_wins_by_player_id.p1}–{gameState.match_wins_by_player_id.p2}</div>
+            {gameState.match_winner_player_id ? (
+              <button onClick={() => sendAction('END_GAME')}>END GAME</button>
+            ) : (
+              <button onClick={() => sendAction('CONTINUE')}>CONTINUE</button>
+            )}
           </div>
         )}
 
@@ -1074,14 +1160,12 @@ export default function App() {
           <div>
             <span>
               Phase: {gameState.current_phase} | Season: {gameState.current_season_number || '-'} | Round: {gameState.current_raising_round_number || '-'} | Turn: {gameState.turn_number || '-'}
-              {gameState.matchWins && ` | Battle wins: ${gameState.matchWins.p1}-${gameState.matchWins.p2}`}
+              {gameState.match_wins_by_player_id
+                && ` | Battle wins: ${gameState.match_wins_by_player_id.p1}-${gameState.match_wins_by_player_id.p2}`}
             </span>
             {actionError && <div role="alert" style={{ color: UI_COLORS.HP_LOW, fontWeight: 'bold' }}>{actionError}</div>}
           </div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-            {finish_board_choice && (
-              <button onClick={() => select_board_target(finish_board_choice.id)}>{finish_board_choice.label}</button>
-            )}
             <select
               aria-label="Choose face-down card color"
               value={selectedCardBack.key}
@@ -1107,9 +1191,11 @@ export default function App() {
             </select>
             <span style={{ fontWeight: 'bold' }}>
               {gameState.current_phase === 'BATTLE_ORDER_SELECTION'
-                ? (gameState.battleOrderChooser === role ? 'YOUR CHOICE' : 'WAITING FOR ORDER CHOICE')
+                ? (gameState.battle_order_chooser_player_id === role ? 'YOUR CHOICE' : 'WAITING FOR ORDER CHOICE')
+                : gameState.current_phase === 'BATTLE_RESULTS'
+                  ? 'BATTLE COMPLETE'
                 : gameState.current_phase === 'MATCH_COMPLETE'
-                  ? (gameState.matchWinner === role ? 'MATCH WINNER' : 'MATCH COMPLETE')
+                  ? (gameState.match_winner_player_id === role ? 'MATCH WINNER' : 'MATCH COMPLETE')
                   : isMyTurn ? 'YOUR TURN' : "OPPONENT'S TURN"}
             </span>
             {['RAISING', 'BATTLE'].includes(gameState.current_phase) && (
@@ -1120,7 +1206,8 @@ export default function App() {
                 UNDO TURN
               </button>
             )}
-            {role === 'p1' && gameState.current_phase !== 'MATCH_COMPLETE' && (
+            {role === 'p1'
+              && !['BATTLE_RESULTS', 'MATCH_COMPLETE'].includes(gameState.current_phase) && (
               <button
                 style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b' }}
                 onClick={resetGame}
@@ -1286,7 +1373,7 @@ export default function App() {
                     if (isMyTurn && selectedCard?.sub_type === 'GEOMANCY' && is_target) {
                       sendAction('PLAY_GEOMANCY', { cardIndex: selectedHandIdx, abodeSlot: idx });
                       setSelectedHandIdx(null);
-                    } else if (isMyTurn && is_exposed_geomancy && abode.geomancy_on_top.owner_id === role) {
+                    } else if (!selectedCard && isMyTurn && is_exposed_geomancy && abode.geomancy_on_top.owner_id === role) {
                       setGeomancyActionIndex(idx);
                     }
                   });
@@ -1384,7 +1471,8 @@ export default function App() {
               <MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode}
                 ability_controls={gameState.current_phase === 'BATTLE' && (
                   <MonsterAbilityControls player={myState} turnNumber={gameState.current_battle_turn_number}
-                    isEnabled={isMyTurn && !gameState.pending_interaction} sendAction={sendAction} />
+                    isEnabled={isMyTurn && !gameState.pending_interaction} sendAction={sendAction}
+                    rules={gameState.rules} />
                 )} />
             ) : (
               <div style={{ width: '130px', border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#999' }}>Selecting...</div>
@@ -1465,25 +1553,46 @@ export default function App() {
 
         {/* PLAYER HAND */} 
         {gameState.current_phase === 'BATTLE' && (
-          <div style={{ borderTop: '1px solid black', padding: '10px', display: 'flex', justifyContent: 'center', gap: '10px', overflowX: 'auto', minHeight: '150px' }}>
-            <div style={{ display: 'flex', gap: '10px' }}> 
+          <div style={{ borderTop: '1px solid black', padding: '10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', overflowX: 'auto', minHeight: '150px' }}>
+            <div style={{ display: 'flex', gap: '10px' }}>
               {myState.hand_cards.map((card, idx) => {
                 const cardOptions = gameState.battleCardOptions?.[idx];
                 const cardCostColor = cardOptions?.canPayCost === false ? UI_COLORS.HP_LOW : undefined;
                 return (
-                <GameCard
-                  key={card.instance_id}
-                  card={card}
-                  isSelected={selectedHandIdx === idx}
-                  gmMode={gmMode}
-                                    costColor={cardCostColor}
-                  onClick={() => handleCardClick(`players.${role}.hand`, idx, card, () => {
-                    if (isMyTurn) setSelectedHandIdx(selectedHandIdx === idx ? null : idx);
-                  })}
-                />
+                  <GameCard
+                    key={card.instance_id}
+                    card={card}
+                    isSelected={selectedHandIdx === idx}
+                    gmMode={gmMode}
+                    costColor={cardCostColor}
+                    onClick={() => handleCardClick(`players.${role}.hand`, idx, card, () => {
+                      if (isMyTurn) setSelectedHandIdx(selectedHandIdx === idx ? null : idx);
+                    })}
+                  />
                 );
               })}
             </div>
+            {(board_action_choices.length > 0 || finish_board_choice) && (
+              <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                {board_action_choices.map(option => (
+                  <button
+                    key={option.id}
+                    style={{ border: '2px solid black', padding: '8px 14px', fontWeight: 'bold' }}
+                    onClick={() => select_board_target(option.id)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+                {finish_board_choice && (
+                  <button
+                    style={{ border: '2px solid black', padding: '8px 14px', fontWeight: 'bold' }}
+                    onClick={() => select_board_target(finish_board_choice.id)}
+                  >
+                    {finish_board_choice.label}
+                  </button>
+                )}
+              </div>
+            )}
             {selectedCard && (
               <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', flexWrap: 'wrap', paddingTop: '6px' }}>
                 <button

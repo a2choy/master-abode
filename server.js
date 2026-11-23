@@ -16,13 +16,14 @@ const { handle_raising_action } = require('./phases/raising-phase');
 const { MonsterFanRefillError } = require('./phases/items');
 const { handle_deck_building_action } = require('./phases/deck-building-phase');
 const { handle_battle_action } = require('./phases/battle-phase');
+const { handle_battle_results_action } = require('./phases/battle-results-phase');
 const GAME_RULES = require('./constants');
 const {
   secret_monster_selection_phase,
   handle_secret_monster_selection_action
 } = require('./test-mode/monster-selection-phase');
 const { handle_secret_raising_action } = require('./test-mode/raising-phase');
-const { begin_roll_session, end_roll_session, MulliganPrompt } = require('./dice-helper');
+const { begin_roll_session, end_roll_session, MulliganPrompt, random_value } = require('./dice-helper');
 
 const default_room_code = 'room code';
 const rooms = new Map();
@@ -45,7 +46,7 @@ function get_or_create_room(room_code) {
       game: null,
       is_secret: GAME_RULES.SECRET_LEVEL_ENABLED && room_code === GAME_RULES.SECRET_LEVEL,
       connected_player_sockets: { p1: new Set(), p2: new Set() },
-      player_names: { p1: 'p1', p2: 'p2' }
+      player_names: { p1: null, p2: null }
     };
     rooms.set(room_code, room);
   }
@@ -73,9 +74,6 @@ function start_game_when_both_players_are_connected(room) {
 function join_room(socket, request = {}) {
   const room_code = normalize_room_code(request.room_code || request.roomCode);
   const player_id = request.player_id || request.role;
-  const incoming_name = typeof request.player_name === 'string' ? request.player_name.trim() : '';
-  const default_player_name = player_id === 'p1' ? 'p1' : 'p2';
-  const player_name = incoming_name || default_player_name;
 
   if (!['p1', 'p2'].includes(player_id)) {
     socket.emit('join_error', { message: 'Choose Player 1 or Player 2.' });
@@ -83,7 +81,6 @@ function join_room(socket, request = {}) {
   }
 
   const room = get_or_create_room(room_code);
-  room.player_names[player_id] = player_name;
   const player_sockets = room.connected_player_sockets[player_id];
 
   if (player_sockets.size > 0 && !player_sockets.has(socket.id)) {
@@ -93,6 +90,13 @@ function join_room(socket, request = {}) {
     return;
   }
 
+  const player_name_result = choose_player_name(room, player_id, request.player_name);
+  if (!player_name_result.success) {
+    socket.emit('join_error', { message: player_name_result.message });
+    return;
+  }
+  const player_name = player_name_result.name;
+  room.player_names[player_id] = player_name;
   player_sockets.add(socket.id);
   socket.data.room_code = room_code;
   socket.data.player_id = player_id;
@@ -109,6 +113,37 @@ function join_room(socket, request = {}) {
   }
   send_state_to_socket(socket, room);
   broadcast_room_state(room_code);
+}
+
+function choose_player_name(room, player_id, incoming_name) {
+  const requested_name = typeof incoming_name === 'string' ? incoming_name.trim() : '';
+  const opponent_id = player_id === 'p1' ? 'p2' : 'p1';
+  const opponent_name = room.player_names[opponent_id];
+
+  if (requested_name) {
+    if (names_match(requested_name, opponent_name)) {
+      return {
+        success: false,
+        message: `The name "${opponent_name}" is already in use. Choose a different name.`
+      };
+    }
+    return { success: true, name: requested_name };
+  }
+
+  const available_names = GAME_RULES.DEFAULT_PLAYER_NAMES.filter(name => (
+    !names_match(name, opponent_name)
+  ));
+  if (available_names.length === 0) throw new Error('No default player names are available.');
+
+  return {
+    success: true,
+    name: available_names[Math.floor(random_value() * available_names.length)]
+  };
+}
+
+function names_match(first_name, second_name) {
+  return typeof first_name === 'string' && typeof second_name === 'string'
+    && first_name.toLocaleLowerCase() === second_name.toLocaleLowerCase();
 }
 
 function handle_player_action(socket, request, acknowledge) {
@@ -226,6 +261,9 @@ function dispatch_action(game, player_id, request, is_secret) {
   if (game.current_phase === GAME_PHASES.BATTLE) {
     return handle_battle_action(game, player_id, action, payload);
   }
+  if (game.current_phase === GAME_PHASES.BATTLE_RESULTS) {
+    return handle_battle_results_action(game, player_id, action, payload);
+  }
 
   return {
     success: false,
@@ -300,5 +338,6 @@ module.exports = {
   io,
   rooms,
   get_or_create_room,
+  choose_player_name,
   route_action
 };

@@ -208,7 +208,7 @@ Once per Turn when you would take Damage, you can roll a special Accuracy check.
 044 Necromancy
 Spell
 10 MANA
-Inflict Spell Damage equal to the number of cards in your Reliquary. Costs 1 MANA fewer for every card in your Reliquary.
+Inflict Spell Damage equal to the number of cards in your Reliquary. Costs 1 MANA fewer for every card in your Reliquary, to a minimum cost of 4 MANA.
 
 045 Extinguish Life
 Spell

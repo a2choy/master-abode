@@ -1,9 +1,18 @@
 const GAME_RULES = require('../constants');
 const card_database = require('../cards');
 const { GAME_PHASES } = require('../game-state');
-const { create_card_deck, shuffle_array, validate_tech_discard, discard_tech } = require('../decks');
+const {
+  create_card_deck, shuffle_array, validate_tech_discard, discard_tech,
+  set_card_face_down_in_field
+} = require('../decks');
 const { log_action } = require('../log-and-replay');
 const { use_consumable_item } = require('./items');
+const { recalculate_dynamic_monster_bonuses } = require('./monster-bonuses');
+const {
+  apply_armor_battle_effect,
+  consume_mahoraga_spell_counter,
+  record_alignment_created
+} = require('./monster-effects');
 const { get_card_cost, get_card_cost_bonus_sources, pay_card_cost, transmute_alignment } = require('../player-statistics');
 const {
   failure, count_alignment, count_unique_alignment, count_reliquary,
@@ -11,21 +20,26 @@ const {
   attack, deal_attack_damage, check_battle_end,
   expire_turn_stat_bonuses,
   request_choice, request_number_choice, validate_number_choice, open_response_window, resolve_battle_choice,
+  begin_counter_response_window,
   resolve_damage, deal_spell_damage, validate_effect_card,
   resolve_card_effect, get_battle_card_options, get_activatable_field_slots,
+  resume_spell_after_mahoraga,
   finish_card_play, finish_attack_play, fill_abode,
   abode_discard, terraform_abode, shuffle_geomancy_into_heart,
   get_discard_targets, shuffle_alignment, validate_choice_play,
   is_choice_effect, begin_choice_card, discard_with_triggers, count_active_treasures,
-  begin_monster_ability,
+  begin_monster_ability, resolve_battle_start_actions, begin_attack_declaration_ability,
+  request_monster_stat_choices,
   has_implemented_treasure, validate_card_effects,
-  get_unsupported_start_of_turn_action, get_unsupported_end_of_turn_action, resolve_end_of_turn_actions,
+  resolve_end_of_turn_actions, complete_battle_end_turn,
+  finalize_battle_turn,
+  sync_sanctuary_resolve_bonuses,
   get_battle_turn_draw_count, draw_at_battle_turn_start
 } = require('./battle-phase-helper');
 
 function battle_phase(game) {
   game.current_battle_turn_number = 1;
-  game.active_player_id = 'p1';
+  game.active_player_id = game.next_battle_first_player_id || 'p1';
   game.battle_number += 1;
   game.pending_interaction = null;
   game.pending_interaction_stack = [];
@@ -38,20 +52,65 @@ function battle_phase(game) {
   fill_abode(game);
   for (const player_id of ['p1', 'p2']) {
     const player = game.players[player_id];
-    if (player.selected_monster && player.selected_monster.id === 'M010') {
-      for (const key of ['attack_damage', 'spell_damage']) {
-        player.bonuses[key].push({
-          id: 'M010', amount: -1, remaining_uses: null,
-          direction: 'INCOMING', minimum_damage: 2, scope: 'BATTLE'
-        });
-      }
-    }
+    apply_armor_battle_effect(player);
     player.monster_heart_cards = shuffle_array(player.monster_heart_cards);
   }
-  draw_at_battle_turn_start(game, game.active_player_id);
+  game.next_battle_first_player_id = null;
+  game.battle_order_chooser_player_id = null;
+  game.battle_order_choice_completed = false;
+  game.bonus_draft_completed = false;
+  game.bonus_draft_player_id = null;
+  game.deck_building_mode = null;
+  for (const player of Object.values(game.players)) {
+    player.bonus_heart_card_instance_id = null;
+    player.inter_battle_level_up_completed = false;
+    player.ability_counters = {};
+    player.flags.spell_play_blocked_turn = null;
+    player.flags.damage_taken_turn = null;
+    player.flags.damage_blocked_turn = null;
+    player.flags.automobile_overload_turn = null;
+  }
+  game.battle_water_alignment_count = null;
+  game.pending_ayuyu_player_ids = [];
+  game.pending_mimic_player_ids = [];
+  recalculate_dynamic_monster_bonuses(game);
+  resolve_battle_start_actions(game);
 }
 
 function handle_battle_action(game, player_id, action, payload = {}) {
+  const result = perform_battle_action(game, player_id, action, payload);
+  if (result?.counter_continuation) {
+    const continuation = result.counter_continuation;
+    const player = game.players[continuation.player_id];
+    const card = player.field_card_slots[continuation.zone_index];
+    const resumed = resolve_played_card(
+      game,
+      continuation.player_id,
+      card,
+      continuation.source,
+      continuation.payment,
+      continuation.values,
+      continuation.from_declaration
+    );
+    return complete_played_card(
+      game,
+      continuation.player_id,
+      card,
+      continuation.source,
+      resumed
+    );
+  }
+  activate_pending_ayuyu_choice(game);
+  const active_player = game.players[game.active_player_id];
+  if (active_player?.flags.automobile_overload_turn === game.current_battle_turn_number
+      && game.pending_interaction === null) {
+    active_player.flags.automobile_overload_turn = null;
+    return finalize_battle_turn(game, active_player.player_id);
+  }
+  return result;
+}
+
+function perform_battle_action(game, player_id, action, payload = {}) {
   if (!game.players[player_id]) {
     return failure('INVALID_PLAYER', 'Player not found.');
   }
@@ -60,12 +119,19 @@ function handle_battle_action(game, player_id, action, payload = {}) {
   }
   if (game.pending_interaction) {
     if (game.pending_interaction.type === 'BATTLE_CHOICE' && action === 'RESOLVE_INTERACTION') {
+      if (game.pending_interaction.continuation.type === 'PAYMENT_RESOURCE_CHOICE') {
+        return resume_payment_resource_choice(game, player_id, payload.choice);
+      }
       if (game.pending_interaction.continuation.type === 'PAYMENT_CHOICE') {
         const choice = payload.choice;
-        if (Array.isArray(choice) && choice.length !== 1) {
+        if (game.pending_interaction.number && Array.isArray(choice) && choice.length !== 1) {
           return failure('INVALID_CHOICE', 'Select exactly one payment option.');
         }
-        return resume_payment_choice(game, player_id, Array.isArray(choice) ? choice[0] : choice);
+        return resume_payment_choice(
+          game,
+          player_id,
+          game.pending_interaction.number && Array.isArray(choice) ? choice[0] : choice
+        );
       }
       return resolve_battle_choice(game, player_id, payload.choice);
     }
@@ -113,6 +179,18 @@ function handle_battle_action(game, player_id, action, payload = {}) {
   return failure('BATTLE_NOT_IMPLEMENTED', 'Battle action has not been implemented yet.');
 }
 
+function activate_pending_ayuyu_choice(game) {
+  if (game.pending_ayuyu_player_ids.length === 0
+      || game.pending_interaction?.continuation?.type === 'MONSTER_STAT_CHOICE') {
+    return;
+  }
+  if (game.pending_interaction !== null) {
+    game.pending_interaction_stack.push(game.pending_interaction);
+  }
+  const player_id = game.pending_ayuyu_player_ids.shift();
+  request_monster_stat_choices(game, player_id, 2, null);
+}
+
 function place_card(game, player_id, payload, destination) {
   const player = game.players[player_id];
   const { cardIndex: card_index } = payload;
@@ -147,9 +225,7 @@ function place_card(game, player_id, payload, destination) {
 
 function set_card(game, player, card_index, zone_index) {
   const [card] = player.hand_cards.splice(card_index, 1);
-  card.is_face_down = true;
-  card.set_on_turn_number = game.current_battle_turn_number;
-  player.field_card_slots[zone_index] = card;
+  set_card_face_down_in_field(game, player.player_id, card, zone_index);
   return { success: true, state_changed: true };
 }
 
@@ -193,7 +269,14 @@ function play_card(game, player_id, card, source) {
       return failure('INVALID_CARD_TYPE', 'That Tech card has an unsupported subtype.');
   }
   if (!result.success) return result;
+  return complete_played_card(game, player_id, card, source, result);
+}
+
+function complete_played_card(game, player_id, card, source, result) {
+  if (!result.success) return result;
+  if (result.pending_choice) return result;
   if (card.sub_type === 'ATTACK') {
+    if (result.attack_result.pending_declaration) return result;
     if (result.attack_result.damage && result.attack_result.damage.pending) {
       game.pending_interaction.continuation.played_attack = {
         player_id, zone_index: source.zone_index, attack_result: result.attack_result
@@ -229,6 +312,44 @@ function play_attack(game, player_id, card, source) {
     player.field_card_slots[source.zone_index] = card;
   }
   card.is_face_down = false;
+  if (begin_counter_response_window(game, player_id, 'CARD_PLAY', {
+    type: 'RESUME_CARD_PLAY',
+    player_id,
+    card_index: source.card_index,
+    zone_index: source.zone_index,
+    source,
+    from_declaration: 'ATTACK'
+  })) {
+    return {
+      success: true,
+      state_changed: true,
+      attack_result: { pending_declaration: true }
+    };
+  }
+  return resolve_played_card(game, player_id, card, source, null, {}, 'ATTACK');
+}
+
+function resolve_played_card(game, player_id, card, source, payment, values = {}, from_declaration = null) {
+  if (card.sub_type === 'ATTACK' || from_declaration === 'ATTACK') {
+    return resolve_declared_attack(game, player_id, card, source);
+  }
+  return continue_effect_card(game, player_id, card, source, payment, values, from_declaration);
+}
+
+function resolve_declared_attack(game, player_id, card, source) {
+  const declaration = begin_attack_declaration_ability(
+    game,
+    player_id,
+    card,
+    source.zone_index
+  );
+  if (declaration.pending) {
+    return {
+      success: true,
+      state_changed: true,
+      attack_result: { pending_declaration: true }
+    };
+  }
   return {
     success: true,
     state_changed: true,
@@ -246,6 +367,10 @@ function play_instant(game, player_id, card, source) {
 
 function play_effect_card(game, player_id, card, source) {
   const player = game.players[player_id];
+  if (card.sub_type === 'SPELL'
+      && player.flags.spell_play_blocked_turn === game.current_battle_turn_number) {
+    return failure('SPELL_PLAY_BLOCKED', 'Abjuration Field prevents another Spell cast this turn.');
+  }
   const discard_source = source.from_hand
     ? { zone: 'HAND', player_id, index: source.card_index }
     : { zone: 'FIELD', player_id, index: source.zone_index };
@@ -262,21 +387,20 @@ function play_effect_card(game, player_id, card, source) {
     return begin_payment_choice(game, player_id, card, source);
   }
 
-  let payment = null;
   if (card.cost !== null) {
     const [[resource, base_amount]] = Object.entries(card.cost)
-      .filter(([key]) => !['discount_scaling', 'discount_per'].includes(key));
+      .filter(([key]) => !['minimum', 'discount_scaling', 'discount_per'].includes(key));
     const amount = card.cost.discount_scaling === 'reliquary_size'
-      ? Math.max(0, base_amount - count_reliquary(player) * card.cost.discount_per) : base_amount;
-    const before = player.stats.current[resource];
-    const bonus_sources = get_card_cost_bonus_sources(player, resource);
-    if (!pay_card_cost(player, resource, amount)) {
-      return failure('INSUFFICIENT_RESOURCE', `Not enough ${resource} to play this card.`);
-    }
-    payment = { resource, amount: before - player.stats.current[resource],
-      ...(bonus_sources.length > 0 ? { bonus_sources } : {}) };
+      ? Math.max(card.cost.minimum ?? 0, base_amount - count_reliquary(player) * card.cost.discount_per)
+      : base_amount;
+    return begin_card_payment_sequence(game, player_id, card, source, [{
+      resource,
+      amount,
+      minimum: card.cost.minimum ?? 0,
+      reserve: 0
+    }], {});
   }
-  return start_effect_card(game, player_id, card, source, payment);
+  return start_effect_card(game, player_id, card, source, null);
 }
 
 function start_effect_card(game, player_id, card, source, payment, values = {}) {
@@ -286,6 +410,50 @@ function start_effect_card(game, player_id, card, source, payment, values = {}) 
     player.field_card_slots[source.zone_index] = card;
   }
   card.is_face_down = false;
+  if (begin_counter_response_window(game, player_id, 'CARD_PLAY', {
+    type: 'RESUME_CARD_PLAY',
+    player_id,
+    card_index: source.card_index,
+    zone_index: source.zone_index,
+    source,
+    payment,
+    values,
+    from_declaration: card.sub_type
+  })) {
+    return {
+      success: true,
+      state_changed: true,
+      effect_result: { type: 'CHOICE_EFFECT', pending: true }
+    };
+  }
+  return continue_effect_card(game, player_id, card, source, payment, values, card.sub_type);
+}
+
+function continue_effect_card(game, player_id, card, source, payment, values, declaration_type) {
+  const player = game.players[player_id];
+  if (card.sub_type === 'SPELL'
+      && consume_mahoraga_spell_counter(player)) {
+    const opponent_id = player_id === 'p1' ? 'p2' : 'p1';
+    const damage = resolve_damage(game, 'SPELL', player_id, opponent_id, {
+      amount: 1,
+      defer_battle_end: true,
+      damage_bonuses: []
+    }, []);
+    if (damage?.pending) {
+      game.pending_interaction.continuation.mahoraga_spell = {
+        player_id,
+        zone_index: source.zone_index,
+        card_instance_id: card.instance_id,
+        payment,
+        values
+      };
+      return {
+        success: true,
+        state_changed: true,
+        effect_result: { type: 'CHOICE_EFFECT', pending: true, mahoraga_damage: damage }
+      };
+    }
+  }
   if (is_choice_effect(card)) {
     begin_choice_card(game, player_id, card, source, payment, values);
     return {
@@ -298,21 +466,26 @@ function start_effect_card(game, player_id, card, source, payment, values = {}) 
 }
 
 function get_payment_options(player, cost, selected) {
-  const options = cost.choices.filter(choice => (
-    !selected.includes(choice.resource)
-    && get_card_cost(player, choice.resource, choice.amount) <= player.stats.current[choice.resource] - choice.reserve
-  )).map(choice => ({ id: choice.resource, label: choice.resource, resource: choice.resource }));
-  if (selected.length >= cost.minimum) options.push({ id: 'DONE', label: 'Finish' });
-  return options;
+  return cost.choices.map(choice => ({
+    id: choice.resource,
+    label: choice.resource,
+    resource: choice.resource,
+    disabled: selected.includes(choice.resource)
+      || !get_payment_resource_options(player, choice).some(Boolean)
+  }));
 }
 
 function get_variable_payment_bounds(player, cost) {
   const offset = player.bonuses[cost.resource]
     .filter(bonus => bonus.type === 'cost').reduce((total, bonus) => total + bonus.amount, 0);
+  const has_syncretism = player.treasures.some(card => card.id === 'T050');
+  const maximum_resource = has_syncretism
+    ? Math.max(player.stats.current.mana, player.stats.current.faith)
+    : player.stats.current[cost.resource];
   return {
     offset,
     minimum: Math.max(cost.minimum, cost.minimum + offset),
-    maximum: player.stats.current[cost.resource]
+    maximum: maximum_resource
   };
 }
 
@@ -327,10 +500,19 @@ function begin_payment_choice(game, player_id, card, source) {
     request_number_choice(game, player_id, { minimum, maximum, resource: card.cost.resource }, continuation);
   } else {
     const options = get_payment_options(player, card.cost, []);
-    if (options.length < card.cost.minimum) {
+    if (options.filter(option => !option.disabled).length < card.cost.minimum) {
       return failure('INSUFFICIENT_RESOURCE', 'Not enough resources to play this card.');
     }
-    request_choice(game, player_id, options, continuation);
+    request_choice(
+      game,
+      player_id,
+      options,
+      continuation,
+      {
+        minimum: card.cost.minimum,
+        maximum: options.filter(option => !option.disabled).length
+      }
+    );
   }
   return { success: true, state_changed: true, effect_result: { type: 'CHOICE_EFFECT', pending: true } };
 }
@@ -355,35 +537,205 @@ function resume_payment_choice(game, player_id, choice_id) {
     }
     option = { amount };
   } else {
-    option = interaction.options.find(candidate => candidate.id === choice_id);
-    if (!option) return failure('INVALID_CHOICE', 'Select an available choice.');
-  }
-  if (cost.type === 'RESOURCE_CHOICE' && option.id !== 'DONE') {
-    context.selected.push(option.resource);
-    game.pending_interaction = null;
-    request_choice(game, player_id, get_payment_options(player, cost, context.selected), context);
-    return { success: true, state_changed: true };
+    const selected_ids = Array.isArray(choice_id) ? choice_id : [choice_id];
+    const selected_options = selected_ids.map(id => (
+      interaction.options.find(candidate => candidate.id === id)
+    ));
+    if (selected_options.some(candidate => !candidate || candidate.disabled)) {
+      return failure('INVALID_CHOICE', 'Select available resources.');
+    }
+    if (selected_ids.length < cost.minimum
+        || selected_ids.length > interaction.selection.maximum
+        || new Set(selected_ids).size !== selected_ids.length) {
+      return failure('INVALID_CHOICE', 'Select the required number of distinct resources.');
+    }
+    context.selected = selected_ids;
+    option = selected_options[0];
   }
   const selected_costs = cost.type === 'VARIABLE'
     ? [{ resource: cost.resource, amount: option.amount, reserve: 0 }]
     : cost.choices.filter(choice => context.selected.includes(choice.resource));
-  for (const choice of selected_costs) {
-    const actual = get_card_cost(player, choice.resource, choice.amount);
-    if (actual > player.stats.current[choice.resource] - choice.reserve) {
-      return failure('INSUFFICIENT_RESOURCE', `Not enough ${choice.resource} to play this card.`);
-    }
+  if (!can_allocate_card_payments(player, selected_costs)) {
+    return failure('INSUFFICIENT_RESOURCE', 'Not enough resources for the selected card payments.');
   }
-  const payments = selected_costs.map(choice => {
-    const before = player.stats.current[choice.resource];
-    const bonus_sources = get_card_cost_bonus_sources(player, choice.resource);
-    if (!pay_card_cost(player, choice.resource, choice.amount)) throw new Error('Validated payment became unaffordable.');
-    return { resource: choice.resource, amount: before - player.stats.current[choice.resource],
-      ...(bonus_sources.length > 0 ? { bonus_sources } : {}) };
-  });
   game.pending_interaction = null;
-  const value = cost.type === 'VARIABLE' ? payments[0].amount : payments.length;
-  return start_effect_card(game, player_id, card, context.source,
-    payments.length === 1 ? payments[0] : payments, { [cost.store]: value });
+  const result = begin_card_payment_sequence(
+    game,
+    player_id,
+    card,
+    context.source,
+    selected_costs.map(choice => ({
+      ...choice,
+      minimum: 0
+    })),
+    { [cost.store]: cost.type === 'VARIABLE' ? null : selected_costs.length }
+  );
+  if (game.pending_interaction?.continuation?.type === 'PAYMENT_RESOURCE_CHOICE') return result;
+  return complete_played_card(game, player_id, card, context.source, result);
+}
+
+function get_payment_resource_options(player, payment) {
+  const actual = get_card_cost(player, payment.resource, payment.amount, payment.minimum ?? 0);
+  const resources = payment.resource === 'vitality'
+    ? ['vitality']
+    : player.treasures.some(card => card.id === 'T050') ? ['mana', 'faith'] : [payment.resource];
+  return resources
+    .filter(resource => (
+      player.stats.current[resource] - (payment.reserve ?? 0) >= actual
+    ))
+    .map(resource => ({
+      id: resource,
+      label: resource,
+      resource
+    }));
+}
+
+function can_allocate_card_payments(player, entries) {
+  const balances = {
+    mana: player.stats.current.mana,
+    faith: player.stats.current.faith,
+    vitality: player.stats.current.vitality
+  };
+  const has_syncretism = player.treasures.some(card => card.id === 'T050');
+  const can_allocate = index => {
+    if (index >= entries.length) return true;
+    const entry = entries[index];
+    const amount = get_card_cost(player, entry.resource, entry.amount, entry.minimum ?? 0);
+    const resources = entry.resource === 'vitality'
+      ? ['vitality']
+      : has_syncretism ? ['mana', 'faith'] : [entry.resource];
+    return resources.some(resource => {
+      if (balances[resource] - (entry.reserve ?? 0) < amount) return false;
+      const previous = balances[resource];
+      balances[resource] -= amount;
+      const result = can_allocate(index + 1);
+      balances[resource] = previous;
+      return result;
+    });
+  };
+  return can_allocate(0);
+}
+
+function begin_card_payment_sequence(game, player_id, card, source, entries, values) {
+  return continue_card_payment_sequence(game, {
+    type: 'CARD_PAYMENT_SEQUENCE',
+    player_id,
+    card_id: card.id,
+    source,
+    entries,
+    next_index: 0,
+    payments: [],
+    values
+  });
+}
+
+function continue_card_payment_sequence(game, context) {
+  const player = game.players[context.player_id];
+  const card = context.source.from_hand
+    ? player.hand_cards[context.source.card_index]
+    : player.field_card_slots[context.source.zone_index];
+  if (!card || card.id !== context.card_id) {
+    return failure('INVALID_CARD', 'The selected card is no longer available.');
+  }
+  while (context.next_index < context.entries.length) {
+    const entry = context.entries[context.next_index];
+    const options = get_payment_resource_options(player, entry);
+    if (options.length === 0) {
+      return failure('INSUFFICIENT_RESOURCE', `Not enough ${entry.resource} to play this card.`);
+    }
+    if (options.length > 1) {
+      request_choice(game, context.player_id, options, {
+        type: 'PAYMENT_RESOURCE_CHOICE',
+        payment_context: context
+      });
+      return { success: true, state_changed: true, effect_result: { type: 'CHOICE_EFFECT', pending: true } };
+    }
+    pay_card_payment_entry(
+      game,
+      player,
+      card,
+      entry,
+      options[0].resource,
+      context.payments,
+      options[0].resource !== entry.resource
+    );
+    context.next_index += 1;
+  }
+  if (card.cost?.type === 'VARIABLE') {
+    context.values[card.cost.store] = context.payments[0].amount;
+  }
+  const payment = context.payments.length === 1 ? context.payments[0] : context.payments;
+  return start_effect_card(
+    game,
+    context.player_id,
+    card,
+    context.source,
+    payment,
+    context.values
+  );
+}
+
+function pay_card_payment_entry(
+  game, player, card, entry, payment_resource, payments, syncretism_used = false
+) {
+  const before = player.stats.current[payment_resource];
+  const bonus_sources = get_card_cost_bonus_sources(player, entry.resource);
+  if (!pay_card_cost(
+    player,
+    entry.resource,
+    entry.amount,
+    game,
+    entry.minimum ?? 0,
+    payment_resource
+  )) {
+    throw new Error('Validated card payment became unaffordable.');
+  }
+  payments.push({
+    resource: payment_resource,
+    amount: before - player.stats.current[payment_resource],
+    ...(bonus_sources.length > 0 ? { bonus_sources } : {})
+  });
+  if (syncretism_used && ['mana', 'faith'].includes(entry.resource)
+      && player.treasures.some(treasure => treasure.id === 'T050')) {
+    log_action(game, player, 'SYNCRETISM_PAYMENT', {}, {
+      card_id: card.id,
+      original_resource: entry.resource,
+      payment_resource,
+      amount: before - player.stats.current[payment_resource]
+    });
+  }
+}
+
+function resume_payment_resource_choice(game, player_id, choice_id) {
+  const interaction = game.pending_interaction;
+  if (interaction.player_id !== player_id) {
+    return failure('INVALID_PLAYER', 'Only the chosen player can resolve this interaction.');
+  }
+  const selected_id = Array.isArray(choice_id) ? choice_id[0] : choice_id;
+  const option = interaction.options.find(candidate => candidate.id === selected_id);
+  if (!option || option.disabled || (Array.isArray(choice_id) && choice_id.length !== 1)) {
+    return failure('INVALID_CHOICE', 'Select an available payment resource.');
+  }
+  const context = interaction.continuation.payment_context;
+  const entry = context.entries[context.next_index];
+  const player = game.players[player_id];
+  const card = context.source.from_hand
+    ? player.hand_cards[context.source.card_index]
+    : player.field_card_slots[context.source.zone_index];
+  game.pending_interaction = null;
+  pay_card_payment_entry(
+    game,
+    player,
+    card,
+    entry,
+    option.resource,
+    context.payments,
+    true
+  );
+  context.next_index += 1;
+  const result = continue_card_payment_sequence(game, context);
+  if (game.pending_interaction?.continuation?.type === 'PAYMENT_RESOURCE_CHOICE') return result;
+  return complete_played_card(game, player_id, card, context.source, result);
 }
 
 function play_counter() {
@@ -391,6 +743,7 @@ function play_counter() {
 }
 
 function play_treasure(game, player_id, card, source) {
+  const player = game.players[player_id];
   if (!has_implemented_treasure(card) || card.cost !== null) {
     return failure('BATTLE_CARD_PLAY_NOT_IMPLEMENTED', 'This Treasure effect is not implemented yet.');
   }
@@ -400,29 +753,57 @@ function play_treasure(game, player_id, card, source) {
       return failure('INVALID_CARD', 'Draw baseline Treasure requires a valid count and card instance.');
     }
   } else {
-    for (const trigger of card.triggers) {
-      if (trigger.event !== 'DISCARDED_FROM_FIELD'
-          || !['FACE_UP', 'ANY_POSITION'].includes(trigger.condition)
-          || !['ANY', 'OPPONENT'].includes(trigger.caused_by)) {
-        return failure('BATTLE_CARD_PLAY_NOT_IMPLEMENTED', 'This Treasure trigger is not implemented yet.');
+    if (card.effect_type === 'TREASURE_ALIGNMENT_CHOICE') {
+      if (source.from_hand) {
+        player.hand_cards.splice(source.card_index, 1);
+        player.field_card_slots[source.zone_index] = card;
       }
-      const validation = validate_card_effects(trigger.effects);
-      if (!validation.success) return validation;
+      card.is_face_down = false;
+      request_choice(game, player_id, GAME_RULES.ALIGNMENTS.map(alignment => ({
+        id: alignment, label: alignment
+      })), {
+        type: 'TREASURE_ALIGNMENT_CHOICE',
+        card_instance_id: card.instance_id,
+        zone_index: source.zone_index
+      });
+      return { success: true, state_changed: true, pending_choice: true };
+    }
+    if (Array.isArray(card.triggers)) {
+      for (const trigger of card.triggers) {
+        if (trigger.event !== 'DISCARDED_FROM_FIELD'
+            || !['FACE_UP', 'ANY_POSITION'].includes(trigger.condition)
+            || !['ANY', 'OPPONENT'].includes(trigger.caused_by)) {
+          return failure('BATTLE_CARD_PLAY_NOT_IMPLEMENTED', 'This Treasure trigger is not implemented yet.');
+        }
+        const validation = validate_card_effects(trigger.effects);
+        if (!validation.success) return validation;
+      }
     }
   }
-  const player = game.players[player_id];
   if (source.from_hand) {
     player.hand_cards.splice(source.card_index, 1);
     player.field_card_slots[source.zone_index] = card;
   }
   card.is_face_down = false;
+  if (!player.treasures.some(treasure => treasure.instance_id === card.instance_id)) {
+    player.treasures.push(card);
+  }
   if (card.effect_type === 'TURN_START_DRAW_BASELINE') {
     player.draw_modifiers.push({
       id: card.id, source_instance_id: card.instance_id, target: 'TURN_START_DRAW',
       operation: 'SET_BASELINE', value: card.params.target_draw_count, remaining_uses: null
     });
   }
-  log_action(game, player, 'PLAY_CARD', {}, { card_id: card.id });
+  if (card.id === 'T043') card.uses_remaining_this_turn = 1;
+  recalculate_dynamic_monster_bonuses(game);
+  log_action(game, player, 'PLAY_CARD', {}, {
+    card_id: card.id,
+    ...(card.id === 'T038' ? {
+      faith: player.stats.current.faith,
+      goddess_slate_amount: player.stats.current.faith
+        * player.treasures.filter(treasure => treasure.id === 'T038').length
+    } : {})
+  });
   return { success: true, state_changed: true };
 }
 
@@ -452,7 +833,7 @@ function play_geomancy(game, player_id, card, source) {
       player.field_card_slots[source.zone_index] = card;
     }
     card.is_face_down = false;
-    transmute_alignment(player, alignment);
+    transmute_alignment(player, alignment, game);
     const discarded = discard_tech(game, { zone: 'FIELD', player_id, index: source.zone_index });
     if (!discarded.success) throw new Error(discarded.message);
     log_action(game, player, 'PLAY_GEOMANCY_ALIGNMENT', {}, { card_id: card.id, alignment });
@@ -478,37 +859,21 @@ function play_geomancy(game, player_id, card, source) {
   card.is_face_down = false;
   card.controller_id = player_id;
   abode.geomancy_on_top = card;
+  sync_sanctuary_resolve_bonuses(game);
+  record_alignment_created(game, card.params.alignment);
+  recalculate_dynamic_monster_bonuses(game);
   log_action(game, player, 'PLAY_CARD', {}, { card_id: card.id, area: 'ABODE' });
   return { success: true, state_changed: true };
 }
 
 function end_turn(game, player_id) {
   const next_player_id = player_id === 'p1' ? 'p2' : 'p1';
-  if (get_unsupported_end_of_turn_action(game, player_id)) {
-    return failure('END_TURN_EFFECT_NOT_IMPLEMENTED', 'End-of-turn Geomancy effects are not implemented yet.');
-  }
-  if (get_unsupported_start_of_turn_action(game.players[next_player_id])) {
-    return failure('START_TURN_EFFECT_NOT_IMPLEMENTED', 'Start-of-turn resource choices are not implemented yet.');
-  }
   const draw_count = get_battle_turn_draw_count(game.players[next_player_id]);
   if (!Number.isInteger(draw_count) || draw_count < 0) {
     return failure('INVALID_BATTLE_DRAW_COUNT', 'Battle turn start draw count must be a non-negative integer.');
   }
 
-  const player = game.players[player_id];
-  for (let index = 0; index < player.hand_cards.length; index += 1) {
-    const validation = validate_tech_discard(game, { zone: 'HAND', player_id, index });
-    if (!validation.success) return validation;
-  }
-  while (player.hand_cards.length > 0) {
-    discard_tech(game, { zone: 'HAND', player_id, index: 0 });
-  }
-  resolve_end_of_turn_actions(game, player_id);
-  expire_turn_stat_bonuses(game);
-  game.active_player_id = next_player_id;
-  game.current_battle_turn_number += 1;
-  draw_at_battle_turn_start(game, next_player_id);
-  return { success: true, state_changed: true };
+  return finalize_battle_turn(game, player_id);
 }
 
 module.exports = {

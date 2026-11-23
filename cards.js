@@ -279,7 +279,7 @@ const cards = {
       log_key: "T010",
     },
     {
-      id: "T011", name: "Bait Trap G", sub_type: "COUNTER",
+      id: "T011", name: "Bait Trap", sub_type: "COUNTER",
       effect_type: "COUNTER",
       triggers: [{ event: "DISCARDED_FROM_FIELD", condition: "ANY_POSITION", caused_by: "OPPONENT",
         effects: [{ type: "DAMAGE", target: "OPPONENT", damage_type: "SPELL", dice: "1d8" }] }],
@@ -415,7 +415,7 @@ const cards = {
       log_key: "T031",
     },
     {
-      id: "T032", name: "Mana Burn?", sub_type: "SPELL",
+      id: "T032", name: "Mana Burn", sub_type: "SPELL",
       cost: { type: "VARIABLE", resource: "mana", minimum: 1, store: "mana_paid" },
       effect_type: "CARD_EFFECTS", params: { effects: [
         { type: "STAT_REDUCTION_CHOICE", target: "OPPONENT", choices: ["faith", "mana", "power", "resolve", "speed"],
@@ -511,8 +511,8 @@ const cards = {
       log_key: "T042",
     },
     {
-      id: "T044", name: "Necromancy x10", sub_type: "SPELL",
-      cost: { mana: 10, discount_scaling: "reliquary_size", discount_per: 1 },
+      id: "T044", name: "Necromancy", sub_type: "SPELL",
+      cost: { mana: 10, minimum: 4, discount_scaling: "reliquary_size", discount_per: 1 },
       effect_type: "DEAL_SPELL_DAMAGE", params: { scaling: "reliquary_size" },
       log_key: "T044",
     },
@@ -575,7 +575,14 @@ const cards = {
     },
     {
       id: "T052", name: "Venus's Light", sub_type: "SPELL", cost: { faith: 3 },
-      effect_type: "CUSTOM_HANDLER", handler_name: "handle_venus_light",
+      effect_type: "CARD_EFFECTS", params: {
+        requires: { type: "NO_DAMAGE_TAKEN", target: "OPPONENT" },
+        effects: [
+          { type: "DAMAGE", target: "OPPONENT", damage_type: "SPELL", amount: 5 },
+          { type: "MILL_HEART", target: "ALL", count: 1 },
+          { type: "BLOCK_DAMAGE", target: "OPPONENT", duration: "TURN" }
+        ]
+      },
       log_key: "T052",
     },
     {

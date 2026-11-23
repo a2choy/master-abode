@@ -2,6 +2,9 @@ const GAME_RULES = require('./constants');
 const card_database = require('./cards');
 const { log_action } = require('./log-and-replay');
 const { random_value } = require('./dice-helper');
+const { record_alignment_created } = require('./phases/monster-effects');
+const { decrease_vitality } = require('./player-statistics');
+const { log_goddess_slate_bonus } = require('./player-statistics');
 
 function clone_card(card) {
   return JSON.parse(JSON.stringify(card));
@@ -92,6 +95,9 @@ function discard_tech(game, source) {
       : null;
   } else if (zone === 'FIELD') {
     game.players[player_id].field_card_slots[index] = null;
+    game.players[player_id].treasures = game.players[player_id].treasures.filter(treasure => (
+      treasure.instance_id !== card.instance_id
+    ));
     game.players[player_id].draw_modifiers = game.players[player_id].draw_modifiers.filter(modifier => (
       modifier.source_instance_id !== card.instance_id || !Object.hasOwn(modifier, 'source_instance_id')
     ));
@@ -101,6 +107,24 @@ function discard_tech(game, source) {
   }
   card.is_face_down = true;
   game.players[card.owner_id].reliquary_cards.push(card);
+  if (zone === 'GEOMANCY' && game.current_phase === 'BATTLE') {
+    const exposed_card = game.center_abode_slots[index].geomancy_on_top;
+    const exposed_alignment = exposed_card
+      ? exposed_card.params.alignment
+      : game.center_abode_slots[index].base_alignment;
+    record_alignment_created(game, exposed_alignment);
+    const { recalculate_dynamic_monster_bonuses } = require('./phases/monster-bonuses');
+    recalculate_dynamic_monster_bonuses(game);
+    const { sync_sanctuary_resolve_bonuses } = require('./phases/battle-phase-helper');
+    sync_sanctuary_resolve_bonuses(game);
+  }
+  if (zone === 'FIELD' && card.sub_type === 'TREASURE' && game.current_phase === 'BATTLE') {
+    const { recalculate_dynamic_monster_bonuses } = require('./phases/monster-bonuses');
+    recalculate_dynamic_monster_bonuses(game);
+    if (card.id === 'T038') {
+      log_goddess_slate_bonus(game, game.players[player_id], true);
+    }
+  }
   return { success: true, state_changed: true, card };
 }
 
@@ -126,7 +150,13 @@ function mill_cards(game, player_id, count = 0) {
   return milled_cards;
 }
 
-function draw_from_heart(game, player_id, count = 0, draw_modifiers = [], { on_vitality_loss, previously_drawn = 0 } = {}) {
+function draw_from_heart(
+  game,
+  player_id,
+  count = 0,
+  draw_modifiers = [],
+  { on_vitality_loss, on_card_drawn, previously_drawn = 0 } = {}
+) {
   const player = game.players[player_id];
   if (!player || !Array.isArray(player.monster_heart_cards) || !Array.isArray(player.hand_cards)) {
     throw new TypeError('draw_from_heart requires a player object with monster_heart_cards and hand_cards arrays.');
@@ -147,7 +177,7 @@ function draw_from_heart(game, player_id, count = 0, draw_modifiers = [], { on_v
       player.monster_heart_cards.push(...reshuffled_cards);
 
       const vitality_before = player.stats.current.vitality;
-      player.stats.current.vitality = vitality_before - GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY;
+      decrease_vitality(player, GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY, game);
       log_action(game, player, 'DECKOUT_RESHUFFLE', {}, {
         vitality_lost: vitality_before - player.stats.current.vitality
       });
@@ -169,6 +199,7 @@ function draw_from_heart(game, player_id, count = 0, draw_modifiers = [], { on_v
     player.hand_cards.push(drawn_card);
     drawn_cards.push(drawn_card);
     remaining_to_draw -= 1;
+    if (on_card_drawn?.(drawn_card, remaining_to_draw)) break;
   }
 
   if (safe_count > 0 || draw_modifiers.length > 0) {
@@ -238,6 +269,35 @@ function request_deck_selection(source_deck, target_deck = [], min_count = 1, ma
       return resolve_search_and_select(source_deck, target_deck, selected_indices, normalized_min, resolved_max);
     }
   };
+}
+
+function search_selected_cards(source_deck, target_deck, selected_indices, min_count = 1, max_count = min_count) {
+  return request_deck_selection(
+    source_deck,
+    target_deck,
+    min_count,
+    max_count
+  ).resolve(selected_indices).selected_cards;
+}
+
+function set_card_face_down_in_field(game, player_id, card, field_index) {
+  const player = game.players[player_id];
+  if (!player
+      || !Number.isInteger(field_index)
+      || field_index < 0
+      || field_index >= player.field_card_slots.length
+      || player.field_card_slots[field_index] !== null) {
+    throw new Error('Select an empty Field slot for the searched card.');
+  }
+  card.is_face_down = true;
+  card.set_on_turn_number = game.current_battle_turn_number;
+  player.field_card_slots[field_index] = card;
+  return card;
+}
+
+function search_card_into_field(game, player_id, source_deck, card_index, field_index) {
+  const [card] = search_selected_cards(source_deck, [], [card_index], 1, 1);
+  return set_card_face_down_in_field(game, player_id, card, field_index);
 }
 
 function search_and_select(source_deck, target_deck = [], selected_indices = [], min_count = 1, max_count = null) {
@@ -311,6 +371,9 @@ module.exports = {
   draw_from_heart,
   search_heart,
   request_deck_selection,
+  search_selected_cards,
+  set_card_face_down_in_field,
+  search_card_into_field,
   resolve_search_and_select,
   search_and_select
 };

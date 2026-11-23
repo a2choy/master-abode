@@ -396,7 +396,9 @@ function buy_item(game, player_id, payload = {}) {
   purchased_item.is_public = true;
 
   apply_passive_item_bonus(player, purchased_item);
-  fill_item_market(game);
+  if (game.current_raising_round_number < GAME_RULES.RAISING_ROUNDS_PER_SEASON) {
+    fill_item_market(game);
+  }
 
   log_action(game, player, 'BUY_ITEM', payload, {
     player_id: player.player_id,
