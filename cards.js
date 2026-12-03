@@ -517,7 +517,7 @@ const cards = {
       log_key: "T044",
     },
     {
-      id: "T045", name: "Extinguish Life", sub_type: "SPELL", cost: { mana: 4 },
+      id: "T045", name: "Extinguish Life", sub_type: "SPELL", cost: { mana: 2 },
       effect_type: "CARD_EFFECTS", params: { effects: [
         { type: "PAY_AMOUNT", resource: "vitality", minimum: 0, reserve: 1, store: "paid_vitality" },
         { type: "DAMAGE", target: "OPPONENT", damage_type: "SPELL",
