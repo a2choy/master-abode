@@ -611,7 +611,7 @@ const DeckBuildingOverlay = ({
             <button disabled={!canSubmit || !canConfirm} onClick={submit} style={{ marginTop: '10px', padding: '10px 30px', border: '2px solid black', backgroundColor: canSubmit && canConfirm ? 'black' : '#777', color: 'white', fontWeight: 'bold', cursor: canSubmit && canConfirm ? 'pointer' : 'not-allowed', fontSize: '16px' }}>
               LOCK IN HEART
             </button>
-            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '15px' }}>{monsterPanel}</div>
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', marginTop: '15px' }}>{monsterPanel}</div>
           </>
         )}
       />
@@ -962,7 +962,7 @@ export default function App() {
             monsterPanel={(
               <>
                 <MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode} />
-                <div style={{ display: 'flex', gap: '6px', marginLeft: '10px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: '6px', marginLeft: '10px', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
                   <button
                     disabled={myState.experience_points < gameState.rules.xp_cost_level_up}
                     onClick={() => set_raising_choice({ type: 'level_up' })}
