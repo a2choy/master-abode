@@ -112,6 +112,7 @@ function finish_secret_raising(game) {
   }
   const result = transition_to_phase(game, GAME_PHASES.DECK_BUILDING);
   if (!result.success) return result;
+  log_system_text(game, 'PHASE_TRANSITION', 'Raising complete. Deck Building begins.');
   deck_building_phase(game);
   return { success: true, state_changed: true };
 }
@@ -120,6 +121,11 @@ function end_secret_raising_turn(game, player_id) {
   game.players[player_id].remaining_main_raising_actions = 0;
   game.active_player_id = player_id === 'p1' ? 'p2' : 'p1';
   game.players[game.active_player_id].remaining_main_raising_actions = 1;
+  log_system_text(
+    game,
+    'RAISING_TURN_END',
+    `Player ${game.players[player_id].name} ended their Raising turn. Player ${game.players[game.active_player_id].name} is active.`
+  );
   if (game.active_player_id === get_raising_season_starter(game)) {
     if (game.current_raising_round_number < GAME_RULES.RAISING_ROUNDS_PER_SEASON) {
       game.current_raising_round_number += 1;

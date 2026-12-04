@@ -600,6 +600,88 @@ test('Horangi discards before accuracy and then resolves the declared Attack', t
   assert.equal(game.pending_interaction, null);
 });
 
+test('Horangi prompts Laddy and continues the Attack after cancelling a Field discard', t => {
+  const game = create_bonus_game('M007');
+  t.mock.method(Math, 'random', () => 0);
+  game.players.p2.selected_monster = structuredClone(
+    card_database.monsters.find(monster => monster.id === 'M019')
+  );
+  game.players.p2.ability_counters.laddy_monolith_guard_uses = 1;
+  game.players.p2.stats.current.vitality = 20;
+  game.players.p2.field_card_slots[0] = {
+    ...structuredClone(card_database.techs.find(card => card.id === 'T003')),
+    instance_id: 'protected-horangi-target',
+    owner_id: 'p2'
+  };
+  game.players.p1.hand_cards.push({
+    ...structuredClone(card_database.techs.find(card => card.id === 'T002')),
+    instance_id: 'horangi-cancel-attack',
+    owner_id: 'p1'
+  });
+
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0,
+    zoneIndex: 0,
+    faceUp: true
+  }).success, true);
+  assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', {
+    choice: 'FIELD:p2:0'
+  }).success, true);
+  assert.equal(game.pending_interaction.player_id, 'p2');
+  assert.equal(game.pending_interaction.continuation.step, 'LADDY_DISCARD_RESPONSE');
+
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', {
+    choice: 'CANCEL_DISCARD'
+  }).success, true);
+  assert.equal(game.players.p2.field_card_slots[0].id, 'T003');
+  assert.equal(game.players.p2.stats.current.vitality, 18);
+  assert.equal(game.players.p2.ability_counters.laddy_monolith_guard_uses, 0);
+  assert.equal(game.players.p1.reliquary_cards[0].id, 'T002');
+  assert.equal(game.pending_interaction, null);
+});
+
+test('Horangi uses the shared discard resolver for an exposed Geomancy', t => {
+  const game = create_bonus_game('M007');
+  t.mock.method(Math, 'random', () => 0);
+  game.players.p2.selected_monster = structuredClone(
+    card_database.monsters.find(monster => monster.id === 'M019')
+  );
+  game.players.p2.ability_counters.laddy_monolith_guard_uses = 1;
+  game.center_abode_slots[0] = {
+    base_alignment: 'FIRE',
+    geomancy_on_top: {
+      ...structuredClone(card_database.techs.find(card => card.id === 'T062')),
+      instance_id: 'protected-geomancy',
+      owner_id: 'p1',
+      controller_id: 'p1',
+      params: { alignment: 'STAR' }
+    },
+    covered_geomancies: []
+  };
+  game.players.p1.hand_cards.push({
+    ...structuredClone(card_database.techs.find(card => card.id === 'T002')),
+    instance_id: 'horangi-geomancy-attack',
+    owner_id: 'p1'
+  });
+
+  handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  });
+  handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', {
+    choice: 'GEOMANCY:0'
+  });
+  assert.equal(game.pending_interaction.player_id, 'p2');
+  assert.equal(game.pending_interaction.continuation.step, 'LADDY_DISCARD_RESPONSE');
+  assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', {
+    choice: 'PASS'
+  }).success, true);
+
+  assert.equal(game.center_abode_slots[0].geomancy_on_top, null);
+  assert.equal(game.players.p1.reliquary_cards.some(card => card.id === 'T062'), true);
+  assert.equal(game.players.p1.reliquary_cards.some(card => card.id === 'T002'), true);
+  assert.equal(game.pending_interaction, null);
+});
+
 test('Sea Creature returns every Geomancy to its owner before Water terraforming', t => {
   const game = create_bonus_game('M016');
   t.mock.method(Math, 'random', () => 0);
@@ -649,6 +731,45 @@ test('Sea Creature returns every Geomancy to its owner before Water terraforming
     game.combat_log.find(entry => entry.action === 'SEA_CREATURE_WATER').text,
     /returning 2 Geomancy card\(s\)/
   );
+});
+
+test('Sea Creature terraforming bypasses Laddy when it clears Geomancies', t => {
+  const game = create_bonus_game('M016');
+  t.mock.method(Math, 'random', () => 0);
+  game.players.p2.selected_monster = structuredClone(
+    card_database.monsters.find(monster => monster.id === 'M019')
+  );
+  game.players.p2.ability_counters.laddy_monolith_guard_uses = 1;
+  game.players.p2.stats.current.vitality = 20;
+  game.abode_deck = ['WATER'];
+  game.center_abode_slots[0] = {
+    base_alignment: 'FIRE',
+    geomancy_on_top: {
+      ...structuredClone(card_database.techs.find(card => card.id === 'T062')),
+      instance_id: 'laddy-sea-top',
+      owner_id: 'p2'
+    },
+    covered_geomancies: []
+  };
+  game.players.p1.hand_cards.push({
+    ...structuredClone(card_database.techs.find(card => card.id === 'T002')),
+    instance_id: 'sea-laddy-attack',
+    owner_id: 'p1'
+  });
+
+  handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  });
+  handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', {
+    choice: 'ABODE:0'
+  });
+
+  assert.equal(game.center_abode_slots[0].base_alignment, 'WATER');
+  assert.equal(game.center_abode_slots[0].geomancy_on_top, null);
+  assert.equal(game.players.p2.stats.current.vitality, 20);
+  assert.equal(game.players.p2.ability_counters.laddy_monolith_guard_uses, 1);
+  assert.equal(game.players.p1.reliquary_cards[0].id, 'T002');
+  assert.equal(game.pending_interaction, null);
 });
 
 test('Salamander gains two chosen Level Ups after positive Spell damage only', () => {

@@ -1,6 +1,7 @@
 const { GAME_PHASES } = require('../game-state');
 const { transition_to_phase } = require('../phase-transitions');
 const { raising_phase, apply_season_start_item_effects } = require('./raising-phase');
+const { log_action, log_system_text } = require('../log-and-replay');
 
 function monster_selection_phase(game) {
   game.active_player_id = null;
@@ -20,6 +21,7 @@ function select_monster_for_player(game, player_id, monster_choice_index) {
 
   player.selected_monster = JSON.parse(JSON.stringify(selected_monster_card));
   player.is_ready = true;
+  log_action(game, player, 'MONSTER_SELECTED', {}, {});
 
   if (game.players.p1.is_ready && game.players.p2.is_ready) {
     discard_unselected_monster_cards(game);
@@ -29,6 +31,7 @@ function select_monster_for_player(game, player_id, monster_choice_index) {
     if (!transition_result.success) return transition_result;
     raising_phase(game);
     apply_season_start_item_effects(game);
+    log_system_text(game, 'PHASE_TRANSITION', 'Monster selection complete. Raising phase begins.');
   }
 
   return { success: true, state_changed: true };

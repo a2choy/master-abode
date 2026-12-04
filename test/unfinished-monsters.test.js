@@ -386,7 +386,7 @@ test('Mushroomin d4 applies a one-use draw penalty and resets at turn start', t 
   assert.equal(game.players.p1.ability_counters.mushroomin_toxic_spores_uses, 1);
 });
 
-test('Laddy opens a pre-discard response, cancels discard, and continues Mana Bolt damage', t => {
+test('Laddy responds to a selected discard, cancels it, and continues Mana Bolt damage', t => {
   const game = battle_game('M001');
   game.players.p2.selected_monster = monster('M019');
   game.players.p2.ability_counters.laddy_monolith_guard_uses = 1;
@@ -399,6 +399,9 @@ test('Laddy opens a pre-discard response, cancels discard, and continues Mana Bo
     cardIndex: 0, zoneIndex: 0, faceUp: true
   });
   assert.equal(result.success, true, result.message);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+  assert.equal(game.pending_interaction.continuation.context.step, 'DISCARD_TARGET');
+  choose(game, 'FIELD:p2:0');
   assert.equal(game.pending_interaction.player_id, 'p2');
   assert.equal(
     game.pending_interaction.continuation.step,
@@ -422,7 +425,7 @@ test('Laddy opens a pre-discard response, cancels discard, and continues Mana Bo
   assert.equal(game.combat_log.some(entry => entry.text.includes('discard was cancelled by Laddy')), true);
 });
 
-test('Laddy Pass continues through the normal shared discard target flow', () => {
+test('Laddy Pass completes the concrete discard through the shared resolver', () => {
   const game = battle_game('M001');
   game.players.p2.selected_monster = monster('M019');
   game.players.p2.ability_counters.laddy_monolith_guard_uses = 1;
@@ -433,11 +436,11 @@ test('Laddy Pass continues through the normal shared discard target flow', () =>
   handle_battle_action(game, 'p1', 'PLACE_CARD', {
     cardIndex: 0, zoneIndex: 0, faceUp: true
   });
+  choose(game, 'FIELD:p2:0');
+  assert.equal(game.pending_interaction.player_id, 'p2');
+  assert.equal(game.pending_interaction.continuation.step, 'LADDY_DISCARD_RESPONSE');
   choose(game, 'PASS');
 
-  assert.equal(game.pending_interaction.player_id, 'p1');
-  assert.equal(game.pending_interaction.continuation.context.step, 'DISCARD_TARGET');
-  choose(game, 'FIELD:p2:0');
   assert.equal(game.players.p2.field_card_slots[0], null);
   assert.equal(game.players.p2.reliquary_cards.at(-1).id, 'T020');
   assert.equal(game.players.p2.ability_counters.laddy_monolith_guard_uses, 1);
@@ -458,6 +461,7 @@ test('two sequential Mana Bolts complete after Laddy cancels the first discard',
   handle_battle_action(game, 'p1', 'PLACE_CARD', {
     cardIndex: 0, zoneIndex: 0, faceUp: true
   });
+  choose(game, 'FIELD:p2:0');
   assert.equal(game.pending_interaction.continuation.step, 'LADDY_DISCARD_RESPONSE');
   choose(game, 'CANCEL_DISCARD');
   assert.equal(game.players.p1.field_card_slots[0], null);
@@ -493,6 +497,24 @@ test("Laddy's Monolith Guard resets on an opponent global Turn", () => {
   draw_at_battle_turn_start(game, 'p2');
 
   assert.equal(game.players.p1.ability_counters.laddy_monolith_guard_uses, 1);
+});
+
+test('Laddy does not respond to a voluntary manual discard', () => {
+  const game = battle_game('M001');
+  game.active_player_id = 'p2';
+  game.players.p2.selected_monster = monster('M019');
+  game.players.p2.ability_counters.laddy_monolith_guard_uses = 1;
+  game.players.p2.field_card_slots[0] = tech('T020', 'p2', 'voluntary-discard');
+
+  const result = handle_battle_action(game, 'p2', 'DISCARD_FIELD_CARD', {
+    zoneIndex: 0
+  });
+
+  assert.equal(result.success, true, result.message);
+  assert.equal(game.pending_interaction, null);
+  assert.equal(game.players.p2.field_card_slots[0], null);
+  assert.equal(game.players.p2.reliquary_cards.at(-1).id, 'T020');
+  assert.equal(game.players.p2.ability_counters.laddy_monolith_guard_uses, 1);
 });
 
 test('Automobile gains Mana per drawn card below the overload threshold', () => {

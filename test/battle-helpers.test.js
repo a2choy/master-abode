@@ -327,7 +327,8 @@ test('declining Ichor finalizes the interrupted Attack before the match ends', t
   assert.equal(game.players.p1.stats.current.vitality, 1);
   assert.equal(game.players.p1.field_card_slots[0], null);
   assert.equal(game.players.p1.reliquary_cards[0].id, 'T049');
-  assert.equal(game.combat_log.at(-1).action, 'PLAY_ATTACK');
+  assert.equal(game.combat_log.some(entry => entry.action === 'PLAY_ATTACK'), true);
+  assert.equal(game.combat_log.at(-1).action, 'MATCH_RESULT');
 });
 
 test('Ichor pauses a configured pre-damage Vitality loss before the Attack damage', t => {

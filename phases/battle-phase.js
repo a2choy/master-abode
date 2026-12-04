@@ -5,7 +5,7 @@ const {
   create_card_deck, shuffle_array, validate_tech_discard, discard_tech,
   set_card_face_down_in_field
 } = require('../decks');
-const { log_action } = require('../log-and-replay');
+const { log_action, log_system_text } = require('../log-and-replay');
 const { use_consumable_item } = require('./items');
 const { recalculate_dynamic_monster_bonuses } = require('./monster-bonuses');
 const {
@@ -27,7 +27,7 @@ const {
   finish_card_play, finish_attack_play, fill_abode,
   abode_discard, terraform_abode, shuffle_geomancy_into_heart,
   get_discard_targets, shuffle_alignment, validate_choice_play,
-  is_choice_effect, begin_choice_card, discard_with_triggers, count_active_treasures,
+  is_choice_effect, begin_choice_card, resolve_discard, count_active_treasures,
   begin_monster_ability, resolve_battle_start_actions, begin_attack_declaration_ability,
   request_monster_stat_choices,
   has_implemented_treasure, validate_card_effects,
@@ -83,6 +83,11 @@ function battle_phase(game) {
   game.pending_mimic_player_ids = [];
   recalculate_dynamic_monster_bonuses(game);
   resolve_battle_start_actions(game);
+  log_system_text(
+    game,
+    'PHASE_TRANSITION',
+    `Battle ${game.battle_number} begins. Player ${game.players[game.active_player_id].name} goes first.`
+  );
 }
 
 function handle_battle_action(game, player_id, action, payload = {}) {
@@ -179,7 +184,13 @@ function perform_battle_action(game, player_id, action, payload = {}) {
     if (validation.card.owner_id !== player_id) {
       return failure('INVALID_CARD_OWNER', 'You can only discard your own cards.');
     }
-    return discard_with_triggers(game, source, player_id);
+    const result = resolve_discard(game, source, player_id, { cause: 'VOLUNTARY' });
+    if (result.success) {
+      log_action(game, game.players[player_id], 'DISCARD_CARD', {}, {
+        zone: source.zone, index: source.index
+      });
+    }
+    return result;
   }
   if (action === 'END_TURN') {
     return end_turn(game, player_id);
@@ -235,6 +246,7 @@ function place_card(game, player_id, payload, destination) {
 function set_card(game, player, card_index, zone_index) {
   const [card] = player.hand_cards.splice(card_index, 1);
   set_card_face_down_in_field(game, player.player_id, card, zone_index);
+  log_action(game, player, 'SET_CARD', {}, { zone_index });
   return { success: true, state_changed: true };
 }
 

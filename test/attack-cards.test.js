@@ -374,7 +374,8 @@ test('card play finishes before checking simultaneous defeat', t => {
   assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
   assert.deepEqual(game.match_wins_by_player_id, { p1: 0, p2: 0 });
   assert.equal(attacker.draft_pool_cards.filter(entry => entry.instance_id === 'raptor').length, 1);
-  assert.equal(game.combat_log.at(-1).action, 'PLAY_ATTACK');
+  assert.equal(game.combat_log.some(entry => entry.action === 'PLAY_ATTACK'), true);
+  assert.equal(game.combat_log.at(-1).action, 'BATTLE_RESULT');
 });
 
 test('a pending Attack finishes and is discarded after the response', t => {

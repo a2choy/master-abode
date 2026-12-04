@@ -229,7 +229,7 @@ test('Bait Trap triggers for an opponent discard in either Field position', t =>
       assert.equal(game.players.p1.reliquary_cards.at(-1).id, 'T013');
       assert.deepEqual(game.players.p2.bonuses.spell_damage, []);
       assert.match(
-        game.combat_log[0].text,
+        game.combat_log.find(entry => entry.text.includes('Bait Trap')).text,
         new RegExp(`Bait Trap.*1d8.*dealt .* Spell damage to Player ${game.players.p1.name}`)
       );
     }
@@ -253,7 +253,7 @@ test('a set Bait Trap remains hidden until the opponent discards it', t => {
   assert.doesNotMatch(JSON.stringify(create_player_state_view(game, 'p1').game.pending_interaction), /Bait Trap/);
   game = choose(game, 'FIELD:p2:0');
   assert.equal(game.players.p1.stats.current.vitality, 19);
-  assert.match(game.combat_log[0].text, /Bait Trap/);
+  assert.equal(game.combat_log.some(entry => /Bait Trap/.test(entry.text)), true);
 });
 
 test('Bait Trap does not trigger when its controller discards it', t => {
@@ -301,7 +301,7 @@ test('discard triggers use configured cause and damage data without a card-speci
   game.players.p1.field_card_slots[0] = trap;
   assert.equal(handle_battle_action(game, 'p1', 'DISCARD_FIELD_CARD', { zoneIndex: 0 }).success, true);
   assert.equal(game.players.p2.stats.current.vitality, 37);
-  assert.match(game.combat_log.at(-1).text, /1d4.*dealt 3 Spell damage/);
+  assert.equal(game.combat_log.some(entry => /1d4.*dealt 3 Spell damage/.test(entry.text)), true);
 });
 
 test('Wind Storm resumes through serialized discard triggers and checks defeat after finishing', t => {
@@ -326,7 +326,10 @@ test('Wind Storm resumes through serialized discard triggers and checks defeat a
   assert.equal(game.players.p1.stats.current.vitality, 0);
   assert.equal(game.players.p2.stats.current.vitality, 37);
   assert.equal(game.players.p1.reliquary_cards.at(-1).id, 'T048');
-  assert.match(game.combat_log[1].text, /Bait Trap.*dealt 6 Spell damage/);
+  assert.equal(
+    game.combat_log.some(entry => /Bait Trap.*dealt 6 Spell damage/.test(entry.text)),
+    true
+  );
 });
 
 test('invalid applicable discard trigger fails before a Spell is paid or moved', () => {
@@ -515,7 +518,7 @@ test('Wish on Star requires both a Star target and a nonempty Heart', () => {
   }
 });
 
-test('Wish on Star discards an exposed Star Geomancy and privately searches any Heart card', () => {
+test('Wish on Star shuffles an exposed Star Geomancy and privately searches any Heart card', () => {
   let game = battle_game();
   const geomancy = choice_target('T062');
   game.center_abode_slots[0] = { base_alignment: 'FIRE', geomancy_on_top: geomancy, covered_geomancies: [] };
@@ -600,11 +603,36 @@ test('shuffle-and-search supports another Alignment for Abodes and exposed Geoma
     assert.equal(game.center_abode_slots[2].geomancy_on_top.id, 'T057');
     if (target === 'GEOMANCY:1') {
       assert.equal(game.players.p2.reliquary_cards[0].id, 'T059');
-      assert.match(game.combat_log.at(-1).text, /discarded Fire Geomancy 2/);
+      assert.match(game.combat_log.at(-1).text, /shuffled Fire Geomancy 2/);
     } else {
       assert.match(game.combat_log.at(-1).text, /shuffled Fire Abode 1/);
     }
   }
+});
+
+test('Wish on Star shuffling bypasses Laddy because it is not a discard effect', () => {
+  let game = battle_game();
+  game.players.p2.selected_monster = structuredClone(
+    cards.monsters.find(monster => monster.id === 'M019')
+  );
+  game.players.p2.ability_counters.laddy_monolith_guard_uses = 1;
+  game.center_abode_slots[0] = {
+    base_alignment: 'WATER',
+    geomancy_on_top: choice_target('T057'),
+    covered_geomancies: []
+  };
+  game.center_abode_slots[0].geomancy_on_top.params.alignment = 'STAR';
+  game.abode_deck = ['FIRE'];
+  game.players.p1.monster_heart_cards.push(choice_target('T003', 'p1'));
+  add_card(game, 'T024');
+
+  handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  });
+  game = choose(game, 'GEOMANCY:0');
+
+  assert.equal(game.pending_interaction.continuation.context.step, 'SEARCH_HEART');
+  assert.equal(game.players.p2.ability_counters.laddy_monolith_guard_uses, 1);
 });
 
 test('shuffle-and-search reports the configured Alignment when no target exists', () => {
@@ -920,9 +948,9 @@ test('Typhoon keeps Abodes on the board when Laddy requires a discard response',
   const view = create_player_state_view(game, 'p1').game.pending_interaction;
   assert.equal(view.presentation, 'BOARD_TARGETS');
   assert.equal(view.options.some(option => option.id === 'ABODE:0'), true);
-  assert.equal(view.options.some(option => option.id === 'DISCARD'), true);
+  assert.equal(view.options.some(option => option.id === 'FIELD:p2:0'), true);
 
-  game = choose(game, 'DISCARD');
+  game = choose(game, 'FIELD:p2:0');
   assert.equal(game.pending_interaction.continuation.step, 'LADDY_DISCARD_RESPONSE');
 });
 
@@ -1225,7 +1253,7 @@ test('a lethal Spell is discarded and logged before the Battle ends', t => {
   assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
   assert.equal(game.players.p2.stats.current.vitality, -2);
   assert.equal(game.players.p1.reliquary_cards[0].id, 'T026');
-  assert.match(game.combat_log.at(-1).text, /dealt 3 Spell damage/);
+  assert.equal(game.combat_log.some(entry => /dealt 3 Spell damage/.test(entry.text)), true);
 });
 
 test('pending Spell damage finalizes and logs after serialized responses', () => {
@@ -1714,7 +1742,7 @@ test('a zero draw override remains visible while a zero additive modifier is omi
     cardIndex: 0, zoneIndex: 0, faceUp: true
   }).success, true);
   assert.doesNotMatch(game.combat_log.at(-1).text, /modified by 0/);
-  assert.match(game.combat_log.at(-1).text, /lost 2 Vitality/);
+  assert.equal(game.combat_log.some(entry => /lost 2 Vitality/.test(entry.text)), true);
   assert.equal(draw_at_battle_turn_start(game, 'p1').length, 0);
   assert.match(game.combat_log.at(-1).text, /drew 0 cards \(draw override 0 from Accumulation\)/);
 });
@@ -1743,7 +1771,7 @@ test('lethal Psychic Damage finishes the card and clears Battle draw modifiers',
   assert.equal(game.current_phase, GAME_PHASES.BATTLE_RESULTS);
   assert.deepEqual(game.players.p2.draw_modifiers, []);
   assert.equal(game.players.p1.draft_pool_cards.some(card => card.id === 'T028'), true);
-  assert.match(game.combat_log.at(-1).text, /lost 2 Vitality/);
+  assert.equal(game.combat_log.some(entry => /lost 2 Vitality/.test(entry.text)), true);
 });
 
 test('Psychic Damage penalties stack on the next turn and then expire', () => {

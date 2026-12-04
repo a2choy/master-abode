@@ -2,6 +2,7 @@ const { create_game, deal_monster_selection_options, GAME_PHASES } = require('..
 const { transition_to_phase } = require('../phase-transitions');
 const { deck_building_phase } = require('./deck-building-phase');
 const { monster_selection_phase } = require('./monster-selection-phase');
+const { log_system_text } = require('../log-and-replay');
 
 function failure(error_code, message) {
   return { success: false, state_changed: false, error_code, message };
@@ -22,6 +23,11 @@ function handle_battle_results_action(game, player_id, action) {
     const transition = transition_to_phase(game, GAME_PHASES.DECK_BUILDING);
     if (!transition.success) return failure('INVALID_PHASE_TRANSITION', transition.message);
     deck_building_phase(game);
+    log_system_text(
+      game,
+      'PHASE_TRANSITION',
+      `Battle ${game.battle_number} result accepted. Deck Building begins.`
+    );
     return { success: true, state_changed: true };
   }
 
@@ -39,6 +45,7 @@ function handle_battle_results_action(game, player_id, action) {
     }
     deal_monster_selection_options(game);
     monster_selection_phase(game);
+    log_system_text(game, 'GAME_RESET', 'The completed match was reset for Monster selection.');
     return { success: true, state_changed: true };
   }
 

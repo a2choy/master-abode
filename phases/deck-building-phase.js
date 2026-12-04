@@ -4,6 +4,7 @@ const { transition_to_phase } = require('../phase-transitions');
 const { fill_river } = require('../decks');
 const { level_up } = require('../player-statistics');
 const { log_action } = require('../log-and-replay');
+const { log_system_text } = require('../log-and-replay');
 
 function failure(error_code, message) {
   return {
@@ -146,6 +147,10 @@ function handle_deck_building_action(game, player_id, action, payload = {}) {
     player.draft_pool_cards = [];
     player.is_ready = true;
     game.pending_interaction = null;
+    log_action(game, player, 'HEART_LOCKED', {}, {
+      heart_count: heart.length,
+      sideboard_count: sideboard.length
+    });
 
     const both_players_ready = game.players.p1.is_ready && game.players.p2.is_ready;
     if (both_players_ready) {
@@ -153,6 +158,7 @@ function handle_deck_building_action(game, player_id, action, payload = {}) {
       if (!transition_result.success) return transition_result;
       const { battle_order_selection_phase } = require('./battle-order-phase');
       battle_order_selection_phase(game);
+      log_system_text(game, 'PHASE_TRANSITION', 'Both Hearts are locked. Battle order roll-off begins.');
     }
 
     return {

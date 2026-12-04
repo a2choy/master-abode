@@ -37,7 +37,10 @@ test('submitting both Hearts initializes the battle board and first turn', () =>
   const first_player_id = game.active_player_id;
   const second_player_id = first_player_id === 'p1' ? 'p2' : 'p1';
   assert.equal(game.players[first_player_id].hand_cards.length, GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
-  assert.equal(game.combat_log.at(-1).text, `Player ${game.players[first_player_id].name} drew 2 cards.`);
+  assert.equal(
+    game.combat_log.some(entry => entry.text === `Player ${game.players[first_player_id].name} drew 2 cards.`),
+    true
+  );
   assert.equal(game.players[first_player_id].monster_heart_cards.length, GAME_RULES.MIN_MONSTER_HEART_SIZE - GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
   assert.equal(game.players[second_player_id].hand_cards.length, 0);
   assert.equal(game.players[second_player_id].monster_heart_cards.length, GAME_RULES.MIN_MONSTER_HEART_SIZE);
@@ -338,7 +341,9 @@ test('setting a Tech card moves it without paying and hides it only from the opp
     assert.equal(create_player_state_view(game, player_id).game.players[player_id].field_card_slots[1].id, 'T027');
     const opponent_id = player_id === 'p1' ? 'p2' : 'p1';
     assert.deepEqual(create_player_state_view(game, opponent_id).game.players[player_id].field_card_slots[1], { is_face_down: true });
-    assert.deepEqual(create_player_state_view(game, opponent_id).game.combat_log, []);
+    const opponent_log = create_player_state_view(game, opponent_id).game.combat_log;
+    assert.equal(opponent_log.at(-1).action, 'SET_CARD');
+    assert.doesNotMatch(opponent_log.at(-1).text, /T027|Alchemical/);
   }
 });
 

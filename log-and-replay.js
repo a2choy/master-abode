@@ -142,6 +142,28 @@ function format_card_choice_effect(game, effect) {
 function log_action(game, player, action, payload, result) {
   let text = '';
   switch (action) {
+    case 'MONSTER_SELECTED':
+      text = `Player ${player.name} selected a Monster.`;
+      break;
+    case 'HEART_LOCKED':
+      text = `Player ${player.name} locked in a ${result.heart_count}-card Heart and ${result.sideboard_count}-card Sideboard.`;
+      break;
+    case 'SET_CARD':
+      text = `Player ${player.name} set a card face down in Field slot ${result.zone_index + 1}.`;
+      break;
+    case 'DISCARD_CARD':
+      text = `Player ${player.name} discarded ${result.zone === 'HAND'
+        ? 'one Hand card'
+        : result.zone === 'GEOMANCY'
+          ? `an exposed Geomancy from Abode ${result.index + 1}`
+          : `a Field card from slot ${result.index + 1}`}.`;
+      break;
+    case 'END_TURN_DISCARD':
+      text = `Player ${player.name} discarded ${result.count} ${result.count === 1 ? 'card' : 'cards'} from their Hand at Turn end.`;
+      break;
+    case 'COUNTER_PASS':
+      text = `Player ${player.name} passed the ${result.timing.toLowerCase()} response window.`;
+      break;
     case 'WORK':
       text = format_work_log_text(player, payload, result);
       break;
@@ -240,7 +262,9 @@ function log_action(game, player, action, payload, result) {
     case 'HORANGI_DISCARD':
       text = `Player ${player.name}'s Horangi ${result.skipped
         ? 'declined its pre-Attack discard.'
-        : 'discarded a card before the Attack.'}`;
+        : result.cancelled
+          ? 'targeted a card, but Laddy prevented the pre-Attack discard.'
+          : 'discarded a card before the Attack.'}`;
       break;
     case 'SEA_CREATURE_WATER':
       text = `Player ${player.name}'s Sea Creature changed Abode ${result.abode_index + 1} to Water after returning ${result.returned_geomancies} Geomancy card(s) to their owners.`;

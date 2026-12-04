@@ -8,78 +8,92 @@ const { draft_discard, draft_river_deck } = require('./raising-draft');
 
 class MonsterFanRefillError extends Error {}
 
-function use_consumable_item(game, player_id, payload) {
-  const player = game.players[player_id];
-  if (!Number.isInteger(payload.index) || payload.index < 0 || payload.index >= player.inventory_items.length) {
-    return { success: false, state_changed: false, error_code: 'INVALID_ITEM_SELECTION', message: 'Select a valid item.' };
+function consume_item(game, player, item) {
+  const item_index = player.inventory_items.indexOf(item);
+  if (item_index < 0) throw new Error('The item is no longer in the inventory.');
+  player.inventory_items.splice(item_index, 1);
+  game.item_discard_pile.push(item);
+}
+
+function use_drafting_item(game, player, payload, item, draft) {
+  if (game.current_phase !== GAME_PHASES.RAISING) {
+    return { success: false, state_changed: false, error_code: 'INVALID_PHASE', message: 'This item can only be used during Raising.' };
   }
-  const item = player.inventory_items[payload.index];
-  if (item.type !== 'Consumable') {
-    return { success: false, state_changed: false, error_code: 'ITEM_EFFECT_NOT_IMPLEMENTED', message: 'This item cannot be used yet.' };
+  if (!Array.isArray(payload.selected_indices)) {
+    return { success: false, state_changed: false, error_code: 'INVALID_CARD_SELECTION', message: 'Select a card to draft.' };
   }
-  if (item.handler_name === 'handle_offering_fruit' || item.handler_name === 'handle_looking_glass') {
-    if (game.current_phase !== GAME_PHASES.RAISING) {
-      return { success: false, state_changed: false, error_code: 'INVALID_PHASE', message: 'This item can only be used during Raising.' };
-    }
-    if (!Array.isArray(payload.selected_indices)) {
-      return { success: false, state_changed: false, error_code: 'INVALID_CARD_SELECTION', message: 'Select a card to draft.' };
-    }
-    const draft = item.handler_name === 'handle_offering_fruit' ? draft_discard : draft_river_deck;
-    const result = draft(game, player_id, payload);
-    if (!result.success) return result;
-    player.inventory_items.splice(payload.index, 1);
-    game.item_discard_pile.push(item);
-    log_action(game, player, 'USE_ITEM', payload, { item_id: item.id, drafted_card: result.drafted_card });
-    return { success: true, state_changed: true, drafted_card: result.drafted_card };
+  const result = draft(game, player.player_id, payload);
+  if (!result.success) return result;
+  consume_item(game, player, item);
+  log_action(game, player, 'USE_ITEM', payload, { item_id: item.id, drafted_card: result.drafted_card });
+  return { success: true, state_changed: true, drafted_card: result.drafted_card };
+}
+
+function use_offering_fruit(game, player, payload, item) {
+  return use_drafting_item(game, player, payload, item, draft_discard);
+}
+
+function use_looking_glass(game, player, payload, item) {
+  return use_drafting_item(game, player, payload, item, draft_river_deck);
+}
+
+function use_monster_fan(game, player, payload, item) {
+  if (game.current_phase !== GAME_PHASES.RAISING) {
+    return { success: false, state_changed: false, error_code: 'INVALID_PHASE', message: 'This item can only be used during Raising.' };
   }
-  if (item.effect_type === 'LEVEL_UP' || item.handler_name === 'handle_funny_flower') {
-    const stat = payload.stat;
-    if (!Object.hasOwn(player.stats.raising, stat)) {
-      return { success: false, state_changed: false, error_code: 'INVALID_LEVEL_STAT', message: 'Select a valid stat.' };
-    }
-    const is_level_down = item.handler_name === 'handle_funny_flower';
-    if (is_level_down && player.stats.current[stat] <= 0) {
-      return { success: false, state_changed: false, error_code: 'INVALID_LEVEL_STAT', message: 'Select a stat above zero.' };
-    }
-    const vitality_before = player.stats.current.vitality;
-    if (is_level_down) {
-      player.stats.current.vitality = player.stats.current.maximum_vitality;
-      level_down(game, player_id, stat);
-    } else {
-      level_up(game, player_id, stat);
-    }
-    player.inventory_items.splice(payload.index, 1);
-    game.item_discard_pile.push(item);
-    const result = {
-      item_id: item.id, stat, stat_change: is_level_down ? -1 : 1,
-      ...(is_level_down ? { vitality_before, vitality_after: player.stats.current.vitality } : {})
-    };
-    log_action(game, player, 'USE_ITEM', payload, result);
-    return { success: true, state_changed: true, ...result };
+  game.pending_interaction = {
+    type: 'MONSTER_FAN_SELECTION', player_id: player.player_id, item_index: payload.index,
+    item_id: item.id, item_instance_id: item.instance_id
+  };
+  return { success: true, state_changed: true };
+}
+
+function use_funny_flower(game, player, payload, item) {
+  const stat = payload.stat;
+  if (!Object.hasOwn(player.stats.raising, stat)) {
+    return { success: false, state_changed: false, error_code: 'INVALID_LEVEL_STAT', message: 'Select a valid stat.' };
   }
-  if (item.handler_name === 'handle_monster_fan') {
-    if (game.current_phase !== GAME_PHASES.RAISING) {
-      return { success: false, state_changed: false, error_code: 'INVALID_PHASE', message: 'This item can only be used during Raising.' };
-    }
-    game.pending_interaction = {
-      type: 'MONSTER_FAN_SELECTION', player_id, item_index: payload.index, item_id: item.id,
-      item_instance_id: item.instance_id
-    };
-    return { success: true, state_changed: true };
+  if (player.stats.current[stat] <= 0) {
+    return { success: false, state_changed: false, error_code: 'INVALID_LEVEL_STAT', message: 'Select a stat above zero.' };
   }
-  if (item.effect_type === 'EXTRA_TURN_DRAFT') {
-    if (game.current_phase !== GAME_PHASES.RAISING) {
-      return { success: false, state_changed: false, error_code: 'INVALID_PHASE', message: 'This item can only be used during Raising.' };
-    }
-    player.remaining_main_raising_actions += 1;
-    player.inventory_items.splice(payload.index, 1);
-    game.item_discard_pile.push(item);
-    log_action(game, player, 'USE_ITEM', payload, { item_id: item.id, extra_main_actions: 1 });
-    return { success: true, state_changed: true, extra_main_actions: 1 };
+  const vitality_before = player.stats.current.vitality;
+  player.stats.current.vitality = player.stats.current.maximum_vitality;
+  level_down(game, player.player_id, stat);
+  consume_item(game, player, item);
+  const result = {
+    item_id: item.id,
+    stat,
+    stat_change: -1,
+    vitality_before,
+    vitality_after: player.stats.current.vitality
+  };
+  log_action(game, player, 'USE_ITEM', payload, result);
+  return { success: true, state_changed: true, ...result };
+}
+
+function resolve_level_up_item(game, player, payload, item) {
+  const stat = payload.stat;
+  if (!Object.hasOwn(player.stats.raising, stat)) {
+    return { success: false, state_changed: false, error_code: 'INVALID_LEVEL_STAT', message: 'Select a valid stat.' };
   }
-  if (item.effect_type !== 'HEAL') {
-    return { success: false, state_changed: false, error_code: 'ITEM_EFFECT_NOT_IMPLEMENTED', message: 'This item cannot be used yet.' };
+  level_up(game, player.player_id, stat);
+  consume_item(game, player, item);
+  const result = { item_id: item.id, stat, stat_change: 1 };
+  log_action(game, player, 'USE_ITEM', payload, result);
+  return { success: true, state_changed: true, ...result };
+}
+
+function resolve_extra_turn_draft_item(game, player, payload, item) {
+  if (game.current_phase !== GAME_PHASES.RAISING) {
+    return { success: false, state_changed: false, error_code: 'INVALID_PHASE', message: 'This item can only be used during Raising.' };
   }
+  player.remaining_main_raising_actions += 1;
+  consume_item(game, player, item);
+  log_action(game, player, 'USE_ITEM', payload, { item_id: item.id, extra_main_actions: 1 });
+  return { success: true, state_changed: true, extra_main_actions: 1 };
+}
+
+function resolve_healing_item(game, player, payload, item) {
   const params = item.params;
   const has_flat = Object.hasOwn(params, 'flat');
   const has_dice = Object.hasOwn(params, 'dice');
@@ -107,12 +121,38 @@ function use_consumable_item(game, player_id, payload) {
   if (roll_bonus > 0) {
     player.bonuses.roll.push({ id: item.id, amount: roll_bonus, remaining_uses: 1, scope: 'ROLL' });
   }
-  const resolved_item_index = player.inventory_items.indexOf(item);
-  if (resolved_item_index < 0) throw new Error('The healing item is no longer in the inventory.');
-  player.inventory_items.splice(resolved_item_index, 1);
-  game.item_discard_pile.push(item);
+  consume_item(game, player, item);
   log_action(game, player, 'USE_ITEM', payload, { item_id: item.id, heal, rolls, dice: params.dice, roll_bonus });
   return { success: true, state_changed: true, heal, roll_bonus };
+}
+
+function use_consumable_item(game, player_id, payload) {
+  const player = game.players[player_id];
+  if (!Number.isInteger(payload.index) || payload.index < 0 || payload.index >= player.inventory_items.length) {
+    return { success: false, state_changed: false, error_code: 'INVALID_ITEM_SELECTION', message: 'Select a valid item.' };
+  }
+  const item = player.inventory_items[payload.index];
+  if (item.type !== 'Consumable') {
+    return { success: false, state_changed: false, error_code: 'ITEM_EFFECT_NOT_IMPLEMENTED', message: 'This item cannot be used yet.' };
+  }
+  const handlers = {
+    handle_offering_fruit: use_offering_fruit,
+    handle_looking_glass: use_looking_glass,
+    handle_monster_fan: use_monster_fan,
+    handle_funny_flower: use_funny_flower
+  };
+  if (Object.hasOwn(handlers, item.handler_name)) {
+    return handlers[item.handler_name](game, player, payload, item);
+  }
+  const resolvers = {
+    LEVEL_UP: resolve_level_up_item,
+    EXTRA_TURN_DRAFT: resolve_extra_turn_draft_item,
+    HEAL: resolve_healing_item
+  };
+  if (Object.hasOwn(resolvers, item.effect_type)) {
+    return resolvers[item.effect_type](game, player, payload, item);
+  }
+  return { success: false, state_changed: false, error_code: 'ITEM_EFFECT_NOT_IMPLEMENTED', message: 'This item cannot be used yet.' };
 }
 
 function resolve_monster_fan(game, player_id, payload) {

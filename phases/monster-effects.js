@@ -34,11 +34,11 @@ function sync_wisp_life_and_mana(player, changed_stat, game = null) {
 function resolve_wisp_battle_start_effect(game) {
   for (const player of Object.values(game.players)) {
     if (player.selected_monster?.id === 'M018') {
-      const vitality_before = player.stats.current.vitality;
-      player.stats.current.vitality = player.stats.current.mana;
+      const mana_before = player.stats.current.mana;
+      player.stats.current.mana = player.stats.current.vitality;
       log_action(game, player, 'MONSTER_ABILITY', {}, {
         ability: 'MANA AS LIFE',
-        message: `Player ${player.name}'s Wisp activated Mana as Life at Battle Start: Vitality ${vitality_before} -> ${player.stats.current.vitality}.`
+        message: `Player ${player.name}'s Wisp activated Mana as Life at Battle Start: Mana ${mana_before} -> ${player.stats.current.mana}.`
       });
     }
   }
@@ -170,10 +170,12 @@ function apply_mimic_battle_start(game, player, card_index, field_index, search_
   return true;
 }
 
-function apply_horangi_attack_discard(game, player, target, continuation, discard_with_triggers) {
+function apply_horangi_attack_discard(game, player, target, continuation, resolve_discard) {
   if (player.selected_monster?.id !== 'M007') return false;
-  discard_with_triggers(game, target, player.player_id, continuation);
-  return true;
+  return resolve_discard(game, target, player.player_id, {
+    cause: 'EFFECT',
+    continuation
+  });
 }
 
 function apply_salamander_spell_damage_trigger(

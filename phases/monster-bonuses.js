@@ -65,9 +65,19 @@ function recalculate_dynamic_monster_bonuses(game) {
 function clear_dynamic_monster_bonuses(game) {
   for (const player_id of ['p1', 'p2']) {
     const player = game.players[player_id];
+    const cleared_bonus = { ...player.stats.dynamic_bonus };
     for (const stat of Object.keys(player.stats.dynamic_bonus)) {
       player.stats.current[stat] -= player.stats.dynamic_bonus[stat];
       player.stats.dynamic_bonus[stat] = 0;
+    }
+    if (Object.values(cleared_bonus).some(value => value !== 0)) {
+      log_action(game, player, 'MONSTER_ABILITY', {}, {
+        ability: 'DYNAMIC BONUS CLEAR',
+        message: `Player ${player.name}'s static Monster bonuses were cleared at Battle end (${Object.entries(cleared_bonus)
+          .filter(([, value]) => value !== 0)
+          .map(([stat, value]) => `${stat}: ${value}`)
+          .join(', ')}).`
+      });
     }
   }
   game.battle_water_alignment_count = null;
