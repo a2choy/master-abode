@@ -202,7 +202,7 @@ function distribute_work(game, player_id, payload = {}) {
     log_system_text(
       game,
       'MONSTER_EXHAUSTED',
-      `Player ${player.name}'s ${monster_name} is exhausted and must rest next turn.`
+      `Player ${player.name}'s ${monster_name} is exhausted and cannot Work.`
     );
   }
 
@@ -267,12 +267,6 @@ function draft_river(game, player_id, payload = {}) {
   if (!action_check.success) return action_check;
 
   const player = game.players[player_id];
-  if (player?.stats?.current?.vitality <= 0) {
-    return failure(
-      'ZERO_VITALITY',
-      'The active monster has 0 Vitality and cannot take this action.'
-    );
-  }
 
   const selected_index = Number.isInteger(payload?.index)
     ? payload.index
@@ -511,7 +505,10 @@ function transmute_monster_during_raising(game, player_id, payload = {}) {
     return failure('INVALID_PLAYER', 'Player not found.');
   }
 
-  if (game.current_phase !== GAME_PHASES.RAISING || game.active_player_id !== player_id) {
+  if (game.current_phase !== GAME_PHASES.RAISING && game.current_phase !== GAME_PHASES.DECK_BUILDING) {
+    return failure('INVALID_PHASE', 'Monster transmutation is only available during Raising or Deck Building.');
+  }
+  if (game.current_phase === GAME_PHASES.RAISING && game.active_player_id !== player_id) {
     return failure('INVALID_ACTIVE_PLAYER', 'Only the active player can transmute their monster.');
   }
 
@@ -577,6 +574,13 @@ function end_raising_turn(game, player_id) {
   if (game.current_phase !== GAME_PHASES.RAISING
       || game.active_player_id !== player_id) {
     return failure('INVALID_ACTIVE_PLAYER', 'Only the active player can end the turn.');
+  }
+
+  if (can_take_main_raising_action(game, player_id).success) {
+    return failure(
+      'MAIN_ACTION_REQUIRED',
+      'Take all available main Raising actions before ending the turn.'
+    );
   }
 
   if (game.players[player_id].pending_work_reward) {
@@ -755,6 +759,10 @@ module.exports = {
   raising_phase,
   handle_raising_action,
   draft_discard,
+  draft_discard_during_raising,
+  level_up_raising,
+  transmute_alignment_during_raising,
+  transmute_monster_during_raising,
   end_raising_turn,
   advance_raising_round,
   apply_work_rewards,

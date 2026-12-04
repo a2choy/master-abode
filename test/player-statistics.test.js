@@ -41,6 +41,31 @@ test('healing preserves existing overheal and Banyan can heal above maximum', ()
   assert.equal(player.stats.current.vitality, 16);
 });
 
+test('leveling Maximum Vitality also increases current and Battle base Vitality', () => {
+  for (const phase of ['RAISING', 'DECK_BUILDING', 'BATTLE']) {
+    const game = create_game();
+    game.current_phase = phase;
+    const player = game.players.p1;
+    player.selected_monster = structuredClone(card_database.monsters[0]);
+    player.stats.current.maximum_vitality = 18;
+    player.stats.current.vitality = 14;
+    player.stats.battle_base.maximum_vitality = 18;
+    player.stats.battle_base.vitality = 14;
+
+    statistics.level_up(game, 'p1', 'maximum_vitality');
+
+    assert.equal(player.stats.current.maximum_vitality, 19);
+    assert.equal(player.stats.current.vitality, 15);
+    assert.equal(player.stats.raising.maximum_vitality, 1);
+    if (phase === 'RAISING') {
+      assert.equal(player.stats.battle_base.vitality, 14);
+    } else {
+      assert.equal(player.stats.battle_base.maximum_vitality, 19);
+      assert.equal(player.stats.battle_base.vitality, 15);
+    }
+  }
+});
+
 test('stat change helpers floor values at zero and preserve unaffordable spend failures', () => {
   const player = create_game().players.p1;
   for (const [stat, increase, decrease] of [

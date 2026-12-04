@@ -20,6 +20,7 @@ function create_player_state(player_id) {
       : GAME_RULES.DEFAULT_PLAYER_NAMES[1],
     is_ready: false,
     selected_monster: null,
+    battle_base_alignment: null,
     offered_monster_cards: [],
     stats: {
       raising: {

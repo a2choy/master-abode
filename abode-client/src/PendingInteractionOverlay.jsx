@@ -149,39 +149,6 @@ const CardCostResourcePrompt = ({ interaction, onResolve }) => (
   </>
 );
 
-const TerraformAndAlignPrompt = ({ interaction, onResolve }) => {
-  const alignments = interaction.alignments || [];
-  const [alignment, setAlignment] = useState(alignments[0] || '');
-  const selectedAlignment = alignments.includes(alignment) ? alignment : alignments[0] || '';
-
-  return (
-    <>
-      <h2 style={{ margin: 0 }}>ALCHEMICAL TRANSMUTATION</h2>
-      <div>Choose an Abode and an Alignment. Your Monster will align with that Alignment.</div>
-      <select value={selectedAlignment} onChange={event => setAlignment(event.target.value)}>
-        {alignments.map(option => (
-          <option
-            key={option}
-            value={option}
-            disabled={interaction.targets.every(target => !target.availableAlignments?.includes(option))}
-          >
-            {option}
-          </option>
-        ))}
-      </select>
-      {interaction.targets.map(target => (
-        <button
-          key={target.index}
-          disabled={!target.availableAlignments?.includes(selectedAlignment)}
-          onClick={() => onResolve({ abodeSlot: target.index, alignment: selectedAlignment })}
-        >
-          Change Abode {target.index + 1} ({target.name}) to {selectedAlignment}
-        </button>
-      ))}
-    </>
-  );
-};
-
 const ShuffleAndSearchTargetPrompt = ({ interaction, onResolve }) => (
   <>
     <h2 style={{ margin: 0 }}>WISH ON STAR</h2>
@@ -217,7 +184,6 @@ const HeartSearchPrompt = ({ interaction, onResolve }) => (
 );
 
 const MonsterAbilityPrompt = ({ interaction, onResolve }) => {
-  const [terraformAlignment, setTerraformAlignment] = useState('WATER');
   const stats = interaction.stats || [];
 
   if (interaction.type === 'ICHOR_CHOICE') {
@@ -315,36 +281,6 @@ const MonsterAbilityPrompt = ({ interaction, onResolve }) => {
     );
   }
 
-  if (interaction.type === 'DEVA_TERRAFORM') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>WORLD SHAPER</h2>
-        <div>Pay 2 Faith and choose an Abode and its new Alignment.</div>
-        <select value={terraformAlignment} onChange={event => setTerraformAlignment(event.target.value)}>
-          {interaction.alignments.map(alignment => (
-            <option
-              key={alignment}
-              value={alignment}
-              disabled={interaction.targets.every(target => !target.availableAlignments?.includes(alignment))}
-            >
-              {alignment}
-            </option>
-          ))}
-        </select>
-        {interaction.targets.map(target => (
-          <button
-            key={target.index}
-            disabled={!target.availableAlignments?.includes(terraformAlignment)}
-            onClick={() => onResolve({ abodeSlot: target.index, alignment: terraformAlignment })}
-          >
-            Terraform Abode {target.index + 1} ({target.name}) to {terraformAlignment}
-          </button>
-        ))}
-        <button onClick={() => onResolve({ cancel: true })}>Cancel</button>
-      </>
-    );
-  }
-
   if (interaction.type === 'HORANGI_DISCARD_CHOICE'
       || interaction.type === 'MOAI_DISCARD_CHOICE'
       || interaction.type === 'CARD_FIELD_DISCARD_CHOICE') {
@@ -408,20 +344,6 @@ const MonsterAbilityPrompt = ({ interaction, onResolve }) => {
             </button>
           ))}
         />
-      </>
-    );
-  }
-
-  if (interaction.type === 'SEA_CREATURE_TERRAFORM') {
-    return (
-      <>
-        <h2 style={{ margin: 0 }}>TIDAL RAVE</h2>
-        <div>Change an exposed central Abode or Geomancy to Water before the Attack resolves.</div>
-        {interaction.targets.map(target => (
-          <button key={target.index} onClick={() => onResolve({ abodeSlot: target.index })}>
-            Make Abode {target.index + 1} ({target.name}) Water
-          </button>
-        ))}
       </>
     );
   }
@@ -742,8 +664,6 @@ const renderInteractionPrompt = (interaction, handlers) => {
       return <HyperSpeedPrompt interaction={interaction} onResolve={handlers.onResolve} />;
     case 'CARD_COST_RESOURCE_CHOICE':
       return <CardCostResourcePrompt interaction={interaction} onResolve={handlers.onResolve} />;
-    case 'TERRAFORM_AND_ALIGN_CHOICE':
-      return <TerraformAndAlignPrompt interaction={interaction} onResolve={handlers.onResolve} />;
     case 'SHUFFLE_AND_SEARCH_TARGET':
       return <ShuffleAndSearchTargetPrompt interaction={interaction} onResolve={handlers.onResolve} />;
     case 'HEART_SEARCH_CHOICE':
@@ -766,13 +686,11 @@ const renderInteractionPrompt = (interaction, handlers) => {
     case 'ICHOR_CHOICE':
     case 'WATER_STAT_CHOICE':
     case 'MONSTER_STAT_CHOICE':
-    case 'DEVA_TERRAFORM':
     case 'HORANGI_DISCARD_CHOICE':
     case 'MOAI_DISCARD_CHOICE':
     case 'CARD_FIELD_DISCARD_CHOICE':
     case 'LADDY_DISCARD_CHOICE':
     case 'MOAI_SET_CHOICE':
-    case 'SEA_CREATURE_TERRAFORM':
     case 'MUSHROOMIN_TOXIC_SPORES':
       return <MonsterAbilityPrompt interaction={interaction} onResolve={handlers.onResolve} />;
     default:

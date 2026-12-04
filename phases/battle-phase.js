@@ -52,6 +52,9 @@ function battle_phase(game) {
   fill_abode(game);
   for (const player_id of ['p1', 'p2']) {
     const player = game.players[player_id];
+    player.battle_base_alignment = player.selected_monster
+      ? player.selected_monster.alignment
+      : null;
     apply_armor_battle_effect(player);
     player.monster_heart_cards = shuffle_array(player.monster_heart_cards);
   }
@@ -236,10 +239,14 @@ function activate_field_card(game, player_id, zone_index) {
     return failure('INVALID_FIELD_SLOT', 'Select a Field card to activate.');
   }
   const card = player.field_card_slots[zone_index];
-  if (!card.is_face_down || !Number.isInteger(card.set_on_turn_number)
-      || card.set_on_turn_number >= game.current_battle_turn_number) {
+  if (!card.is_face_down) {
     return failure('CARD_NOT_READY', 'A set card can be activated starting on your next turn.');
   }
+  // Balance toggle:
+  // if (!card.is_face_down || !Number.isInteger(card.set_on_turn_number)
+  //     || card.set_on_turn_number >= game.current_battle_turn_number) {
+  //   return failure('CARD_NOT_READY', 'A set card can be activated starting on your next turn.');
+  // }
   return play_card(game, player_id, card, { from_hand: false, zone_index, destination: 'FIELD' });
 }
 

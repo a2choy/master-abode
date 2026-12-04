@@ -117,14 +117,6 @@ function apply_sleyeme_alignment(player, alignment, game, transmute_alignment) {
   return true;
 }
 
-function apply_deva_terraform(game, player, abode_index, alignment, terraform_abode, spend_faith) {
-  if (player.selected_monster?.id !== 'M005') return false;
-  const result = terraform_abode(game, abode_index, alignment);
-  if (!result.success) return result;
-  if (!spend_faith(player, 2, game)) throw new Error('Deva could not pay 2 Faith.');
-  return result;
-}
-
 function consume_djinn_wish(player) {
   if (player.selected_monster?.id !== 'M008') return false;
   player.ability_counters.djinn_wishes_used = (player.ability_counters.djinn_wishes_used || 0) + 1;
@@ -149,16 +141,6 @@ function apply_horangi_attack_discard(game, player, target, continuation, discar
   if (player.selected_monster?.id !== 'M007') return false;
   discard_with_triggers(game, target, player.player_id, continuation);
   return true;
-}
-
-function apply_sea_creature_terraform(game, player, abode_index, clear_geomancies, terraform_abode) {
-  if (player.selected_monster?.id !== 'M016') return false;
-  const result = clear_geomancies(game, abode_index);
-  if (!result.success) return result;
-  if (game.center_abode_slots[abode_index].base_alignment === 'WATER') {
-    return { success: true, state_changed: true };
-  }
-  return terraform_abode(game, abode_index, 'WATER');
 }
 
 function apply_salamander_spell_damage_trigger(
@@ -193,11 +175,9 @@ module.exports = {
   reset_mahoraga_spell_counter,
   consume_mahoraga_spell_counter,
   apply_sleyeme_alignment,
-  apply_deva_terraform,
   consume_djinn_wish,
   consume_moai_activation,
   apply_mimic_battle_start,
   apply_horangi_attack_discard,
-  apply_sea_creature_terraform,
   apply_salamander_spell_damage_trigger
 };

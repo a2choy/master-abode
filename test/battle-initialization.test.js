@@ -485,9 +485,6 @@ test('all Alignment Geomancies can be played from Hand or activated from the Fie
           }).success, true, id);
           assert.equal(player.selected_monster.alignment, 'WATER');
           assert.deepEqual(create_player_state_view(game, opponent_id).game.players[player_id].field_card_slots[1], { is_face_down: true });
-          assert.deepEqual(create_player_state_view(game, player_id).game.activatableFieldSlots, []);
-          assert.equal(handle_battle_action(game, player_id, 'ACTIVATE_FIELD_CARD', { zoneIndex: 1 }).error_code, 'CARD_NOT_READY');
-          game.current_battle_turn_number = 3;
           assert.deepEqual(create_player_state_view(game, player_id).game.activatableFieldSlots, [1]);
           assert.equal(handle_battle_action(game, player_id, 'ACTIVATE_FIELD_CARD', { zoneIndex: 1 }).success, true, id);
         }

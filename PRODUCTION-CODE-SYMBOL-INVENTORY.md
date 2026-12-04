@@ -795,7 +795,6 @@ Excluded:
 - `TreasureAlignmentPrompt` — chooses a Treasure alignment.
 - `HyperSpeedPrompt` — resolves Hyper-Speed.
 - `CardCostResourcePrompt` — chooses a resource for card payment.
-- `TerraformAndAlignPrompt` — handles Alchemical Transmutation.
 - `ShuffleAndSearchTargetPrompt` — selects a shuffle target.
 - `HeartSearchPrompt` — selects a Monster Heart card.
 - `MonsterAbilityPrompt` — handles Monster ability interactions.

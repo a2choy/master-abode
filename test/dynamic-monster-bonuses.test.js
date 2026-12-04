@@ -628,6 +628,15 @@ test('Sea Creature returns every Geomancy to its owner before Water terraforming
     zoneIndex: 0,
     faceUp: true
   }).success, true);
+  assert.equal(game.pending_interaction.continuation.type, 'CARD_EFFECT');
+  assert.equal(
+    game.pending_interaction.continuation.context.step,
+    'TERRAFORM_TARGET'
+  );
+  assert.equal(
+    create_player_state_view(game, 'p1').game.pending_interaction.presentation,
+    'BOARD_TARGETS'
+  );
   assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', {
     choice: 'ABODE:0'
   }).success, true);

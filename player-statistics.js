@@ -109,10 +109,16 @@ function level_up(game, player_id, stat) {
   player.stats.raising[stat] = Math.max(player.stats.raising[stat], -player.selected_monster.stats[stat]) + 1;
   if (['BATTLE', 'DECK_BUILDING'].includes(game.current_phase)) {
     player.stats.battle_base[stat] = Math.max(0, player.selected_monster.stats[stat] + player.stats.raising[stat]);
+    if (stat === 'maximum_vitality') {
+      player.stats.battle_base.vitality += 1;
+    }
     if (game.current_phase === 'BATTLE' && stat === 'faith') {
       recalculate_dynamic_monster_bonuses(game);
       log_goddess_slate_bonus(game, player);
     }
+  }
+  if (stat === 'maximum_vitality') {
+    player.stats.current.vitality += 1;
   }
 }
 

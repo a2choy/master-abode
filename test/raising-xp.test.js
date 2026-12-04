@@ -402,14 +402,18 @@ test('Fragrance triggers separately for both players at each new Season', () => 
   opponent.gold_amount = 100;
   opponent.stats.current.vitality = opponent.stats.current.maximum_vitality - 1;
   game.current_raising_round_number = GAME_RULES.RAISING_ROUNDS_PER_SEASON - 1;
+  assert.equal(handle_raising_action(game, 'p1', 'DRAFT_RIVER', { index: 0 }).success, true);
   assert.equal(handle_raising_action(game, 'p1', 'END_TURN').success, true);
   game.item_market_cards[0] = structuredClone(card_database.items.find(item => item.id === 'I015'));
   assert.equal(handle_raising_action(game, 'p2', 'BUY_ITEM', { index: 0 }).success, true);
   const p1_exp = player.experience_points;
   const p2_exp = opponent.experience_points;
+  assert.equal(handle_raising_action(game, 'p2', 'DRAFT_RIVER', { index: 0 }).success, true);
   assert.equal(handle_raising_action(game, 'p2', 'END_TURN').success, true);
   assert.equal(player.experience_points, p1_exp);
+  assert.equal(handle_raising_action(game, 'p1', 'DRAFT_RIVER', { index: 0 }).success, true);
   assert.equal(handle_raising_action(game, 'p1', 'END_TURN').success, true);
+  assert.equal(handle_raising_action(game, 'p2', 'DRAFT_RIVER', { index: 0 }).success, true);
   assert.equal(handle_raising_action(game, 'p2', 'END_TURN').success, true);
 
   assert.equal(game.current_season_number, 2);
@@ -428,6 +432,8 @@ test('Fragrance triggers separately for both players at each new Season', () => 
 
   game.current_raising_round_number = GAME_RULES.RAISING_ROUNDS_PER_SEASON;
   game.active_player_id = 'p2';
+  game.players.p2.remaining_main_raising_actions = 1;
+  assert.equal(handle_raising_action(game, 'p2', 'DRAFT_RIVER', { index: 0 }).success, true);
   assert.equal(handle_raising_action(game, 'p2', 'END_TURN').success, true);
   assert.equal(player.experience_points - p1_exp, 40);
   assert.equal(game.combat_log.filter(entry => entry.action === 'SEASON_START_ITEM').length, 6);
@@ -435,6 +441,8 @@ test('Fragrance triggers separately for both players at each new Season', () => 
   game.current_season_number = GAME_RULES.RAISING_SEASONS_COUNT;
   game.current_raising_round_number = GAME_RULES.RAISING_ROUNDS_PER_SEASON;
   game.active_player_id = 'p2';
+  game.players.p2.remaining_main_raising_actions = 1;
+  assert.equal(handle_raising_action(game, 'p2', 'DRAFT_RIVER', { index: 0 }).success, true);
   assert.equal(handle_raising_action(game, 'p2', 'END_TURN').success, true);
   assert.equal(game.current_phase, GAME_PHASES.DECK_BUILDING);
   assert.equal(player.experience_points - p1_exp, 40);
@@ -483,6 +491,7 @@ test('the item market does not refill after purchases in the final Raising round
   assert.equal(game.item_deck.length, 5);
 
   game.active_player_id = 'p2';
+  assert.equal(handle_raising_action(game, 'p2', 'REST').success, true);
   assert.equal(handle_raising_action(game, 'p2', 'END_TURN').success, true);
   assert.equal(game.current_season_number, 2);
   assert.equal(game.current_raising_round_number, 1);
@@ -546,7 +555,7 @@ test('Gourmet Meals stack extra actions without advancing the turn', t => {
   assert.ok(item_logs.every(entry => entry.text.includes('used Gourmet Meal; gained 1 extra main Raising action')));
 });
 
-test('Gourmet Meal can be used after the main action and unused actions expire', () => {
+test('Gourmet Meal can be used after the main action but its extra action must be taken', () => {
   const game = create_raising_game();
   const player = game.players.p1;
   const meal = card_database.items.find(item => item.id === 'I004');
@@ -558,9 +567,12 @@ test('Gourmet Meal can be used after the main action and unused actions expire',
   assert.equal(player.remaining_main_raising_actions, 0);
   assert.equal(handle_raising_action(game, 'p1', 'USE_ITEM', { index: 0 }).success, true);
   assert.equal(player.remaining_main_raising_actions, 1);
+  assert.equal(handle_raising_action(game, 'p1', 'END_TURN').error_code, 'MAIN_ACTION_REQUIRED');
+  assert.equal(handle_raising_action(game, 'p1', 'REST').success, true);
   assert.equal(handle_raising_action(game, 'p1', 'END_TURN').success, true);
   assert.equal(player.remaining_main_raising_actions, 0);
   assert.equal(game.players.p2.remaining_main_raising_actions, 1);
+  assert.equal(handle_raising_action(game, 'p2', 'REST').success, true);
   assert.equal(handle_raising_action(game, 'p2', 'END_TURN').success, true);
   assert.equal(player.remaining_main_raising_actions, 1);
   assert.equal(handle_raising_action(game, 'p1', 'REST').success, true);
@@ -786,6 +798,28 @@ test('Diamond Pickaxe sets Work fatigue to one without rolling a fatigue die', t
     assert.equal(player.stats.current.vitality, vitality_before - result.pending_work_reward.fatigue);
     t.mock.restoreAll();
   }
+});
+
+test('zero Vitality only blocks Working as a main Raising action', t => {
+  t.mock.method(Math, 'random', () => 0);
+
+  const work_game = create_raising_game();
+  work_game.players.p1.stats.current.vitality = 0;
+  assert.equal(handle_raising_action(work_game, 'p1', 'WORK').error_code, 'ZERO_VITALITY');
+  assert.equal(work_game.players.p1.remaining_main_raising_actions, 1);
+
+  const rest_game = create_raising_game();
+  rest_game.players.p1.stats.current.vitality = 0;
+  assert.equal(handle_raising_action(rest_game, 'p1', 'REST').success, true);
+  assert.equal(rest_game.players.p1.stats.current.vitality > 0, true);
+  assert.equal(rest_game.players.p1.remaining_main_raising_actions, 0);
+
+  const draft_game = create_raising_game();
+  draft_game.players.p1.stats.current.vitality = 0;
+  const drafted_card = draft_game.river_cards[0];
+  assert.equal(handle_raising_action(draft_game, 'p1', 'DRAFT_RIVER', { index: 0 }).success, true);
+  assert.equal(draft_game.players.p1.draft_pool_cards.at(-1), drafted_card);
+  assert.equal(draft_game.players.p1.remaining_main_raising_actions, 0);
 });
 
 test('Monster Fan rejects invalid selections and unavailable items without changing the game', () => {

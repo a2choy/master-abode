@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { create_game, GAME_PHASES } = require('../game-state');
 const { create_player_state_view } = require('../state-view');
-const { handle_deck_building_action } = require('../phases/deck-building-phase');
+const { deck_building_phase, handle_deck_building_action } = require('../phases/deck-building-phase');
 const { handle_battle_results_action } = require('../phases/battle-results-phase');
 const { gain_faith, spend_faith, pay_card_cost } = require('../player-statistics');
 const {
@@ -101,12 +101,16 @@ test('Deva pays Faith only after selecting an uncovered Abode and available Alig
   game.center_abode_slots[1] = { base_alignment: 'SUN', geomancy_on_top: { id: 'T049' }, covered_geomancies: [] };
   game.abode_deck = ['FIRE', 'STAR'];
   assert.equal(handle_battle_action(game, 'p1', 'ACTIVATE_MONSTER_ABILITY').success, true);
+  assert.equal(game.pending_interaction.continuation.type, 'CARD_EFFECT');
+  assert.equal(game.pending_interaction.continuation.context.step, 'TERRAFORM_TARGET');
   const view = create_player_state_view(game, 'p1').game.pending_interaction;
   assert.equal(view.presentation, 'BOARD_TARGETS');
   assert.deepEqual(view.options.map(option => option.id), ['ABODE:0']);
   assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'ABODE:1' }).error_code, 'INVALID_CHOICE');
   assert.equal(game.players.p1.stats.current.faith, 4);
   assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'ABODE:0' }).success, true);
+  assert.equal(game.pending_interaction.continuation.type, 'CARD_EFFECT');
+  assert.equal(game.pending_interaction.continuation.context.step, 'TERRAFORM_ALIGNMENT');
   assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'METAL' }).error_code, 'INVALID_CHOICE');
   assert.equal(game.players.p1.stats.current.faith, 4);
   game = JSON.parse(JSON.stringify(game));
@@ -517,6 +521,8 @@ test('Ichor follows lethal damage after a serialized response window', () => {
 
 test('simultaneous defeat restores base stats and returns every card to its owner for deck building', () => {
   const game = battle_game();
+  game.players.p1.selected_monster = structuredClone(game.players.p1.selected_monster);
+  game.players.p2.selected_monster = structuredClone(game.players.p2.selected_monster);
   const p1_card = { id: 'T002', instance_id: 'p1-card', owner_id: 'p1', is_face_down: true };
   const p2_card = { id: 'T049', instance_id: 'p2-card', owner_id: 'p2' };
   game.players.p1.field_card_slots[0] = p1_card;
@@ -524,6 +530,10 @@ test('simultaneous defeat restores base stats and returns every card to its owne
   game.players.p1.inventory_items.push({ id: 'I001' });
   game.players.p2.inventory_items = [];
   game.center_abode_slots[0] = { base_alignment: 'WATER', geomancy_on_top: p2_card, covered_geomancies: [] };
+  game.players.p1.battle_base_alignment = 'WATER';
+  game.players.p1.selected_monster.alignment = 'FIRE';
+  game.players.p2.battle_base_alignment = 'FOREST';
+  game.players.p2.selected_monster.alignment = 'MOON';
   game.players.p1.stats.current.vitality = -1;
   game.players.p2.stats.current.vitality = 0;
   assert.deepEqual(check_battle_end(game), { status: 'draw', winner_id: null });
@@ -531,6 +541,8 @@ test('simultaneous defeat restores base stats and returns every card to its owne
   assert.deepEqual(game.match_wins_by_player_id, { p1: 0, p2: 0 });
   assert.equal(game.players.p1.stats.current.vitality, 10);
   assert.equal(game.players.p2.stats.current.vitality, 10);
+  assert.equal(game.players.p1.selected_monster.alignment, 'WATER');
+  assert.equal(game.players.p2.selected_monster.alignment, 'FOREST');
   assert.deepEqual(game.players.p1.draft_pool_cards.map(card => card.instance_id), ['p1-card']);
   assert.deepEqual(game.players.p2.draft_pool_cards.map(card => card.instance_id), ['p2-card']);
   assert.equal(game.players.p1.draft_pool_cards[0].is_face_down, false);
@@ -668,6 +680,44 @@ test('the Battle loser drafts, levels up, chooses order, and includes the bonus 
   assert.equal(game.current_phase, GAME_PHASES.BATTLE);
   assert.equal(game.active_player_id, 'p2');
   assert.equal(game.players.p2.stats.battle_base.speed, 1);
+});
+
+test('Deck Building reuses paid Raising actions and preserves experience', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.DECK_BUILDING;
+  const player = game.players.p1;
+  const opponent = game.players.p2;
+  player.selected_monster = structuredClone(card_database.monsters[0]);
+  opponent.selected_monster = structuredClone(card_database.monsters[1]);
+  player.experience_points = 100;
+  deck_building_phase(game);
+  assert.equal(player.experience_points, 100);
+
+  assert.equal(handle_deck_building_action(game, 'p1', 'LEVEL_UP', {
+    stat: 'power'
+  }).success, true);
+  assert.equal(handle_deck_building_action(game, 'p1', 'TRANSMUTE_ALIGNMENT_DURING_RAISING', {
+    alignment: 'FIRE'
+  }).success, true);
+
+  const discarded_card = structuredClone(card_database.techs[0]);
+  discarded_card.instance_id = 'deck-building-discard';
+  game.river_discard_pile.push(discarded_card);
+  assert.equal(handle_deck_building_action(game, 'p1', 'DRAFT_DISCARD', {
+    selected_indices: [0]
+  }).success, true);
+
+  const replacement_monster = card_database.monsters.find(monster => (
+    monster.id !== player.selected_monster.id && monster.id !== opponent.selected_monster.id
+  ));
+  assert.equal(handle_deck_building_action(game, 'p1', 'TRANSMUTE_MONSTER_DURING_RAISING', {
+    monster_id: replacement_monster.id
+  }).success, true);
+  assert.equal(player.experience_points, 100
+    - GAME_RULES.XP_COST_LEVEL_UP
+    - GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT
+    - GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD
+    - GAME_RULES.XP_COST_TRANSMUTATION_FULL);
 });
 
 test('ending a completed match resets the game and preserves player names', () => {

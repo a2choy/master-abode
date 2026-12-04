@@ -99,7 +99,7 @@ function create_player_state_view(game, requesting_player_id) {
     const { type, player_id, options, selection, number, continuation } = view.pending_interaction;
     view.pending_interaction = { type, player_id };
     if ((continuation.type === 'MONSTER_ABILITY'
-        && ['DEVA_TARGET', 'HORANGI_ATTACK'].includes(continuation.step))
+        && continuation.step === 'HORANGI_ATTACK')
         || (continuation.type === 'CARD_EFFECT'
         && (['DISCARD_TARGET', 'TERRAFORM_TARGET', 'SHUFFLE_ALIGNMENT_TARGET', 'SHUFFLE_ABODE_TARGET', 'SHUFFLE_MATCHING_TARGET']
           .includes(continuation.context.step)
@@ -119,9 +119,6 @@ function create_player_state_view(game, requesting_player_id) {
         } else if (continuation.step === 'HORANGI_ATTACK') {
           view.pending_interaction.title = 'Hunting Eyes';
           view.pending_interaction.presentation = 'BOARD_TARGETS';
-        } else if (continuation.step === 'SEA_CREATURE_ATTACK') {
-          view.pending_interaction.title = 'Tidal Rave';
-          view.pending_interaction.presentation = 'YES_NO';
         } else if (continuation.step === 'DJINN_DRAW') {
           view.pending_interaction.title = 'Djinn Wish';
         } else if (continuation.step === 'DJINN_WISH') {
@@ -134,11 +131,6 @@ function create_player_state_view(game, requesting_player_id) {
           view.pending_interaction.title = 'Choose a Field Slot';
         } else if (continuation.step === 'LADDY_DISCARD_RESPONSE') {
           view.pending_interaction.title = '';
-        } else if (
-          continuation.step === 'DEVA_TARGET'
-          || continuation.step === 'DEVA_ALIGNMENT'
-        ) {
-          view.pending_interaction.title = 'Terraform';
         } else {
           view.pending_interaction.title = 'Monster Ability';
         }

@@ -17,12 +17,10 @@ const {
   reset_laddy_turn_counter,
   consume_mushroomin_turn_counter,
   apply_sleyeme_alignment,
-  apply_deva_terraform,
   consume_djinn_wish,
   consume_moai_activation,
   apply_mimic_battle_start,
   apply_horangi_attack_discard,
-  apply_sea_creature_terraform,
   apply_salamander_spell_damage_trigger,
   record_alignment_created
 } = require('./monster-effects');
@@ -532,6 +530,9 @@ function check_battle_end(game, declined_player_ids = []) {
   for (const player_id of ['p1', 'p2']) {
     const player = game.players[player_id];
     player.stats.current = { ...player.stats.battle_base };
+    if (player.battle_base_alignment !== null) {
+      player.selected_monster.alignment = player.battle_base_alignment;
+    }
     cards_by_owner[player_id].forEach(card => { card.is_face_down = false; });
     player.draft_pool_cards = cards_by_owner[player_id];
     player.monster_heart_cards = [];
@@ -721,20 +722,28 @@ function begin_attack_declaration_ability(game, player_id, card, zone_index) {
     return { pending: true };
   }
   if (player.selected_monster?.id === 'M016') {
-    const can_use_water = game.abode_deck.includes('WATER');
-    const options = game.center_abode_slots.flatMap((abode, index) => (
-      abode && (abode.base_alignment === 'WATER' || can_use_water)
-        ? [{ id: `ABODE:${index}`, label: `Abode ${index + 1}`, index }]
-        : []
-    ));
-    if (options.length === 0) return { pending: false };
-    request_choice(
-      game,
+    const effect = {
+      type: 'TERRAFORM',
+      target: 'ANY_ABODE',
+      alignment: 'WATER',
+      clear_geomancies: true,
+      skip_replacement_if_matching: true
+    };
+    if (get_terraform_target_indices(game, effect).length === 0) return { pending: false };
+    const context = {
+      type: 'SEA_CREATURE_TERRAFORM',
       player_id,
-      options,
-      { type: 'MONSTER_ABILITY', step: 'SEA_CREATURE_ATTACK', attack }
-    );
-    return { pending: true };
+      card_id: player.selected_monster.id,
+      attack,
+      values: {},
+      result: { effects: [], dice_rolls: [] },
+      remaining_effects: [effect]
+    };
+    const result = advance_card_effects(game, context);
+    return {
+      ...result,
+      pending: game.pending_interaction?.continuation?.type === 'CARD_EFFECT'
+    };
   }
   return { pending: false };
 }
@@ -1205,14 +1214,23 @@ function begin_monster_ability(game, player_id) {
   }
   if (player.selected_monster.id === 'M005') {
     if (player.stats.current.faith < 2) return failure('INSUFFICIENT_RESOURCE', 'Deva needs 2 Faith.');
-    const abodes = get_uncovered_abodes(game);
-    if (abodes.length === 0 || game.abode_deck.length === 0) {
+    const effect = {
+      type: 'TERRAFORM',
+      target: 'UNCOVERED_ABODE',
+      alignment: 'CHOOSE',
+      cost: { faith: 2 }
+    };
+    if (get_terraform_target_indices(game, effect).length === 0) {
       return failure('NO_TERRAFORM_TARGET', 'There is no available Terraform target.');
     }
-    request_choice(game, player_id, abodes.map(index => ({
-      id: `ABODE:${index}`, label: `Abode ${index + 1}`, index
-    })), { type: 'MONSTER_ABILITY', step: 'DEVA_TARGET' });
-    return { success: true, state_changed: true };
+    return advance_card_effects(game, {
+      type: 'DEVA_TERRAFORM',
+      player_id,
+      card_id: player.selected_monster.id,
+      values: {},
+      result: { effects: [], dice_rolls: [] },
+      remaining_effects: [effect]
+    });
   }
   if (player.selected_monster.id === 'M014') {
     const own_turn_number = player.ability_counters.own_turn_number || 1;
@@ -1251,26 +1269,6 @@ function resume_monster_ability(game, player_id, options, continuation) {
     apply_sleyeme_alignment(player, option.id, game, transmute_alignment);
     game.pending_interaction = null;
     log_action(game, player, 'MONSTER_ABILITY', {}, { alignment: option.id });
-  } else if (continuation.step === 'DEVA_TARGET') {
-    game.pending_interaction = null;
-    request_choice(game, player_id, GAME_RULES.ALIGNMENTS.map(alignment => ({
-      id: alignment, label: alignment, disabled: !game.abode_deck.includes(alignment)
-    })), { type: 'MONSTER_ABILITY', step: 'DEVA_ALIGNMENT', abode_index: option.index });
-  } else if (continuation.step === 'DEVA_ALIGNMENT') {
-    if (player.stats.current.faith < 2) {
-      return failure('INSUFFICIENT_RESOURCE', 'Deva needs 2 Faith.');
-    }
-    const result = apply_deva_terraform(
-      game,
-      player,
-      continuation.abode_index,
-      option.id,
-      terraform_abode,
-      spend_faith
-    );
-    if (!result.success) return result;
-    game.pending_interaction = null;
-    log_action(game, player, 'MONSTER_ABILITY', {}, { alignment: option.id, abode_index: continuation.abode_index });
   } else if (continuation.step === 'MOAI_DISCARD') {
     consume_moai_activation(player);
     game.pending_interaction = null;
@@ -1434,25 +1432,6 @@ function resume_monster_ability(game, player_id, options, continuation) {
       discard_with_triggers
     );
     return { success: true, state_changed: true };
-  } else if (continuation.step === 'SEA_CREATURE_ATTACK') {
-    game.pending_interaction = null;
-    const returned_geomancies = game.center_abode_slots[option.index].covered_geomancies.length
-      + Number(game.center_abode_slots[option.index].geomancy_on_top !== null);
-    const result = apply_sea_creature_terraform(
-      game,
-      player,
-      option.index,
-      clear_abode_geomancies,
-      terraform_abode
-    );
-    record_alignment_created(game, 'WATER');
-    recalculate_dynamic_monster_bonuses(game);
-    if (!result.success) return result;
-    log_action(game, player, 'SEA_CREATURE_WATER', {}, {
-      abode_index: option.index,
-      returned_geomancies
-    });
-    return resume_attack_declaration(game, continuation.attack);
   } else {
     throw new Error(`Unsupported Monster ability step: ${continuation.step}`);
   }
@@ -2351,8 +2330,10 @@ function get_activatable_field_slots(game, player_id) {
           || validate_choice_play(game, player_id, card, { from_hand: false, zone_index: index }).success))
         || has_implemented_treasure(card)
         || (card.sub_type === 'GEOMANCY' && card.effect_type === 'CHANGE_MONSTER_ALIGNMENT'))
-      && Number.isInteger(card.set_on_turn_number)
-      && card.set_on_turn_number < game.current_battle_turn_number ? [index] : []
+      // Balance toggle: require the card to have been set on an earlier turn.
+      // && Number.isInteger(card.set_on_turn_number)
+      // && card.set_on_turn_number < game.current_battle_turn_number
+      ? [index] : []
   ));
 }
 
@@ -2504,6 +2485,26 @@ function get_uncovered_abodes(game) {
   return game.center_abode_slots.flatMap((abode, index) => (
     abode && abode.geomancy_on_top === null && abode.covered_geomancies.length === 0 ? [index] : []
   ));
+}
+
+function get_terraform_target_indices(game, effect) {
+  if (effect.target === 'UNCOVERED_ABODE') {
+    if (effect.alignment === 'CHOOSE' && game.abode_deck.length === 0) return [];
+    return get_uncovered_abodes(game).filter(index => (
+      game.abode_deck.includes(effect.alignment)
+        || (effect.skip_replacement_if_matching
+          && game.center_abode_slots[index].base_alignment === effect.alignment)
+        || effect.alignment === 'CHOOSE'
+    ));
+  }
+  if (effect.target === 'ANY_ABODE') {
+    return game.center_abode_slots.flatMap((abode, index) => (
+      abode && (abode.base_alignment === effect.alignment
+        || game.abode_deck.includes(effect.alignment))
+        ? [index] : []
+    ));
+  }
+  throw new Error(`Unsupported Terraform target: ${effect.target}`);
 }
 
 function get_alignment_targets(game, alignment) {
@@ -2847,6 +2848,25 @@ function finish_choice_card(game, context) {
       context.interaction_continuation || {}
     );
   }
+  if (context.type === 'DEVA_TERRAFORM') {
+    const terraform = context.result.effects.filter(effect => effect.type === 'TERRAFORM').at(-1);
+    if (!terraform) throw new Error('Deva Terraform did not resolve.');
+    log_action(game, game.players[context.player_id], 'MONSTER_ABILITY', {}, {
+      alignment: terraform.alignment,
+      abode_index: terraform.index
+    });
+    check_battle_end(game);
+    return { success: true, state_changed: true };
+  }
+  if (context.type === 'SEA_CREATURE_TERRAFORM') {
+    const terraform = context.result.effects.filter(effect => effect.type === 'TERRAFORM').at(-1);
+    if (!terraform) throw new Error('Sea Creature Terraform did not resolve.');
+    log_action(game, game.players[context.player_id], 'SEA_CREATURE_WATER', {}, {
+      abode_index: terraform.index,
+      returned_geomancies: context.values.returned_geomancies
+    });
+    return resume_attack_declaration(game, context.attack);
+  }
   log_choice_card(game, context);
   if (context.trigger && context.parent_context) return resume_discard_continuation(game, context.parent_context);
   check_battle_end(game);
@@ -3042,7 +3062,7 @@ function advance_card_effects(game, context) {
       }
       request_action_choice(game, context);
     } else if (effect.type === 'TERRAFORM') {
-      request_card_step(game, context, 'TERRAFORM_TARGET', get_uncovered_abodes(game).map(index => ({
+      request_card_step(game, context, 'TERRAFORM_TARGET', get_terraform_target_indices(game, effect).map(index => ({
         id: `ABODE:${index}`, label: `Abode ${index + 1}`, index
       })));
     } else if (effect.type === 'CHANGE_ALIGNMENT') {
@@ -3352,15 +3372,16 @@ function resume_card_effect(game, interaction, options) {
     }
   } else if (context.step === 'TERRAFORM_TARGET') {
     effect.abode_index = option.index;
+    if (effect.alignment !== 'CHOOSE') {
+      return finish_terraform_effect(game, context, effect, effect.alignment);
+    }
     request_card_step(game, context, 'TERRAFORM_ALIGNMENT', GAME_RULES.ALIGNMENTS
       .map(alignment => ({
         id: alignment, label: alignment, alignment, disabled: !game.abode_deck.includes(alignment)
       })));
     return { success: true, state_changed: true };
   } else if (context.step === 'TERRAFORM_ALIGNMENT') {
-    const result = terraform_abode(game, effect.abode_index, option.alignment);
-    if (!result.success) throw new Error(result.message);
-    context.result.effects.push({ type: 'TERRAFORM', index: effect.abode_index, alignment: option.alignment });
+    return finish_terraform_effect(game, context, effect, option.alignment);
   } else if (context.step === 'MONSTER_ALIGNMENT') {
     transmute_alignment(player, option.alignment, game);
     context.result.effects.push({ type: 'ALIGNMENT', alignment: option.alignment });
@@ -3398,6 +3419,32 @@ function resume_card_effect(game, interaction, options) {
   } else {
     throw new Error(`Unsupported card choice step: ${context.step}`);
   }
+  return advance_card_effects(game, context);
+}
+
+function finish_terraform_effect(game, context, effect, alignment) {
+  const player = game.players[context.player_id];
+  if (effect.cost?.faith && player.stats.current.faith < effect.cost.faith) {
+    throw new Error('Terraform cost became unaffordable.');
+  }
+  const abode = game.center_abode_slots[effect.abode_index];
+  if (effect.clear_geomancies) {
+    context.values.returned_geomancies = abode.covered_geomancies.length
+      + Number(abode.geomancy_on_top !== null);
+    const cleared = clear_abode_geomancies(game, effect.abode_index);
+    if (!cleared.success) throw new Error(cleared.message);
+  }
+  if (effect.skip_replacement_if_matching && abode.base_alignment === alignment) {
+    record_alignment_created(game, alignment);
+    recalculate_dynamic_monster_bonuses(game);
+  } else {
+    const result = terraform_abode(game, effect.abode_index, alignment);
+    if (!result.success) throw new Error(result.message);
+  }
+  if (effect.cost?.faith && !spend_faith(player, effect.cost.faith, game)) {
+    throw new Error('Terraform cost became unaffordable.');
+  }
+  context.result.effects.push({ type: 'TERRAFORM', index: effect.abode_index, alignment });
   return advance_card_effects(game, context);
 }
 

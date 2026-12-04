@@ -873,7 +873,8 @@ export default function App() {
         
         {/* OVERLAYS */}
         {raising_choice && (
-          (isMyTurn && (gameState.current_phase === 'RAISING' || raising_choice.item_index !== undefined))
+          (gameState.current_phase === 'DECK_BUILDING' && !myState.is_ready)
+          || (isMyTurn && (gameState.current_phase === 'RAISING' || raising_choice.item_index !== undefined))
           || (gameState.current_phase === 'DECK_BUILDING'
             && gameState.deck_building_mode === 'INTER_BATTLE'
             && gameState.bonus_draft_player_id === role
@@ -958,7 +959,37 @@ export default function App() {
               ? `FREEPLAY:${gameState.battle_number || 0}`
               : `${gameState.deck_building_mode || 'INITIAL'}:${gameState.battle_number || 0}:${(myState.selectedHeartIds || []).join(',')}`}
             draftPool={myState.draft_pool_cards}
-            monsterPanel={<MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode} />}
+            monsterPanel={(
+              <>
+                <MonsterStatsPanel player={myState} playerId={role} sendAction={sendAction} gmMode={gmMode} />
+                <div style={{ display: 'flex', gap: '6px', marginLeft: '10px', flexWrap: 'wrap' }}>
+                  <button
+                    disabled={myState.experience_points < gameState.rules.xp_cost_level_up}
+                    onClick={() => set_raising_choice({ type: 'level_up' })}
+                  >
+                    LEVEL UP ({gameState.rules.xp_cost_level_up} XP)
+                  </button>
+                  <button
+                    disabled={myState.experience_points < gameState.rules.xp_cost_transmutation_alignment}
+                    onClick={() => set_raising_choice({ type: 'alignment' })}
+                  >
+                    NEW ALIGNMENT ({gameState.rules.xp_cost_transmutation_alignment} XP)
+                  </button>
+                  <button
+                    disabled={myState.experience_points < gameState.rules.xp_cost_draft_river_discard}
+                    onClick={() => setShowDiscard(true)}
+                  >
+                    DRAFT CARD ({gameState.rules.xp_cost_draft_river_discard} XP)
+                  </button>
+                  <button
+                    disabled={myState.experience_points < gameState.rules.xp_cost_transmutation_full}
+                    onClick={() => setShowTransmute(true)}
+                  >
+                    NEW MONSTER ({gameState.rules.xp_cost_transmutation_full} XP)
+                  </button>
+                </div>
+              </>
+            )}
             minimumSize={gameState.rules.minimum_monster_heart_size}
             isReady={myState.is_ready} 
             initialHeartIds={myState.selectedHeartIds || []}

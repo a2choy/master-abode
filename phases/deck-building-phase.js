@@ -59,6 +59,23 @@ function handle_deck_building_action(game, player_id, action, payload = {}) {
     }
   }
 
+  if (['LEVEL_UP', 'TRANSMUTE_ALIGNMENT_DURING_RAISING',
+    'TRANSMUTE_MONSTER_DURING_RAISING', 'DRAFT_DISCARD'].includes(action)) {
+    const {
+      level_up_raising,
+      transmute_alignment_during_raising,
+      transmute_monster_during_raising,
+      draft_discard_during_raising
+    } = require('./raising-phase');
+    const raising_action_handlers = {
+      LEVEL_UP: level_up_raising,
+      TRANSMUTE_ALIGNMENT_DURING_RAISING: transmute_alignment_during_raising,
+      TRANSMUTE_MONSTER_DURING_RAISING: transmute_monster_during_raising,
+      DRAFT_DISCARD: draft_discard_during_raising
+    };
+    return raising_action_handlers[action](game, player_id, payload);
+  }
+
   const minimum_size = GAME_RULES.MIN_MONSTER_HEART_SIZE;
 
   function normalize_heart_and_sideboard() {
