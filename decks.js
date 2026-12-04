@@ -44,10 +44,11 @@ function shuffle_array(array) {
   return shuffled_array;
 }
 
-function fill_river(game) {
+function fill_river(game, insertion_index = game.river_cards.length) {
   const cards_needed = GAME_RULES.RAISING_RIVER_SIZE - game.river_cards.length;
   if (cards_needed > 0) {
-    game.river_cards.push(...game.river_deck.splice(0, cards_needed));
+    const replacement_cards = game.river_deck.splice(0, cards_needed);
+    game.river_cards.splice(insertion_index, 0, ...replacement_cards);
   }
 }
 

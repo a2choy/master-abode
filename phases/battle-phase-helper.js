@@ -104,7 +104,7 @@ function calculate_temporary_state(game, player, selected_stat, modifiers, dice_
       values[modifier.stat] += roll_effect_dice(player, modifier.dice, dice_rolls, modifier.stat);
     }
     else if (modifier.type === 'ALIGNMENT') {
-      values[modifier.stat] += count_alignment(game, modifier.alignments) * modifier.amount;
+      values[modifier.stat] += count_alignment(game, modifier.alignments, true) * modifier.amount;
     } else throw new Error(`Unsupported temporary modifier: ${modifier.type}`);
   }
   for (const modifier of modifiers) {
@@ -210,7 +210,11 @@ function apply_attack_effects(game, attacker_id, defender_id, effects, damage, e
       }
     } else if (effect.type === 'HEAL_DAMAGE') {
       const amount = damage * effect.fraction;
-      bonus_sources = battle_heal(player, GAME_RULES.ROUND_UP ? Math.ceil(amount) : Math.floor(amount)).bonus_sources;
+      bonus_sources = battle_heal(
+        player,
+        GAME_RULES.ROUND_UP ? Math.ceil(amount) : Math.floor(amount),
+        game
+      ).bonus_sources;
     } else if (effect.type === 'VITALITY_LOSS') {
       decrease_vitality(player, effect.amount, game);
     }
@@ -367,8 +371,22 @@ function apply_damage_bonuses(game, source, target, key, amount, damage_bonuses)
   const reduction = consume_bonus_details(target, key, incoming);
   damage_bonuses.push(...reduction.bonus_sources);
   damage = Math.max(0, damage + reduction.bonus_amount);
+  const armor_reduction = reduction.bonus_sources.find(source => source.id === 'M010');
+  if (armor_reduction) {
+    log_action(game, target, 'MONSTER_ABILITY', {}, {
+      ability: 'ARMOR',
+      message: `Player ${target.name}'s Armor reduced an incoming ${key === 'attack_damage' ? 'Attack' : 'Spell'} damage event by ${Math.abs(armor_reduction.amount)}.`
+    });
+  }
   if (key === 'attack_damage') {
+    const damage_before_cap = damage;
     damage = apply_celestial_maiden_attack_damage(target, damage);
+    if (target.selected_monster?.id === 'M021' && damage_before_cap > 1) {
+      log_action(game, target, 'MONSTER_ABILITY', {}, {
+        ability: 'INFINITE MERCY',
+        message: `Player ${target.name}'s Celestial Maiden reduced Attack damage from ${damage_before_cap} to 1.`
+      });
+    }
   }
   for (const player of new Set([source, target])) {
     player.bonuses[key] = player.bonuses[key].filter(bonus => (
@@ -534,7 +552,16 @@ function check_battle_end(game, declined_player_ids = []) {
       player.selected_monster.alignment = player.battle_base_alignment;
     }
     cards_by_owner[player_id].forEach(card => { card.is_face_down = false; });
-    player.draft_pool_cards = cards_by_owner[player_id];
+    const card_by_instance_id = new Map(
+      cards_by_owner[player_id].map(card => [card.instance_id, card])
+    );
+    player.draft_pool_cards = player.deck_building_card_order
+      .map(instance_id => card_by_instance_id.get(instance_id))
+      .filter(Boolean);
+    const ordered_instance_ids = new Set(player.deck_building_card_order);
+    player.draft_pool_cards.push(...cards_by_owner[player_id].filter(
+      card => !ordered_instance_ids.has(card.instance_id)
+    ));
     player.monster_heart_cards = [];
     player.sideboard_cards = [];
     player.hand_cards = [];
@@ -554,8 +581,8 @@ function check_battle_end(game, declined_player_ids = []) {
   game.active_player_id = null;
   game.deck_building_mode = winner_id !== null ? 'INTER_BATTLE' : null;
   game.bonus_draft_player_id = game.last_battle_loser_player_id;
-  game.battle_order_chooser_player_id = game.last_battle_loser_player_id;
-  game.battle_order_reason = winner_id !== null ? 'BATTLE_LOSER' : null;
+  game.battle_order_chooser_player_id = null;
+  game.battle_order_reason = null;
   game.bonus_draft_completed = false;
   game.battle_order_choice_completed = false;
   return {
@@ -1403,6 +1430,10 @@ function resume_monster_ability(game, player_id, options, continuation) {
       return failure('INVALID_LADDY_RESPONSE', 'Cancel Discard requires an available Monolith Guard use.');
     }
     player.ability_counters.laddy_monolith_guard_uses -= 1;
+    log_action(game, player, 'MONSTER_ABILITY', {}, {
+      ability: 'MONOLITH GUARD',
+      message: `Player ${player.name}'s Laddy activated Monolith Guard and will prevent the discard by paying 2 Vitality.`
+    });
     const laddy_discard_cancel = {
       card_context: continuation.card_context
     };
@@ -1552,6 +1583,7 @@ function resolve_battle_choice(game, player_id, choice_id) {
     if (!player.treasures.some(treasure => treasure.instance_id === card.instance_id)) {
       player.treasures.push(card);
     }
+    record_alignment_created(game, option.id);
     recalculate_dynamic_monster_bonuses(game);
     log_action(game, player, 'TREASURE_ALIGNMENT', {}, {
       card_id: card.id,
@@ -1843,7 +1875,7 @@ function apply_mushroomin_damage_trigger(game, resume) {
   if (roll.value === 1) {
     log_action(game, player, 'MUSHROOMIN_ROLL', {}, {
       roll: roll.value,
-      effect: `Player ${game.players[opponent_id].name} lost 2 Vitality`
+      effect: `Player ${game.players[opponent_id].name} takes 2 Vitality loss`
     });
     const damage = resolve_damage(game, 'VITALITY_LOSS', player.player_id, opponent_id, {
       amount: 2,
@@ -1869,8 +1901,8 @@ function apply_mushroomin_damage_trigger(game, resume) {
     log_action(game, player, 'MUSHROOMIN_ROLL', {}, {
       roll: roll.value,
       effect: options.length > 0
-        ? 'select a board card to discard'
-        : 'there was no eligible board card'
+        ? 'Discard one board card'
+        : 'Discard one board card, but no eligible card is available'
     });
     if (!options.some(option => option.id !== 'SKIP')) return false;
     const result = advance_card_effects(game, context);
@@ -1886,8 +1918,8 @@ function apply_mushroomin_damage_trigger(game, resume) {
     log_action(game, player, 'MUSHROOMIN_ROLL', {}, {
       roll: roll.value,
       effect: options.length > 0 && game.abode_deck.length > 0
-        ? 'select an Abode to Terraform'
-        : 'there was no available Abode to Terraform'
+        ? 'Terraform one Abode'
+        : 'Terraform one Abode, but no eligible Abode is available'
     });
     if (options.length === 0 || game.abode_deck.length === 0) return false;
     return advance_card_effects(game, create_mushroomin_effect_context(game, resume, [{
@@ -1906,7 +1938,7 @@ function apply_mushroomin_damage_trigger(game, resume) {
   });
   log_action(game, player, 'MUSHROOMIN_ROLL', {}, {
     roll: roll.value,
-    effect: `Player ${game.players[opponent_id].name} draws 1 fewer card next Turn`
+    effect: `Player ${game.players[opponent_id].name} draws 1 fewer card on their next Turn`
   });
   return false;
 }
@@ -2239,7 +2271,7 @@ function resolve_card_effect(game, player_id, card) {
   const params = card.params;
   const dice_rolls = [];
   if (Object.hasOwn(params, 'condition_alignment')
-      && count_alignment(game, [params.condition_alignment]) === 0) {
+      && count_alignment(game, [params.condition_alignment], true) === 0) {
     return { type: 'NO_EFFECT', alignment: params.condition_alignment, dice_rolls };
   }
 
@@ -2247,7 +2279,7 @@ function resolve_card_effect(game, player_id, card) {
     const stat = card.effect_type === 'GAIN_RESOURCE' ? params.type : params.stat;
     const amount = Object.hasOwn(params, 'dice')
       ? roll_effect_dice(player, params.dice, dice_rolls, stat)
-      : count_alignment(game, [params.scaling_alignment]) * params.amount_per;
+      : count_alignment(game, [params.scaling_alignment], true) * params.amount_per;
     const before = player.stats.current[stat];
     const stat_functions = {
       mana: gain_mana, faith: gain_faith, power: increase_power,
@@ -2260,7 +2292,7 @@ function resolve_card_effect(game, player_id, card) {
   if (card.effect_type === 'HEAL') {
     const amount = roll_effect_dice(player, params.dice, dice_rolls, 'healing');
     const before = player.stats.current.vitality;
-    const healing = battle_heal(player, amount);
+    const healing = battle_heal(player, amount, game);
     return { type: 'HEAL', before, after: player.stats.current.vitality, amount: healing.total_healed,
       bonus_sources: healing.bonus_sources, dice_rolls };
   }
@@ -2275,7 +2307,7 @@ function resolve_card_effect(game, player_id, card) {
     } else if (params.scaling === 'reliquary_size') {
       amount = count_reliquary(player);
     } else {
-      amount = count_alignment(game, [params.alignment]);
+      amount = count_alignment(game, [params.alignment], true);
     }
     const damage_details = {
       amount,
@@ -2914,6 +2946,9 @@ function request_action_choice(game, context) {
       options.push({ id: action.id, label: action.label, action_id: action.id });
     }
   }
+  if (options.length === 0 && effect.progress.total >= effect.minimum) {
+    return advance_card_effects(game, context);
+  }
   if (effect.progress.total >= effect.minimum) options.push({ id: 'DONE', label: effect.done_label });
   return request_card_step(game, context, 'ACTION_CHOICE', options);
 }
@@ -3116,7 +3151,7 @@ function advance_card_effects(game, context) {
       }
       continue;
     } else if (effect.type === 'ROLL_DAMAGE') {
-      const count = count_alignment(game, effect.alignments);
+      const count = count_alignment(game, effect.alignments, true);
       const rolls = roll_dice_for_player(game.players[context.player_id], effect.sides, count);
       if (count > 0) {
         context.result.dice_rolls.push({
@@ -3723,6 +3758,10 @@ function draw_battle_cards(game, player_id, count, draw_modifiers, previously_dr
 function apply_automobile_draw_effect(game, player) {
   if (player.selected_monster?.id !== 'M020') return false;
   gain_mana(player, 1, game);
+  log_action(game, player, 'MONSTER_ABILITY', {}, {
+    ability: 'MANUAL',
+    message: `Player ${player.name}'s Automobile activated Manual and gained 1 Mana (${player.stats.current.mana} total).`
+  });
   if (player.stats.current.mana < GAME_RULES.AUTOMOBILE_MAX_DRAW_LIMIT) return false;
   const lost_mana = player.stats.current.mana;
   if (!spend_mana(player, lost_mana, game)) {

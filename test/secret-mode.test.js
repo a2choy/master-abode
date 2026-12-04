@@ -62,6 +62,7 @@ test('secret room supports mirror selection, custom Raising, and regular deck bu
   assert.equal(game.current_phase, GAME_PHASES.RAISING);
   assert.equal(game.players.p1.selected_monster.id, game.players.p2.selected_monster.id);
   assert.notStrictEqual(game.players.p1.selected_monster, game.players.p2.selected_monster);
+  game.active_player_id = 'p1';
   for (const player_id of ['p1', 'p2']) {
     assert.equal(game.players[player_id].stats.current.mana, 99);
     assert.equal(game.players[player_id].stats.current.faith, 99);
@@ -112,6 +113,10 @@ test('secret room supports mirror selection, custom Raising, and regular deck bu
       sideboard: pool.slice(GAME_RULES.MIN_MONSTER_HEART_SIZE)
     })).success, true);
   }
+  const chooser_socket = game.battle_order_chooser_player_id === 'p1' ? p1 : p2;
+  assert.equal((await action(chooser_socket, 'CHOOSE_BATTLE_ORDER', {
+    go_first: true
+  })).success, true);
   assert.equal(game.current_phase, GAME_PHASES.BATTLE);
   assert.equal(game.players.p1.stats.current.power, 20);
   assert.equal(game.players.p2.stats.current.power, 11);
@@ -156,6 +161,7 @@ test('normal rooms do not use secret routing and the secret mode can be disabled
   assert.equal(route_action(game, 'p1', { action: 'SELECT_MONSTER', payload: { index: 0 } }).success, true);
   assert.equal(route_action(game, 'p2', { action: 'SELECT_MONSTER', payload: { index: 0 } }).success, true);
   assert.notEqual(game.players.p1.selected_monster.id, game.players.p2.selected_monster.id);
+  game.active_player_id = 'p1';
   assert.equal(route_action(game, 'p1', { action: 'SET_TEST_STAT', payload: { stat: 'power', value: 12 } }).error_code, 'RAISING_ACTION_NOT_IMPLEMENTED');
   assert.equal(route_action(game, 'p1', { action: 'WORK' }).success, true);
   assert.equal(route_action(game, 'p1', { action: 'DISTRIBUTE_WORK', payload: { allocations: ['XP', 'GOLD'] } }).success, true);

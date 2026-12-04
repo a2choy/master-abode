@@ -63,7 +63,7 @@ function format_buy_item_log_text(player, payload = {}, result = {}) {
 }
 
 function format_level_up_log_text(player, payload = {}, result = {}) {
-  return `Player ${player.name} increased ${result.stat} by 1.`;
+  return 'Monster leveled up!';
 }
 
 function format_transmute_alignment_log_text(player, payload = {}, result = {}) {
@@ -157,7 +157,7 @@ function log_action(game, player, action, payload, result) {
       text = `Player ${player.name} used Mulligan Cube; rerolled d${result.sides} from ${result.previous_raw} to ${result.raw}.`;
       break;
     case 'MUSHROOMIN_ROLL':
-      text = `Player ${player.name}'s Mushroomin used Toxic Spores and rolled ${result.roll}; ${result.effect}.`;
+      text = `Player ${player.name}'s Mushroomin activated Toxic Spores: rolled a ${result.roll}; ${result.effect}.`;
       break;
     case 'MUSHROOMIN_TERRAFORM':
       text = `Player ${player.name}'s Mushroomin terraformed Abode ${result.abode_index + 1} to ${result.alignment}.`;
@@ -216,9 +216,9 @@ function log_action(game, player, action, payload, result) {
       break;
     }
     case 'MONSTER_ABILITY':
-      text = Object.hasOwn(result, 'abode_index')
+      text = result.message || (Object.hasOwn(result, 'abode_index')
         ? `Player ${player.name}'s Deva paid 2 Faith and terraformed Abode ${result.abode_index + 1} to ${result.alignment}.`
-        : `Player ${player.name}'s Sleyeme changed Alignment to ${result.alignment}.`;
+        : `Player ${player.name}'s Sleyeme changed Alignment to ${result.alignment}.`);
       break;
     case 'DJINN_NORMAL_DRAW':
       text = `Player ${player.name}'s Djinn took the normal turn-start draw.`;
@@ -255,10 +255,10 @@ function log_action(game, player, action, payload, result) {
       text = format_draft_discard_log_text(player, payload, result);
       break;
     case 'DRAFT_BONUS_CARD':
-      text = `Player ${player.name} drafted ${card_name_by_id.get(result.card_id)} as the inter-Battle bonus card.`;
+      text = `Player ${player.name} got a consolation prize!`;
       break;
     case 'BONUS_LEVEL_UP':
-      text = `Player ${player.name} used the inter-Battle bonus to level up ${result.stat}.`;
+      text = 'Monster leveled up!';
       break;
     case 'BUY_ITEM':
       text = format_buy_item_log_text(player, payload, result);
@@ -280,6 +280,10 @@ function log_action(game, player, action, payload, result) {
         break;
       }
       if (Object.hasOwn(result, 'stat_change')) {
+        if (result.item_id === 'I005') {
+          text = `Player ${player.name} used ${name}; Monster leveled up!`;
+          break;
+        }
         const stat = result.stat === 'maximum_vitality' ? 'maximum Vitality' : result.stat;
         const vitality = Object.hasOwn(result, 'vitality_before')
           ? `; Vitality ${result.vitality_before} -> ${result.vitality_after}` : '';

@@ -181,11 +181,11 @@ function raising_heal(player, value) {
   return heal_vitality(player, value, false);
 }
 
-function battle_heal(player, value) {
+function battle_heal(player, value, game = null) {
   const vitality_before = player.stats.current.vitality;
   const { bonus_amount, bonus_id, bonus_sources } = consume_bonus_details(player, 'heal');
   const total_requested_heal = value + bonus_amount;
-  if (!apply_banyan_battle_heal(player, total_requested_heal)) {
+  if (!apply_banyan_battle_heal(player, total_requested_heal, game)) {
     increase_vitality(player, Math.max(
       0,
       Math.min(

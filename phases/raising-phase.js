@@ -4,7 +4,7 @@ const { GAME_PHASES } = require('../game-state');
 const { create_card_deck, shuffle_array, fill_river } = require('../decks');
 const { transition_to_phase } = require('../phase-transitions');
 const { deck_building_phase } = require('./deck-building-phase');
-const { roll_dice_for_player, roll_work_dice } = require('../dice-helper');
+const { roll_dice, roll_dice_for_player, roll_work_dice } = require('../dice-helper');
 const { use_consumable_item, resolve_monster_fan } = require('./items');
 const { log_action, log_system_text } = require('../log-and-replay');
 const { draft_discard } = require('./raising-draft');
@@ -20,7 +20,7 @@ const {
 } = require('../player-statistics');
 
 function raising_phase(game) {
-  game.active_player_id = 'p1';
+  roll_off_for_raising_order(game);
   game.current_season_number = 1;
   game.current_raising_round_number = 1;
 
@@ -54,6 +54,35 @@ function raising_phase(game) {
   };
 }
 
+function roll_off_for_raising_order(game) {
+  let round = 1;
+  while (true) {
+    const rolls = {
+      p1: roll_dice(GAME_RULES.DICE_RAISING_ROLL_OFF),
+      p2: roll_dice(GAME_RULES.DICE_RAISING_ROLL_OFF)
+    };
+    if (rolls.p1 === rolls.p2) {
+      log_system_text(
+        game,
+        'RAISING_ROLL_OFF',
+        `Raising roll-off round ${round}: Player ${game.players.p1.name} rolled ${rolls.p1} and Player ${game.players.p2.name} rolled ${rolls.p2} on d${GAME_RULES.DICE_RAISING_ROLL_OFF}. Tie; rerolling.`
+      );
+      round += 1;
+      continue;
+    }
+
+    game.active_player_id = rolls.p1 > rolls.p2 ? 'p1' : 'p2';
+    game.raising_roll_off_winner_id = game.active_player_id;
+    const winner = game.players[game.active_player_id];
+    log_system_text(
+      game,
+      'RAISING_ROLL_OFF',
+      `Raising roll-off round ${round}: Player ${game.players.p1.name} rolled ${rolls.p1} and Player ${game.players.p2.name} rolled ${rolls.p2} on d${GAME_RULES.DICE_RAISING_ROLL_OFF}. Player ${winner.name} goes first.`
+    );
+    return rolls;
+  }
+}
+
 function create_raising_decks(game) {
   game.river_deck = shuffle_array(create_card_deck(
     card_database.techs,
@@ -80,10 +109,11 @@ function deal_initial_draft_pool_cards(game) {
   });
 }
 
-function fill_item_market(game) {
+function fill_item_market(game, insertion_index = game.item_market_cards.length) {
   const cards_needed = GAME_RULES.RAISING_MARKET_SIZE - game.item_market_cards.length;
   if (cards_needed > 0) {
-    game.item_market_cards.push(...game.item_deck.splice(0, cards_needed));
+    const replacement_items = game.item_deck.splice(0, cards_needed);
+    game.item_market_cards.splice(insertion_index, 0, ...replacement_items);
   }
 }
 
@@ -241,6 +271,9 @@ function perform_rest(game, player_id, payload = {}) {
   if (!action_check.success) return action_check;
 
   const player = game.players[player_id];
+  if (player.stats.current.vitality >= player.stats.current.maximum_vitality) {
+    return failure('FULL_VITALITY', 'Cannot Rest at full Vitality.');
+  }
   const heal_roll = roll_dice_for_player(player, GAME_RULES.DICE_REST_HEAL)[0];
   const heal = raising_heal(player, heal_roll.value);
   player.remaining_main_raising_actions -= 1;
@@ -296,7 +329,7 @@ function draft_river(game, player_id, payload = {}) {
   const is_final_raising_round = game.current_raising_round_number >= GAME_RULES.RAISING_ROUNDS_PER_SEASON;
 
   if (!is_final_raising_round) {
-    fill_river(game);
+    fill_river(game, selected_index);
   }
 
   log_action(game, player, 'DRAFT_RIVER', payload, {
@@ -391,7 +424,7 @@ function buy_item(game, player_id, payload = {}) {
 
   apply_passive_item_bonus(player, purchased_item);
   if (game.current_raising_round_number < GAME_RULES.RAISING_ROUNDS_PER_SEASON) {
-    fill_item_market(game);
+    fill_item_market(game, selected_index);
   }
 
   log_action(game, player, 'BUY_ITEM', payload, {
@@ -594,7 +627,7 @@ function end_raising_turn(game, player_id) {
   game.active_player_id = player_id === 'p1' ? 'p2' : 'p1';
   game.players[game.active_player_id].remaining_main_raising_actions = 1;
 
-  if (game.active_player_id === 'p1') {
+  if (game.active_player_id === get_raising_season_starter(game)) {
     advance_raising_round(game);
   }
 
@@ -669,6 +702,11 @@ function advance_raising_round(game) {
   if (game.current_season_number < GAME_RULES.RAISING_SEASONS_COUNT) {
     game.current_season_number += 1;
     game.current_raising_round_number = 1;
+    game.active_player_id = get_raising_season_starter(game);
+    for (const player_id of ['p1', 'p2']) {
+      game.players[player_id].remaining_main_raising_actions =
+        player_id === game.active_player_id ? 1 : 0;
+    }
     start_next_raising_season(game);
     log_system_text(game, 'RAISING_SEASON_START', `Raising Season ${game.current_season_number} begins.`);
     apply_season_start_item_effects(game);
@@ -677,6 +715,16 @@ function advance_raising_round(game) {
   }
 
   finish_raising_phase(game);
+}
+
+function get_raising_season_starter(game) {
+  const roll_off_winner_id = game.raising_roll_off_winner_id;
+  if (!['p1', 'p2'].includes(roll_off_winner_id)) {
+    throw new Error('Raising roll-off winner is not set.');
+  }
+  return game.current_season_number % 2 === 1
+    ? roll_off_winner_id
+    : roll_off_winner_id === 'p1' ? 'p2' : 'p1';
 }
 
 function apply_season_start_item_effects(game) {
@@ -711,6 +759,7 @@ function refresh_item_market(game) {
 function finish_raising_phase(game) {
   ['p1', 'p2'].forEach(player_id => {
     const player = game.players[player_id];
+    player.deck_building_card_order = player.draft_pool_cards.map(card => card.instance_id);
     const monster_statistics = player.selected_monster.stats;
     player.stats.battle_base = {
       power: Math.max(0, Number(monster_statistics.power) + player.stats.raising.power),
@@ -757,6 +806,8 @@ function raising_action_not_implemented(action) {
 
 module.exports = {
   raising_phase,
+  roll_off_for_raising_order,
+  get_raising_season_starter,
   handle_raising_action,
   draft_discard,
   draft_discard_during_raising,

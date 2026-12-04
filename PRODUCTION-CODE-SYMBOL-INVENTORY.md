@@ -679,9 +679,8 @@ Excluded:
 
 - `AlignmentText` — renders colored alignment text.
 - `MonsterCard` — renders a selectable Monster card.
-- `GMStatAdjust` — renders GM stat increment/decrement controls.
-- `StatDisplay` — renders one stat and optional GM controls.
-- `renderHP` — renders current and maximum Vitality.
+- `StatDisplay` — renders one stat.
+- `renderVitality` — renders current and maximum Vitality.
 - `getHeartCount` — chooses which Heart count to show.
 - `hasOpponentDamageTarget` — checks whether a card requires an opponent target.
 - `MonsterStatsPanel` — renders Monster statistics and ability controls.

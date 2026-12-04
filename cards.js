@@ -563,11 +563,11 @@ const cards = {
     {
       id: "T051", name: "Typhoon", sub_type: "SPELL", cost: { faith: 1 },
       effect_type: "CARD_EFFECTS", params: { effects: [{
-        type: "ACTION_CHOICE", minimum: 1, done_label: "Finish without discarding",
+        type: "ACTION_CHOICE", minimum: 1, done_label: "Finish Typhoon",
         options: [
           { id: "SHUFFLE", label: "Shuffle", maximum: 2, target_in_choice: true, finish_after: false,
             effect: { type: "SHUFFLE_ABODE", target: "UNCOVERED_ABODE" } },
-          { id: "DISCARD", label: "Discard a card", maximum: 1, target_in_choice: false, finish_after: true,
+          { id: "DISCARD", label: "Discard a card", maximum: 1, target_in_choice: false, finish_after: false,
             effect: { type: "DISCARD", target: "BOARD", count: 1, exclude_source: true } }
         ]
       }] },

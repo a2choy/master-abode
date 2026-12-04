@@ -7,6 +7,7 @@ const {
   apply_garuda_dynamic_bonus,
   apply_sylph_dynamic_bonus
 } = require('./monster-effects');
+const { log_action } = require('../log-and-replay');
 
 function calculate_mara_speed_bonus(game, player_id) {
   const bonus = { speed: 0 };
@@ -31,7 +32,22 @@ function recalculate_dynamic_monster_bonuses(game) {
       apply_mara_dynamic_bonus(game, player, next_bonus);
       apply_garuda_dynamic_bonus(game, player, next_bonus, count_alignment);
       apply_sylph_dynamic_bonus(game, player, next_bonus, count_abode_alignment);
+      const monster_bonus = { ...next_bonus };
       apply_goddess_slate_dynamic_bonus(player, next_bonus);
+      const monster_messages = {
+        M003: `Mara's Desire Field recalculated its Speed bonus to ${monster_bonus.speed}`,
+        M009: `Garuda's Majestic Wings recalculated its Speed bonus to ${monster_bonus.speed}`,
+        M012: `Sylph's Field Power Bonus recalculated to +${monster_bonus.power} Power and +${monster_bonus.resolve} Resolve`
+      };
+      const monster_message = monster_messages[player.selected_monster?.id];
+      if (monster_message) {
+        log_action(game, player, 'MONSTER_ABILITY', {}, {
+          ability: monster_message,
+          message: `Player ${player.name}'s ${monster_message}.`,
+          previous_bonus,
+          monster_bonus
+        });
+      }
     }
 
     for (const stat of Object.keys(next_bonus)) {
@@ -41,7 +57,7 @@ function recalculate_dynamic_monster_bonuses(game) {
   }
 
   if (game.current_phase === 'BATTLE') {
-    const current_water_alignment_count = count_alignment(game, ['WATER']);
+    const current_water_alignment_count = count_alignment(game, ['WATER'], true);
     game.battle_water_alignment_count = current_water_alignment_count;
   }
 }

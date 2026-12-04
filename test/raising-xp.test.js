@@ -19,9 +19,113 @@ function create_raising_game() {
   game.players.p1.selected_monster = structuredClone(card_database.monsters[0]);
   game.players.p2.selected_monster = structuredClone(card_database.monsters[1]);
   game.current_phase = GAME_PHASES.RAISING;
-  raising_phase(game);
+  const original_random = Math.random;
+  const roll_values = [0.9, 0.1];
+  let roll_index = 0;
+  Math.random = () => roll_index < roll_values.length
+    ? roll_values[roll_index++]
+    : original_random();
+  try {
+    raising_phase(game);
+  } finally {
+    Math.random = original_random;
+  }
   return game;
 }
+
+test('Raising River replacement stays in the drafted card position', () => {
+  const game = create_raising_game();
+  const original_river = [...game.river_cards];
+  const replacement = game.river_deck[0];
+
+  assert.equal(handle_raising_action(game, 'p1', 'DRAFT_RIVER', { index: 2 }).success, true);
+
+  assert.equal(game.river_cards[2], replacement);
+  assert.deepEqual(
+    game.river_cards.filter((_, index) => index !== 2),
+    original_river.filter((_, index) => index !== 2)
+  );
+});
+
+test('item market replacement stays in the purchased item position', () => {
+  const game = create_raising_game();
+  game.players.p1.gold_amount = 100;
+  const original_market = [...game.item_market_cards];
+  const replacement = game.item_deck[0];
+
+  assert.equal(handle_raising_action(game, 'p1', 'BUY_ITEM', { index: 2 }).success, true);
+
+  assert.equal(game.item_market_cards[2], replacement);
+  assert.deepEqual(
+    game.item_market_cards.filter((_, index) => index !== 2),
+    original_market.filter((_, index) => index !== 2)
+  );
+});
+
+test('Raising uses a logged d20 roll-off and rerolls ties', t => {
+  for (const secret of [false, true]) {
+    const game = create_game();
+    game.players.p1.selected_monster = structuredClone(card_database.monsters[0]);
+    game.players.p2.selected_monster = structuredClone(card_database.monsters[1]);
+    game.current_phase = GAME_PHASES.RAISING;
+    const values = [0.5, 0.5, 0.95, 0.1];
+    let calls = 0;
+    t.mock.method(Math, 'random', () => values[calls++] ?? 0.5);
+
+    if (secret) secret_raising_phase(game);
+    else raising_phase(game);
+
+    assert.equal(game.active_player_id, 'p1');
+    const logs = game.combat_log.filter(entry => entry.action === 'RAISING_ROLL_OFF');
+    assert.equal(logs.length, 2);
+    assert.match(logs[0].text, /rolled 11 and Player .+ rolled 11 on d20\. Tie; rerolling\./);
+    assert.match(logs[1].text, /rolled 20 and Player .+ rolled 3 on d20\. Player .+ goes first\./);
+    t.mock.restoreAll();
+  }
+});
+
+test('Raising alternates the roll-off winner as the starting player each season', () => {
+  for (const secret of [false, true]) {
+    const game = create_raising_game();
+    if (secret) {
+      secret_raising_phase(game);
+    }
+    const end_turn = secret
+      ? handle_secret_raising_action
+      : handle_raising_action;
+    game.raising_roll_off_winner_id = 'p1';
+    const expected_starters = ['p2', 'p1', 'p2'];
+
+    for (const expected_starter of expected_starters) {
+      const season_ending_player = game.current_season_number % 2 === 1 ? 'p2' : 'p1';
+      game.current_raising_round_number = GAME_RULES.RAISING_ROUNDS_PER_SEASON;
+      game.active_player_id = season_ending_player;
+      game.players[season_ending_player].remaining_main_raising_actions = 0;
+
+      assert.equal(end_turn(game, season_ending_player, 'END_TURN').success, true);
+      assert.equal(game.active_player_id, expected_starter);
+      assert.equal(game.players[expected_starter].remaining_main_raising_actions, 1);
+      const previous_player = expected_starter === 'p1' ? 'p2' : 'p1';
+      assert.equal(game.players[previous_player].remaining_main_raising_actions, 0);
+    }
+  }
+});
+
+test('Rest is unavailable at full Vitality in regular and secret Raising', () => {
+  for (const secret of [false, true]) {
+    const game = create_raising_game();
+    if (secret) {
+      secret_raising_phase(game);
+      game.active_player_id = 'p1';
+    }
+    const before = structuredClone(game);
+    const result = secret
+      ? handle_secret_raising_action(game, 'p1', 'REST')
+      : handle_raising_action(game, 'p1', 'REST');
+    assert.equal(result.error_code, 'FULL_VITALITY');
+    assert.deepEqual(game, before);
+  }
+});
 
 test('Mulligan Cube offers each Work die separately and preserves roll bonuses', t => {
   let game = create_raising_game();
@@ -62,6 +166,7 @@ test('Mulligan Cube offers each Work die separately and preserves roll bonuses',
 test('Mulligan Cube prompts for each secret Raising Work die without a fatigue roll', t => {
   const game = create_raising_game();
   secret_raising_phase(game);
+  game.active_player_id = 'p1';
   game.players.p1.inventory_items.push(structuredClone(card_database.items.find(item => item.id === 'I014')));
   const values = [0, 0.5, 0.75];
   let calls = 0;
@@ -282,6 +387,7 @@ test('purchased passive items stack, persist, and only modify actual XP or Gold 
     game.item_market_cards = ['I010', 'I010', 'I011'].map(id => (
       structuredClone(card_database.items.find(item => item.id === id))
     ));
+    game.item_deck = [];
     for (let index = 0; index < 3; index += 1) {
       assert.equal(handle_raising_action(game, 'p1', 'BUY_ITEM', { index: 0 }).success, true);
     }
@@ -318,11 +424,15 @@ test('Work applies bonuses independently to each die in normal and secret Raisin
       const game = create_raising_game();
       const player = game.players.p1;
       const action = secret ? handle_secret_raising_action : handle_raising_action;
-      if (secret) secret_raising_phase(game);
+      if (secret) {
+        secret_raising_phase(game);
+        game.active_player_id = 'p1';
+      }
       player.gold_amount = 100;
       game.item_market_cards = ['I010', 'I011'].map(id => (
         structuredClone(card_database.items.find(item => item.id === id))
       ));
+      game.item_deck = [];
       assert.equal(action(game, 'p1', 'BUY_ITEM', { index: 0 }).success, true);
       assert.equal(action(game, 'p1', 'BUY_ITEM', { index: secret ? 1 : 0 }).success, true);
       player.pending_work_reward = { work_rolls: [{ value: 4 }, { value: 5 }], fatigue: 0 };
@@ -395,6 +505,7 @@ test('Fragrance triggers separately for both players at each new Season', () => 
   game.item_market_cards = ['I015', 'I015', 'I010'].map(id => (
     structuredClone(card_database.items.find(item => item.id === id))
   ));
+  game.item_deck = [];
   for (let index = 0; index < 3; index += 1) {
     assert.equal(handle_raising_action(game, 'p1', 'BUY_ITEM', { index: 0 }).success, true);
   }
@@ -431,19 +542,19 @@ test('Fragrance triggers separately for both players at each new Season', () => 
   assert.doesNotMatch(events[1].text, /\+ 0/);
 
   game.current_raising_round_number = GAME_RULES.RAISING_ROUNDS_PER_SEASON;
-  game.active_player_id = 'p2';
-  game.players.p2.remaining_main_raising_actions = 1;
-  assert.equal(handle_raising_action(game, 'p2', 'DRAFT_RIVER', { index: 0 }).success, true);
-  assert.equal(handle_raising_action(game, 'p2', 'END_TURN').success, true);
+  game.active_player_id = 'p1';
+  game.players.p1.remaining_main_raising_actions = 1;
+  assert.equal(handle_raising_action(game, 'p1', 'DRAFT_RIVER', { index: 0 }).success, true);
+  assert.equal(handle_raising_action(game, 'p1', 'END_TURN').success, true);
   assert.equal(player.experience_points - p1_exp, 40);
   assert.equal(game.combat_log.filter(entry => entry.action === 'SEASON_START_ITEM').length, 6);
 
   game.current_season_number = GAME_RULES.RAISING_SEASONS_COUNT;
   game.current_raising_round_number = GAME_RULES.RAISING_ROUNDS_PER_SEASON;
-  game.active_player_id = 'p2';
-  game.players.p2.remaining_main_raising_actions = 1;
-  assert.equal(handle_raising_action(game, 'p2', 'DRAFT_RIVER', { index: 0 }).success, true);
-  assert.equal(handle_raising_action(game, 'p2', 'END_TURN').success, true);
+  game.active_player_id = 'p1';
+  game.players.p1.remaining_main_raising_actions = 1;
+  assert.equal(handle_raising_action(game, 'p1', 'DRAFT_RIVER', { index: 0 }).success, true);
+  assert.equal(handle_raising_action(game, 'p1', 'END_TURN').success, true);
   assert.equal(game.current_phase, GAME_PHASES.DECK_BUILDING);
   assert.equal(player.experience_points - p1_exp, 40);
   assert.equal(game.combat_log.filter(entry => entry.action === 'SEASON_START_ITEM').length, 6);
@@ -456,6 +567,8 @@ test('secret Raising applies purchased Votive Figure to each Fragrance trigger',
     player.selected_monster = structuredClone(card_database.monsters[1]);
   }
   secret_raising_phase(game);
+  game.active_player_id = 'p1';
+  game.raising_roll_off_winner_id = 'p1';
   const player = game.players.p1;
   for (const id of ['I015', 'I015', 'I010']) {
     const index = game.item_market_cards.findIndex(item => item.id === id);
@@ -491,6 +604,7 @@ test('the item market does not refill after purchases in the final Raising round
   assert.equal(game.item_deck.length, 5);
 
   game.active_player_id = 'p2';
+  game.players.p2.stats.current.vitality -= 1;
   assert.equal(handle_raising_action(game, 'p2', 'REST').success, true);
   assert.equal(handle_raising_action(game, 'p2', 'END_TURN').success, true);
   assert.equal(game.current_season_number, 2);
@@ -526,6 +640,7 @@ test('Gourmet Meals stack extra actions without advancing the turn', t => {
   game.item_market_cards = Array.from({ length: 2 }, () => (
     structuredClone(card_database.items.find(item => item.id === 'I004'))
   ));
+  game.item_deck = [];
   for (let index = 0; index < 2; index += 1) {
     assert.equal(handle_raising_action(game, 'p1', 'BUY_ITEM', { index: 0 }).success, true);
   }
@@ -560,21 +675,26 @@ test('Gourmet Meal can be used after the main action but its extra action must b
   const player = game.players.p1;
   const meal = card_database.items.find(item => item.id === 'I004');
   player.inventory_items.push(structuredClone(meal), structuredClone(meal));
+  player.stats.current.vitality -= 1;
   assert.equal(handle_raising_action(game, 'p1', 'REST').success, true);
   assert.equal(player.remaining_main_raising_actions, 0);
   assert.equal(handle_raising_action(game, 'p1', 'USE_ITEM', { index: 0 }).success, true);
+  player.stats.current.vitality -= 1;
   assert.equal(handle_raising_action(game, 'p1', 'REST').success, true);
   assert.equal(player.remaining_main_raising_actions, 0);
   assert.equal(handle_raising_action(game, 'p1', 'USE_ITEM', { index: 0 }).success, true);
   assert.equal(player.remaining_main_raising_actions, 1);
   assert.equal(handle_raising_action(game, 'p1', 'END_TURN').error_code, 'MAIN_ACTION_REQUIRED');
+  player.stats.current.vitality -= 1;
   assert.equal(handle_raising_action(game, 'p1', 'REST').success, true);
   assert.equal(handle_raising_action(game, 'p1', 'END_TURN').success, true);
   assert.equal(player.remaining_main_raising_actions, 0);
   assert.equal(game.players.p2.remaining_main_raising_actions, 1);
+  game.players.p2.stats.current.vitality -= 1;
   assert.equal(handle_raising_action(game, 'p2', 'REST').success, true);
   assert.equal(handle_raising_action(game, 'p2', 'END_TURN').success, true);
   assert.equal(player.remaining_main_raising_actions, 1);
+  player.stats.current.vitality -= 1;
   assert.equal(handle_raising_action(game, 'p1', 'REST').success, true);
   assert.equal(handle_raising_action(game, 'p1', 'REST').error_code, 'MAIN_ACTION_ALREADY_TAKEN');
 });
@@ -686,7 +806,10 @@ test('Offering Fruit and Looking Glass draft the chosen card for free in both Ra
   for (const secret of [false, true]) {
     for (const [item_id, source_key] of [['I006', 'river_discard_pile'], ['I007', 'river_deck']]) {
       const game = create_raising_game();
-      if (secret) secret_raising_phase(game);
+      if (secret) {
+        secret_raising_phase(game);
+        game.active_player_id = 'p1';
+      }
       const player = game.players.p1;
       const item = structuredClone(card_database.items.find(candidate => candidate.id === item_id));
       player.inventory_items.push(item);
@@ -906,11 +1029,12 @@ test('Magic Mango uses the same level-up as Raising without spending XP or a mai
   paid_game.players.p1.experience_points = GAME_RULES.XP_COST_LEVEL_UP;
   assert.equal(handle_raising_action(game, 'p1', 'USE_ITEM', { index: 0, stat: 'power' }).success, true);
   assert.equal(handle_raising_action(paid_game, 'p1', 'LEVEL_UP', { stat: 'power' }).success, true);
+  assert.equal(paid_game.combat_log.at(-1).text, 'Monster leveled up!');
   assert.deepEqual(player.stats, paid_game.players.p1.stats);
   assert.equal(player.experience_points, 0);
   assert.equal(player.remaining_main_raising_actions, 1);
   assert.deepEqual(game.item_discard_pile, [mango]);
-  assert.match(game.combat_log.at(-1).text, /used Magic Mango; increased power by 1/);
+  assert.match(game.combat_log.at(-1).text, /used Magic Mango; Monster leveled up!/);
 });
 
 test('Funny Flower sets Vitality to maximum, levels down, and caps Vitality after maximum reduction', () => {
@@ -1031,12 +1155,14 @@ test('secret Raising can use Gourmet Meal without limiting its unrestricted acti
     player.selected_monster = structuredClone(card_database.monsters[0]);
   }
   secret_raising_phase(game);
+  game.active_player_id = 'p1';
   const player = game.players.p1;
   const index = game.item_market_cards.findIndex(item => item.id === 'I004');
   assert.equal(handle_secret_raising_action(game, 'p1', 'BUY_ITEM', { index }).success, true);
   assert.equal(handle_secret_raising_action(game, 'p1', 'USE_ITEM', { index: 0 }).success, true);
   assert.equal(player.remaining_main_raising_actions, 2);
   for (let count = 0; count < 3; count += 1) {
+    player.stats.current.vitality -= 1;
     assert.equal(handle_secret_raising_action(game, 'p1', 'REST').success, true);
   }
   assert.equal(handle_secret_raising_action(game, 'p1', 'END_TURN').success, true);
@@ -1145,6 +1271,7 @@ test('purchased Crystal Orbs reduce repeated Mana costs, stack, and leave Faith 
   game.item_market_cards = Array.from({ length: 2 }, () => (
     structuredClone(card_database.items.find(item => item.id === 'I009'))
   ));
+  game.item_deck = [];
   for (let index = 0; index < 2; index += 1) {
     assert.equal(handle_raising_action(game, 'p1', 'BUY_ITEM', { index: 0 }).success, true);
   }

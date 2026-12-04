@@ -71,6 +71,37 @@ test('Pure Field changes pending damage to zero and completes the Attack', t => 
   assert.equal(game.combat_log.some(entry => /dealt 0 Attack damage/.test(entry.text)), true);
 });
 
+test('Pure Field negates only one Thunder Storm damage instance', t => {
+  const game = battle_game();
+  game.players.p1.selected_monster.alignment = 'WATER';
+  game.players.p2.selected_monster.alignment = 'MOUNTAIN';
+  game.center_abode_slots[0] = {
+    base_alignment: 'WATER', geomancy_on_top: null, covered_geomancies: []
+  };
+  game.center_abode_slots[1] = {
+    base_alignment: 'METAL', geomancy_on_top: null, covered_geomancies: []
+  };
+  set_counter(game, 'p2', 'T001');
+  add_hand(game, 'p1', 'T047', 'thunder-storm');
+  t.mock.method(Math, 'random', () => 0.75);
+
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 1, faceUp: true
+  }).success, true);
+  choose(game, 'PASS');
+  assert.equal(game.pending_interaction.continuation.timing, 'DAMAGE');
+  choose(game, 'COUNTER:0');
+
+  while (game.pending_interaction?.continuation?.type === 'COUNTER_RESPONSE') {
+    assert.equal(game.pending_interaction.continuation.timing, 'DAMAGE');
+    choose(game, 'PASS');
+  }
+
+  assert.equal(game.players.p2.stats.current.vitality, 34);
+  assert.equal(game.pending_interaction, null);
+  assert.equal(game.players.p2.reliquary_cards.some(card => card.id === 'T001'), true);
+});
+
 test('Nazaar redirects Spell damage to the caster and completes the Spell', t => {
   const game = battle_game();
   set_counter(game, 'p2', 'T012');

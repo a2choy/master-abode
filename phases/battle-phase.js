@@ -56,6 +56,12 @@ function battle_phase(game) {
       ? player.selected_monster.alignment
       : null;
     apply_armor_battle_effect(player);
+    if (player.selected_monster?.id === 'M010') {
+      log_action(game, player, 'MONSTER_ABILITY', {}, {
+        ability: 'ARMOR',
+        message: `Player ${player.name}'s Armor activated: damage events of 2 or more are reduced by 1.`
+      });
+    }
     player.monster_heart_cards = shuffle_array(player.monster_heart_cards);
   }
   game.next_battle_first_player_id = null;
@@ -65,7 +71,6 @@ function battle_phase(game) {
   game.bonus_draft_player_id = null;
   game.deck_building_mode = null;
   for (const player of Object.values(game.players)) {
-    player.bonus_heart_card_instance_id = null;
     player.inter_battle_level_up_completed = false;
     player.ability_counters = {};
     player.flags.spell_play_blocked_turn = null;
@@ -189,6 +194,7 @@ function activate_pending_ayuyu_choice(game) {
   }
   if (game.pending_interaction !== null) {
     game.pending_interaction_stack.push(game.pending_interaction);
+    game.pending_interaction = null;
   }
   const player_id = game.pending_ayuyu_player_ids.shift();
   request_monster_stat_choices(game, player_id, 2, null);
@@ -440,6 +446,10 @@ function continue_effect_card(game, player_id, card, source, payment, values, de
   const player = game.players[player_id];
   if (card.sub_type === 'SPELL'
       && consume_mahoraga_spell_counter(player)) {
+    log_action(game, player, 'MONSTER_ABILITY', {}, {
+      ability: 'SPELL RULER',
+      message: `Player ${player.name}'s Mahoraga activated Spell Ruler for ${card.name}.`
+    });
     const opponent_id = player_id === 'p1' ? 'p2' : 'p1';
     const damage = resolve_damage(game, 'SPELL', player_id, opponent_id, {
       amount: 1,

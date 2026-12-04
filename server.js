@@ -15,6 +15,7 @@ const {
 const { handle_raising_action } = require('./phases/raising-phase');
 const { MonsterFanRefillError } = require('./phases/items');
 const { handle_deck_building_action } = require('./phases/deck-building-phase');
+const { handle_battle_order_action } = require('./phases/battle-order-phase');
 const { handle_battle_action } = require('./phases/battle-phase');
 const { handle_battle_results_action } = require('./phases/battle-results-phase');
 const GAME_RULES = require('./constants');
@@ -168,9 +169,12 @@ function handle_player_action(socket, request, acknowledge) {
   try {
     result = route_action(room.game, socket.data.player_id, request, room.is_secret);
   } catch (error) {
-    if (!(error instanceof MonsterFanRefillError)) throw error;
-    acknowledge_action({ success: false, state_changed: false, error_code: 'RIVER_REFILL_FAILED', message: error.message });
-    return;
+    if (typeof MonsterFanRefillError === 'function'
+        && error instanceof MonsterFanRefillError) {
+      acknowledge_action({ success: false, state_changed: false, error_code: 'RIVER_REFILL_FAILED', message: error.message });
+      return;
+    }
+    throw error;
   }
   acknowledge_action(result);
 
@@ -257,6 +261,9 @@ function dispatch_action(game, player_id, request, is_secret) {
   }
   if (game.current_phase === GAME_PHASES.DECK_BUILDING) {
     return handle_deck_building_action(game, player_id, action, payload);
+  }
+  if (game.current_phase === GAME_PHASES.BATTLE_ORDER_SELECTION) {
+    return handle_battle_order_action(game, player_id, action, payload);
   }
   if (game.current_phase === GAME_PHASES.BATTLE) {
     return handle_battle_action(game, player_id, action, payload);

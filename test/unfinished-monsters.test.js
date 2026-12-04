@@ -4,6 +4,7 @@ const cards = require('../cards');
 const { create_game, GAME_PHASES } = require('../game-state');
 const { draw_from_heart } = require('../decks');
 const { handle_deck_building_action } = require('../phases/deck-building-phase');
+const { handle_battle_order_action } = require('../phases/battle-order-phase');
 const { create_player_state_view } = require('../state-view');
 const { pay_card_cost } = require('../player-statistics');
 const {
@@ -80,6 +81,12 @@ test('Wisp Battle-start initialization survives the real deck submission transit
     }).success, true);
   }
 
+  assert.equal(handle_battle_order_action(
+    game,
+    game.battle_order_chooser_player_id,
+    'CHOOSE_BATTLE_ORDER',
+    { go_first: true }
+  ).success, true);
   assert.equal(game.current_phase, GAME_PHASES.BATTLE);
   assert.equal(game.players.p1.stats.current.vitality, 11);
   assert.equal(game.players.p1.stats.current.mana, 11);
@@ -135,6 +142,32 @@ test('Mushroomin d1 damages the opponent and consumes its once-per-Turn use', t 
   });
   assert.equal(game.players.p1.stats.current.vitality, 5);
   assert.equal(game.players.p2.stats.current.vitality, 8);
+});
+
+test('Mushroomin logs the activated Toxic Spores outcome for all four rolls', t => {
+  const expected_effects = [
+    /rolled a 1; Player .* takes 2 Vitality loss/,
+    /rolled a 2; Discard one board card/,
+    /rolled a 3; Terraform one Abode/,
+    /rolled a 4; Player .* draws 1 fewer card on their next Turn/
+  ];
+  for (const [index, random_value] of [0, 0.25, 0.5, 0.75].entries()) {
+    const game = battle_game('M017');
+    game.players.p1.ability_counters.mushroomin_toxic_spores_uses = 1;
+    const random = t.mock.method(Math, 'random', () => random_value);
+
+    resolve_damage(game, 'ATTACK', 'p2', 'p1', {
+      amount: 2,
+      damage_bonuses: []
+    });
+
+    const activation_log = game.combat_log.find(
+      entry => entry.action === 'MUSHROOMIN_ROLL'
+    );
+    assert.match(activation_log.text, /activated Toxic Spores/);
+    assert.match(activation_log.text, expected_effects[index]);
+    random.mock.restore();
+  }
 });
 
 test('Mushroomin triggers from Spell damage without targeting an excluded source', t => {

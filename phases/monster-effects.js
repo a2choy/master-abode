@@ -1,21 +1,45 @@
 const GAME_RULES = require('../constants');
+const { log_action } = require('../log-and-replay');
 
-function apply_banyan_battle_heal(player, total_heal) {
+function apply_banyan_battle_heal(player, total_heal, game = null) {
   if (player.selected_monster?.id !== 'M002') return false;
+  const vitality_before = player.stats.current.vitality;
   player.stats.current.vitality += Math.max(0, total_heal);
+  if (game) {
+    log_action(game, player, 'MONSTER_ABILITY', {}, {
+      ability: 'TAOTAOMO\'NA',
+      message: `Player ${player.name}'s Banyan activated Taotaomo'na: Vitality ${vitality_before} -> ${player.stats.current.vitality}.`
+    });
+  }
   return true;
 }
 
 function sync_wisp_life_and_mana(player, changed_stat, game = null) {
   if (game?.current_phase !== 'BATTLE' || player.selected_monster?.id !== 'M018') return;
+  const before = {
+    mana: player.stats.current.mana,
+    vitality: player.stats.current.vitality
+  };
   if (changed_stat === 'mana') player.stats.current.vitality = player.stats.current.mana;
   if (changed_stat === 'vitality') player.stats.current.mana = player.stats.current.vitality;
+  if (before.mana !== player.stats.current.mana
+      || before.vitality !== player.stats.current.vitality) {
+    log_action(game, player, 'MONSTER_ABILITY', {}, {
+      ability: 'MANA AS LIFE',
+      message: `Player ${player.name}'s Wisp activated Mana as Life: Mana ${before.mana} -> ${player.stats.current.mana}, Vitality ${before.vitality} -> ${player.stats.current.vitality}.`
+    });
+  }
 }
 
 function resolve_wisp_battle_start_effect(game) {
   for (const player of Object.values(game.players)) {
     if (player.selected_monster?.id === 'M018') {
+      const vitality_before = player.stats.current.vitality;
       player.stats.current.vitality = player.stats.current.mana;
+      log_action(game, player, 'MONSTER_ABILITY', {}, {
+        ability: 'MANA AS LIFE',
+        message: `Player ${player.name}'s Wisp activated Mana as Life at Battle Start: Vitality ${vitality_before} -> ${player.stats.current.vitality}.`
+      });
     }
   }
 }
@@ -49,7 +73,7 @@ function apply_mara_dynamic_bonus(game, player, next_bonus) {
 
 function apply_garuda_dynamic_bonus(game, player, next_bonus, count_alignment) {
   if (player.selected_monster?.id !== 'M009') return;
-  next_bonus.speed += count_alignment(game, ['STAR', 'MOON', 'SUN']);
+  next_bonus.speed += count_alignment(game, ['STAR', 'MOON', 'SUN'], true);
 }
 
 function apply_sylph_dynamic_bonus(game, player, next_bonus, count_abode_alignment) {
@@ -72,6 +96,10 @@ function apply_ayuyu_alignment_created(game, player) {
         === game.current_battle_turn_number) return;
   player.ability_counters.ayuyu_last_trigger_turn = game.current_battle_turn_number;
   game.pending_ayuyu_player_ids.push(player.player_id);
+  log_action(game, player, 'MONSTER_ABILITY', {}, {
+    ability: 'GO FISH',
+    message: `Player ${player.name}'s Ayuyu activated Go Fish and will gain one stat increase.`
+  });
 }
 
 function get_world_turtle_alignment_count(monster) {
@@ -94,8 +122,13 @@ function apply_celestial_maiden_attack_damage(target, damage) {
 
 function apply_celestial_maiden_turn_start(game, battle_heal) {
   if (!Object.values(game.players).some(player => player.selected_monster?.id === 'M021')) return;
-  battle_heal(game.players.p1, 1);
-  battle_heal(game.players.p2, 1);
+  for (const player of Object.values(game.players)) {
+    const healing = battle_heal(player, 1, game);
+    log_action(game, player, 'MONSTER_ABILITY', {}, {
+      ability: 'INFINITE MERCY',
+      message: `Celestial Maiden's Infinite Mercy activated for Player ${player.name} and healed ${healing.total_healed} Vitality.`
+    });
+  }
 }
 
 function reset_mahoraga_spell_counter(player) {
@@ -147,6 +180,10 @@ function apply_salamander_spell_damage_trigger(
   game, player, damage_type, damage, continuation, request_monster_stat_choices
 ) {
   if (player.selected_monster?.id !== 'M013' || damage_type !== 'SPELL' || damage <= 0) return false;
+  log_action(game, player, 'MONSTER_ABILITY', {}, {
+    ability: 'FEASTS-ON-FLAMES',
+    message: `Player ${player.name}'s Salamander activated Feasts-on-Flames after taking Spell damage.`
+  });
   request_monster_stat_choices(
     game,
     player.player_id,

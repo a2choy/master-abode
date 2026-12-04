@@ -5,6 +5,10 @@ const card_database = require('../cards');
 const { create_game, GAME_PHASES } = require('../game-state');
 const { create_player_state_view } = require('../state-view');
 const { handle_deck_building_action } = require('../phases/deck-building-phase');
+const {
+  battle_order_selection_phase,
+  handle_battle_order_action
+} = require('../phases/battle-order-phase');
 const { fill_abode, abode_discard, draw_at_battle_turn_start, handle_battle_action, count_alignment } = require('../phases/battle-phase');
 const { discard_tech, mill_cards, draw_from_heart, search_heart } = require('../decks');
 
@@ -21,13 +25,22 @@ test('submitting both Hearts initializes the battle board and first turn', () =>
     assert.equal(result.success, true);
   }
 
+  assert.equal(game.current_phase, GAME_PHASES.BATTLE_ORDER_SELECTION);
+  assert.ok(['p1', 'p2'].includes(game.battle_order_chooser_player_id));
+  assert.equal(handle_battle_order_action(
+    game,
+    game.battle_order_chooser_player_id,
+    'CHOOSE_BATTLE_ORDER',
+    { go_first: true }
+  ).success, true);
   assert.equal(game.current_phase, GAME_PHASES.BATTLE);
-  assert.equal(game.active_player_id, 'p1');
-  assert.equal(game.players.p1.hand_cards.length, GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
-  assert.equal(game.combat_log.at(-1).text, `Player ${game.players.p1.name} drew 2 cards.`);
-  assert.equal(game.players.p1.monster_heart_cards.length, GAME_RULES.MIN_MONSTER_HEART_SIZE - GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
-  assert.equal(game.players.p2.hand_cards.length, 0);
-  assert.equal(game.players.p2.monster_heart_cards.length, GAME_RULES.MIN_MONSTER_HEART_SIZE);
+  const first_player_id = game.active_player_id;
+  const second_player_id = first_player_id === 'p1' ? 'p2' : 'p1';
+  assert.equal(game.players[first_player_id].hand_cards.length, GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
+  assert.equal(game.combat_log.at(-1).text, `Player ${game.players[first_player_id].name} drew 2 cards.`);
+  assert.equal(game.players[first_player_id].monster_heart_cards.length, GAME_RULES.MIN_MONSTER_HEART_SIZE - GAME_RULES.BATTLE_STARTING_DRAW_COUNT);
+  assert.equal(game.players[second_player_id].hand_cards.length, 0);
+  assert.equal(game.players[second_player_id].monster_heart_cards.length, GAME_RULES.MIN_MONSTER_HEART_SIZE);
   for (const player of Object.values(game.players)) {
     assert.equal(player.field_card_slots.length, GAME_RULES.FIELD_ZONE_COUNT);
     assert.equal(new Set([...player.monster_heart_cards, ...player.hand_cards].map(card => card.instance_id)).size, GAME_RULES.MIN_MONSTER_HEART_SIZE);
@@ -42,6 +55,42 @@ test('submitting both Hearts initializes the battle board and first turn', () =>
   assert.equal(opponent_view.players.p1.monster_heart_cards.length, game.players.p1.monster_heart_cards.length);
   assert.equal(opponent_view.players.p1.reliquary_cards.length, game.players.p1.reliquary_cards.length);
   assert.deepEqual(opponent_view.center_abode_slots, game.center_abode_slots);
+});
+
+test('Battle roll-off rerolls ties and lets the winner choose second', t => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.BATTLE_ORDER_SELECTION;
+  for (const player_id of ['p1', 'p2']) {
+    game.players[player_id].selected_monster = structuredClone(card_database.monsters[0]);
+    game.players[player_id].monster_heart_cards = card_database.techs
+      .slice(0, GAME_RULES.MIN_MONSTER_HEART_SIZE)
+      .map((card, index) => ({
+        ...structuredClone(card),
+        instance_id: `${player_id}-rolloff-${index}`,
+        owner_id: player_id
+      }));
+  }
+  const values = [0.5, 0.5, 0.1, 0.9];
+  let calls = 0;
+  t.mock.method(Math, 'random', () => values[calls++] ?? 0);
+
+  battle_order_selection_phase(game);
+
+  assert.equal(game.battle_order_chooser_player_id, 'p2');
+  assert.deepEqual(game.battle_order_rolls.map(roll => [roll.p1, roll.p2]), [
+    [11, 11], [3, 19]
+  ]);
+  const roll_off_logs = game.combat_log.filter(entry => entry.action === 'BATTLE_ROLL_OFF');
+  assert.equal(roll_off_logs.length, 2);
+  assert.match(roll_off_logs[0].text, /Tie; rerolling/);
+  assert.match(roll_off_logs[1].text, /chooses turn order/);
+  assert.equal(handle_battle_order_action(
+    game, 'p1', 'CHOOSE_BATTLE_ORDER', { go_first: true }
+  ).error_code, 'INVALID_BATTLE_ORDER_PLAYER');
+  assert.equal(handle_battle_order_action(
+    game, 'p2', 'CHOOSE_BATTLE_ORDER', { go_first: false }
+  ).success, true);
+  assert.equal(game.active_player_id, 'p1');
 });
 
 test('fill_abode preserves occupied slots and reshuffles discarded Abodes when needed', () => {
@@ -171,6 +220,10 @@ test('Spell declarations hide Attack-only Counters and only offer Pass', () => {
       card_database.monsters.find(monster => monster.id === 'M007')
     );
     game.players.p2.selected_monster = structuredClone(card_database.monsters[0]);
+    for (const player of Object.values(game.players)) {
+      player.stats.current.vitality = 20;
+      player.stats.current.maximum_vitality = 20;
+    }
     game.players.p2.field_card_slots[0] = {
       ...structuredClone(card_database.techs.find(card => card.id === 'T003')),
       instance_id: 'horangi-target',
@@ -347,6 +400,59 @@ test('set Crystal Terrarium stays inactive until activated and chooses then', ()
     zoneIndex: 0
   }).success, true);
   assert.equal(create_player_state_view(game, 'p1').game.pending_interaction.title, 'Select Alignment');
+});
+
+test('Crystal Terrarium Water activation gives Ayuyu two Level Ups', () => {
+  for (const from_hand of [true, false]) {
+    const game = create_game();
+    game.current_phase = GAME_PHASES.BATTLE;
+    game.active_player_id = 'p1';
+    game.current_battle_turn_number = 2;
+    game.players.p1.selected_monster = structuredClone(
+      card_database.monsters.find(monster => monster.id === 'M006')
+    );
+    game.players.p2.selected_monster = structuredClone(card_database.monsters[0]);
+    for (const player of Object.values(game.players)) {
+      player.stats.current.vitality = 20;
+      player.stats.current.maximum_vitality = 20;
+    }
+    const terrarium = {
+      ...structuredClone(card_database.techs.find(card => card.id === 'T034')),
+      instance_id: `ayuyu-terrarium-${from_hand}`,
+      owner_id: 'p1'
+    };
+    if (from_hand) {
+      game.players.p1.hand_cards.push(terrarium);
+      assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+        cardIndex: 0, zoneIndex: 0, faceUp: true
+      }).success, true);
+    } else {
+      game.players.p1.field_card_slots[0] = {
+        ...terrarium, is_face_down: true, set_on_turn_number: 1
+      };
+      assert.equal(handle_battle_action(game, 'p1', 'ACTIVATE_FIELD_CARD', {
+        zoneIndex: 0
+      }).success, true);
+    }
+
+    assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', {
+      choice: 'WATER'
+    }).success, true);
+    assert.equal(game.pending_interaction.continuation.type, 'MONSTER_STAT_CHOICE');
+    assert.equal(game.pending_interaction.continuation.remaining, 2);
+    assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', {
+      choice: 'power'
+    }).success, true);
+    assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', {
+      choice: 'resolve'
+    }).success, true);
+    assert.equal(game.pending_interaction, null);
+    const terrarium_after = game.players.p1.treasures.find(
+      card => card.instance_id === `ayuyu-terrarium-${from_hand}`
+    );
+    assert.equal(terrarium_after.chosen_alignment, 'WATER');
+    assert.equal(game.players.p1.field_card_slots[0], terrarium_after);
+  }
 });
 
 test('placement rejects invalid actions and unimplemented play without changing state', () => {

@@ -61,14 +61,15 @@ export function SecretRaisingCatalog({ game, is_active, send_action }) {
 
 export function SecretRaisingActions({ game, player, is_active, send_action, on_level_up, on_new_alignment }) {
   const [show_monsters, set_show_monsters] = useState(false);
+  const can_act = is_active && !game.pending_interaction && !player.pending_work_reward;
   return (
     <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', marginBottom: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-      <button disabled={!is_active} onClick={() => send_action('SKIP_RAISING')}>SKIP RAISING PHASE</button>
-      <button disabled={!is_active} onClick={() => send_action('WORK')}>WORK</button>
-      <button disabled={!is_active} onClick={() => send_action('REST')}>REST</button>
-      <button disabled={!is_active || player.experience_points < game.rules.xp_cost_level_up} onClick={on_level_up}>Level Up ({game.rules.xp_cost_level_up} XP)</button>
-      <button disabled={!is_active || player.experience_points < game.rules.xp_cost_transmutation_alignment} onClick={on_new_alignment}>New Alignment ({game.rules.xp_cost_transmutation_alignment} XP)</button>
-      <button disabled={!is_active || player.experience_points < game.rules.xp_cost_transmutation_full} onClick={() => set_show_monsters(true)}>NEW MONSTER ({game.rules.xp_cost_transmutation_full} XP)</button>
+      <button disabled={!can_act} onClick={() => send_action('SKIP_RAISING')}>SKIP RAISING PHASE</button>
+      <button disabled={!can_act} onClick={() => send_action('WORK')}>WORK</button>
+      <button disabled={!can_act || player.stats.current.vitality >= player.stats.current.maximum_vitality} onClick={() => send_action('REST')}>REST</button>
+      <button disabled={!can_act || player.experience_points < game.rules.xp_cost_level_up} onClick={on_level_up}>Level Up ({game.rules.xp_cost_level_up} XP)</button>
+      <button disabled={!can_act || player.experience_points < game.rules.xp_cost_transmutation_alignment} onClick={on_new_alignment}>New Alignment ({game.rules.xp_cost_transmutation_alignment} XP)</button>
+      <button disabled={!can_act || player.experience_points < game.rules.xp_cost_transmutation_full} onClick={() => set_show_monsters(true)}>NEW MONSTER ({game.rules.xp_cost_transmutation_full} XP)</button>
       {show_monsters && <SecretMonsterSelection title="TRANSMUTE NEW MONSTER" options={game.monster_card_database} on_cancel={() => set_show_monsters(false)} on_select={monster => {
         send_action('TRANSMUTE_MONSTER_DURING_RAISING', { monster_id: monster.id });
         set_show_monsters(false);

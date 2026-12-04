@@ -1,5 +1,6 @@
 const GAME_RULES = require('../constants');
 const { get_world_turtle_alignment_count } = require('./monster-effects');
+const { log_action } = require('../log-and-replay');
 
 function get_active_abode_alignment(abode) {
   if (abode === null) return null;
@@ -42,8 +43,17 @@ function get_field_alignments(game) {
   return alignments;
 }
 
-function count_alignment(game, alignments) {
+function count_alignment(game, alignments, log_world_turtle = false) {
   const requested_alignments = new Set(alignments);
+  if (log_world_turtle && game.current_phase === 'BATTLE') {
+    for (const player of Object.values(game.players)) {
+      if (player.selected_monster?.id !== 'M011') continue;
+      log_action(game, player, 'MONSTER_ABILITY', {}, {
+        ability: 'TURTLE ISLAND',
+        message: `Player ${player.name}'s World Turtle activated Turtle Island and counted as 3 of its Alignment.`
+      });
+    }
+  }
   return get_field_alignments(game)
     .filter(alignment => requested_alignments.has(alignment))
     .length;

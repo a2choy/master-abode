@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { create_game, GAME_PHASES } = require('../game-state');
 const { create_player_state_view } = require('../state-view');
 const { deck_building_phase, handle_deck_building_action } = require('../phases/deck-building-phase');
+const { handle_battle_order_action } = require('../phases/battle-order-phase');
 const { handle_battle_results_action } = require('../phases/battle-results-phase');
 const { gain_faith, spend_faith, pay_card_cost } = require('../player-statistics');
 const {
@@ -567,12 +568,18 @@ test('a drawn Battle returns both players to deck building and starts a fresh Ba
     const heart = game.players[player_id].draft_pool_cards;
     assert.equal(handle_deck_building_action(game, player_id, 'SUBMIT_DECK', { heart, sideboard: [] }).success, true);
   }
+  assert.equal(handle_battle_order_action(
+    game,
+    game.battle_order_chooser_player_id,
+    'CHOOSE_BATTLE_ORDER',
+    { go_first: true }
+  ).success, true);
   assert.equal(game.current_phase, GAME_PHASES.BATTLE);
   assert.equal(game.current_battle_turn_number, 1);
   assert.equal(game.battle_number, 2);
   assert.equal(game.players.p1.stats.current.vitality, 10);
   assert.equal(game.players.p2.stats.current.vitality, 10);
-  assert.equal(game.players.p1.hand_cards.length, 2);
+  assert.equal(game.players[game.active_player_id].hand_cards.length, 2);
 });
 
 test('deck-out Vitality loss is not clamped and a lethal turn-start draw ends the Battle', () => {
@@ -612,7 +619,7 @@ test('a Battle win does not silently skip the loser inter-Battle choices', () =>
   }).error_code, 'INTER_BATTLE_CHOICES_INCOMPLETE');
 });
 
-test('the Battle loser drafts, levels up, chooses order, and includes the bonus card', () => {
+test('the Battle loser drafts, levels up, and may sideboard the bonus card', () => {
   const game = battle_game();
   const loser = game.players.p2;
   game.players.p2.stats.current.vitality = 0;
@@ -633,6 +640,8 @@ test('the Battle loser drafts, levels up, chooses order, and includes the bonus 
   assert.equal(handle_deck_building_action(game, 'p2', 'DRAFT_BONUS_CARD', {
     source: 'river', index: 0
   }).success, true);
+  assert.equal(game.combat_log.at(-1).text, `Player ${loser.name} got a consolation prize!`);
+  assert.doesNotMatch(game.combat_log.at(-1).text, /T013|Alchemical/);
   assert.equal(handle_deck_building_action(game, 'p2', 'DRAFT_BONUS_CARD', {
     source: 'riverDeck', index: 0
   }).error_code, 'BONUS_DRAFT_COMPLETED');
@@ -642,15 +651,7 @@ test('the Battle loser drafts, levels up, chooses order, and includes the bonus 
   assert.equal(handle_deck_building_action(game, 'p2', 'LEVEL_UP', {
     stat: 'power'
   }).error_code, 'BONUS_LEVEL_UP_COMPLETED');
-  assert.equal(handle_deck_building_action(game, 'p2', 'CHOOSE_BATTLE_ORDER', {
-    go_first: true
-  }).success, true);
-  assert.equal(handle_deck_building_action(game, 'p2', 'CHOOSE_BATTLE_ORDER', {
-    go_first: false
-  }).error_code, 'BATTLE_ORDER_CHOICE_COMPLETED');
-  assert.equal(loser.bonus_heart_card_instance_id, 'bonus-card');
   assert.equal(loser.inter_battle_level_up_completed, true);
-  assert.equal(game.next_battle_first_player_id, 'p2');
 
   for (const [player_id, player] of Object.entries(game.players)) {
     const required_size = player_id === 'p2'
@@ -668,18 +669,130 @@ test('the Battle loser drafts, levels up, chooses order, and includes the bonus 
   assert.equal(handle_deck_building_action(game, 'p2', 'SUBMIT_DECK', {
     heart: game.players.p2.draft_pool_cards.filter(card => card.instance_id !== 'bonus-card'),
     sideboard: game.players.p2.draft_pool_cards.filter(card => card.instance_id === 'bonus-card')
-  }).error_code, 'BONUS_CARD_REQUIRED');
+  }).success, true);
   assert.equal(handle_deck_building_action(game, 'p1', 'SUBMIT_DECK', {
     heart: game.players.p1.draft_pool_cards,
     sideboard: []
   }).success, true);
-  assert.equal(handle_deck_building_action(game, 'p2', 'SUBMIT_DECK', {
-    heart: game.players.p2.draft_pool_cards,
-    sideboard: []
-  }).success, true);
+  const chooser = game.battle_order_chooser_player_id;
+  const opponent = chooser === 'p1' ? 'p2' : 'p1';
+  assert.equal(handle_battle_order_action(
+    game, opponent, 'CHOOSE_BATTLE_ORDER', { go_first: true }
+  ).error_code, 'INVALID_BATTLE_ORDER_PLAYER');
+  assert.equal(handle_battle_order_action(
+    game, chooser, 'CHOOSE_BATTLE_ORDER', { go_first: true }
+  ).success, true);
   assert.equal(game.current_phase, GAME_PHASES.BATTLE);
-  assert.equal(game.active_player_id, 'p2');
+  assert.equal(game.active_player_id, chooser);
   assert.equal(game.players.p2.stats.battle_base.speed, 1);
+});
+
+test('inter-Battle River consolation replacement preserves its position', () => {
+  const game = battle_game();
+  game.current_phase = GAME_PHASES.DECK_BUILDING;
+  game.deck_building_mode = 'INTER_BATTLE';
+  game.bonus_draft_player_id = 'p1';
+  game.river_cards = card_database.techs.slice(0, 5).map((card, index) => ({
+    ...structuredClone(card), instance_id: `river-${index}`
+  }));
+  game.river_deck = [{
+    ...structuredClone(card_database.techs[5]),
+    instance_id: 'river-replacement'
+  }];
+  const unaffected_cards = game.river_cards.filter((_, index) => index !== 3);
+
+  const result = handle_deck_building_action(game, 'p1', 'DRAFT_BONUS_CARD', {
+    source: 'river', index: 3
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(game.river_cards[3].instance_id, 'river-replacement');
+  assert.deepEqual(
+    game.river_cards.filter((_, index) => index !== 3).map(card => card.instance_id),
+    unaffected_cards.map(card => card.instance_id)
+  );
+});
+
+test('Deck Building restores saved card order and appends the bonus card', () => {
+  const game = battle_game();
+  game.battle_number = 1;
+  const original_cards = ['first', 'second', 'third'].map((instance_id, index) => ({
+    ...structuredClone(card_database.techs[index]),
+    instance_id,
+    owner_id: 'p1'
+  }));
+  const second_player_cards = original_cards.map(card => ({
+    ...card,
+    instance_id: `p2-${card.instance_id}`,
+    owner_id: 'p2'
+  }));
+  game.players.p1.draft_pool_cards = [...original_cards];
+  game.players.p2.draft_pool_cards = [...second_player_cards];
+  game.players.p1.deck_building_card_order = original_cards.map(card => card.instance_id);
+  game.players.p2.deck_building_card_order = second_player_cards.map(card => card.instance_id);
+  game.players.p1.stats.current.vitality = 0;
+
+  check_battle_end(game);
+
+  assert.deepEqual(
+    game.players.p1.draft_pool_cards.map(card => card.instance_id),
+    ['first', 'second', 'third']
+  );
+
+  handle_battle_results_action(game, 'p1', 'CONTINUE');
+  const bonus_card = {
+    ...structuredClone(card_database.techs[4]),
+    instance_id: 'bonus-card-order',
+    owner_id: 'p1'
+  };
+  game.river_cards = [bonus_card];
+  handle_deck_building_action(game, 'p1', 'DRAFT_BONUS_CARD', {
+    source: 'river', index: 0
+  });
+
+  assert.deepEqual(
+    game.players.p1.draft_pool_cards.map(card => card.instance_id),
+    ['first', 'second', 'third', 'bonus-card-order']
+  );
+  assert.deepEqual(game.players.p1.deck_building_card_order, [
+    'first', 'second', 'third', 'bonus-card-order'
+  ]);
+});
+
+test('Deck Building preselects the previous Heart plus the bonus card', () => {
+  const game = battle_game();
+  game.current_phase = GAME_PHASES.DECK_BUILDING;
+  game.deck_building_mode = 'INTER_BATTLE';
+  game.bonus_draft_player_id = 'p1';
+  const previous_heart = card_database.techs.slice(0, GAME_RULES.MIN_MONSTER_HEART_SIZE)
+    .map((card, index) => ({
+      ...structuredClone(card), instance_id: `heart-${index}`, owner_id: 'p1'
+    }));
+  game.players.p1.draft_pool_cards = [...previous_heart];
+  game.players.p1.selected_heart_ids = previous_heart.map(card => card.instance_id);
+
+  game.river_cards = [{
+    ...structuredClone(card_database.techs[20]),
+    instance_id: 'bonus-preselected'
+  }];
+  game.river_deck = [...game.river_deck];
+  assert.equal(handle_deck_building_action(game, 'p1', 'DRAFT_BONUS_CARD', {
+    source: 'river', index: 0
+  }).success, true);
+
+  assert.deepEqual(game.players.p1.selected_heart_ids, [
+    ...previous_heart.map(card => card.instance_id),
+    'bonus-preselected'
+  ]);
+  game.players.p1.inter_battle_level_up_completed = true;
+  const submitted_heart = previous_heart.slice(0, GAME_RULES.MIN_MONSTER_HEART_SIZE);
+  assert.equal(handle_deck_building_action(game, 'p1', 'SUBMIT_DECK', {
+    heart: submitted_heart,
+    sideboard: game.players.p1.draft_pool_cards.filter(
+      card => card.instance_id === 'bonus-preselected'
+    )
+  }).success, true);
+  assert.deepEqual(game.players.p1.selected_heart_ids, submitted_heart.map(card => card.instance_id));
 });
 
 test('Deck Building reuses paid Raising actions and preserves experience', () => {

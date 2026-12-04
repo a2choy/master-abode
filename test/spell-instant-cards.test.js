@@ -650,6 +650,7 @@ test('Typhoon requires an action and allows two uncovered Abodes and a discard',
   assert.equal(game.pending_interaction.options.some(option => option.id.startsWith('ABODE:')), false);
   assert.equal(game.pending_interaction.options.some(option => option.id === 'FIELD:p1:0'), false);
   game = choose(game, 'FIELD:p2:0');
+  assert.equal(game.pending_interaction, null);
   assert.equal(game.players.p1.stats.current.faith, 1);
   assert.equal(game.players.p2.reliquary_cards[0].id, 'T002');
   assert.match(game.combat_log.at(-1).text, /shuffled Abode 1.*shuffled Abode 2.*discarded/);
@@ -675,8 +676,7 @@ test('repeated action limits and finishing behavior come from card data', () => 
   assert.equal(game.pending_interaction.options.some(option => option.id.startsWith('ABODE:')), false);
   game = choose(game, 'FIELD:p2:0');
   game = choose(game, 'FIELD:p2:1');
-  assert.deepEqual(game.pending_interaction.options.map(option => option.id), ['DONE']);
-  game = choose(game, 'DONE');
+  assert.equal(game.pending_interaction, null);
   assert.deepEqual(game.players.p2.reliquary_cards.map(card => card.id), ['T002', 'T003']);
   assert.equal(game.players.p1.reliquary_cards.at(-1).id, 'T051');
 });
@@ -691,6 +691,7 @@ test('an action that finishes resolution cannot bypass the configured minimum', 
   const effect = game.players.p1.hand_cards[0].params.effects[0];
   effect.minimum = 2;
   effect.options[0].maximum = 1;
+  effect.options[1].finish_after = true;
   assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
     cardIndex: 0, zoneIndex: 0, faceUp: true
   }).success, true);
@@ -788,6 +789,36 @@ test('Alchemical Transmutation creating Water triggers Ayuyu even on a Water-to-
   assert.equal(game.pending_interaction.continuation.remaining, 2);
 });
 
+test('Ayuyu interrupts an Alchemical Transmutation continuation and restores it afterward', () => {
+  let game = battle_game();
+  game.players.p1.selected_monster = structuredClone(
+    cards.monsters.find(monster => monster.id === 'M006')
+  );
+  game.center_abode_slots[0] = {
+    base_alignment: 'WATER', geomancy_on_top: null, covered_geomancies: []
+  };
+  game.abode_deck = ['WATER', 'FIRE'];
+  add_card(game, 'T021');
+
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  game = choose(game, ['MONSTER', 'TERRAFORM']);
+  game = choose(game, 'ABODE:0');
+  game = choose(game, 'WATER');
+
+  assert.equal(game.pending_interaction.continuation.type, 'MONSTER_STAT_CHOICE');
+  assert.equal(game.pending_interaction_stack.length, 1);
+  game = choose(game, 'power');
+  game = choose(game, 'resolve');
+
+  assert.equal(game.pending_interaction.continuation.type, 'CARD_EFFECT');
+  assert.equal(game.pending_interaction.continuation.context.step, 'MONSTER_ALIGNMENT');
+  game = choose(game, 'SUN');
+  assert.equal(game.pending_interaction, null);
+  assert.equal(game.players.p1.selected_monster.alignment, 'SUN');
+});
+
 test('battle choice labels capitalize resource and stat names without changing choice IDs', () => {
   for (const [card_id, expected] of [
     ['T014', [['mana', 'Mana'], ['faith', 'Faith']]],
@@ -836,6 +867,7 @@ test('Typhoon can discard a face-down card with an inactive discard trigger', ()
   game = choose(game, 'FIELD:p2:1');
   assert.equal(game.players.p2.field_card_slots[1], null);
   assert.deepEqual(game.players.p2.bonuses.spell_damage, []);
+  assert.equal(game.pending_interaction, null);
   assert.equal(game.players.p1.reliquary_cards.at(-1).id, 'T051');
 });
 
@@ -884,6 +916,35 @@ test('Typhoon direct targeting continues a configured multiple-card discard', ()
   game = choose(game, 'FIELD:p2:1');
   assert.equal(game.pending_interaction, null);
   assert.deepEqual(game.players.p2.reliquary_cards.map(card => card.id), ['T002', 'T003']);
+  assert.equal(game.players.p1.reliquary_cards.at(-1).id, 'T051');
+});
+
+test('Typhoon offers remaining Abode shuffles after discarding', () => {
+  let game = battle_game();
+  game.players.p1.stats.current.faith = 1;
+  game.center_abode_slots[0] = {
+    base_alignment: 'STAR', geomancy_on_top: null, covered_geomancies: []
+  };
+  game.abode_deck = ['WATER', 'FIRE', 'MOON', 'METAL'];
+  game.players.p2.field_card_slots[0] = choice_target('T002');
+  add_card(game, 'T051');
+  assert.equal(handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  }).success, true);
+  pass_counter_responses(game);
+
+  game = choose(game, 'FIELD:p2:0');
+
+  assert.deepEqual(
+    game.pending_interaction.options.map(option => option.id),
+    ['ABODE:0', 'DONE']
+  );
+  game = choose(game, 'ABODE:0');
+  const remaining_options = game.pending_interaction.options.map(option => option.id);
+  assert.ok(remaining_options.some(option => option.startsWith('ABODE:')));
+  assert.ok(remaining_options.includes('DONE'));
+  game = choose(game, remaining_options.find(option => option.startsWith('ABODE:')));
+  assert.equal(game.pending_interaction, null);
   assert.equal(game.players.p1.reliquary_cards.at(-1).id, 'T051');
 });
 

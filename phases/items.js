@@ -100,7 +100,7 @@ function use_consumable_item(game, player_id, payload) {
   }
   const heal = game.current_phase === GAME_PHASES.RAISING
     ? raising_heal(player, amount)
-    : battle_heal(player, amount);
+    : battle_heal(player, amount, game);
   const roll_bonus = params.bonus_if_max && heal.total_healed > 0
     && player.stats.current.vitality >= player.stats.current.maximum_vitality
     ? params.roll_bonus : 0;

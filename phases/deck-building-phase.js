@@ -4,7 +4,6 @@ const { transition_to_phase } = require('../phase-transitions');
 const { fill_river } = require('../decks');
 const { level_up } = require('../player-statistics');
 const { log_action } = require('../log-and-replay');
-const { battle_phase } = require('./battle-phase');
 
 function failure(error_code, message) {
   return {
@@ -46,15 +45,11 @@ function handle_deck_building_action(game, player_id, action, payload = {}) {
     if (action === 'LEVEL_UP') {
       return complete_bonus_level_up(game, player_id, payload);
     }
-    if (action === 'CHOOSE_BATTLE_ORDER') {
-      return choose_battle_order(game, player_id, payload);
-    }
     if (!game.bonus_draft_completed
-        || !bonus_player.inter_battle_level_up_completed
-        || !game.battle_order_choice_completed) {
+        || !bonus_player.inter_battle_level_up_completed) {
       return failure(
         'INTER_BATTLE_CHOICES_INCOMPLETE',
-        'The Battle loser must draft a bonus card, level up once, and choose turn order.'
+        'The Battle loser must draft a bonus card and level up once.'
       );
     }
   }
@@ -145,28 +140,19 @@ function handle_deck_building_action(game, player_id, action, payload = {}) {
         `Your Monster Heart must contain at least ${minimum_size} cards.`
       );
     }
-    if (game.deck_building_mode === 'INTER_BATTLE'
-        && player_id === game.bonus_draft_player_id
-        && !heart.some(card => (
-          card.instance_id === player.bonus_heart_card_instance_id
-        ))) {
-      return failure(
-        'BONUS_CARD_REQUIRED',
-        'The inter-Battle bonus card must be included in your Monster Heart.'
-      );
-    }
-
     player.monster_heart_cards = heart.map(card => ({ ...card, owner_id: player_id }));
     player.sideboard_cards = sideboard.map(card => ({ ...card, owner_id: player_id }));
+    player.selected_heart_ids = heart.map(card => card.instance_id);
     player.draft_pool_cards = [];
     player.is_ready = true;
     game.pending_interaction = null;
 
     const both_players_ready = game.players.p1.is_ready && game.players.p2.is_ready;
     if (both_players_ready) {
-      const transition_result = transition_to_phase(game, GAME_PHASES.BATTLE);
+      const transition_result = transition_to_phase(game, GAME_PHASES.BATTLE_ORDER_SELECTION);
       if (!transition_result.success) return transition_result;
-      battle_phase(game);
+      const { battle_order_selection_phase } = require('./battle-order-phase');
+      battle_order_selection_phase(game);
     }
 
     return {
@@ -210,9 +196,10 @@ function draft_bonus_card(game, player_id, payload) {
   const [drafted_card] = source_cards.splice(payload.index, 1);
   drafted_card.is_public = true;
   player.draft_pool_cards.push(drafted_card);
-  player.bonus_heart_card_instance_id = drafted_card.instance_id;
+  player.deck_building_card_order.push(drafted_card.instance_id);
+  player.selected_heart_ids.push(drafted_card.instance_id);
   game.bonus_draft_completed = true;
-  if (payload.source === 'river') fill_river(game);
+  if (payload.source === 'river') fill_river(game, payload.index);
   log_action(game, player, 'DRAFT_BONUS_CARD', payload, { card_id: drafted_card.id });
   return { success: true, state_changed: true, drafted_card };
 }
@@ -233,22 +220,6 @@ function complete_bonus_level_up(game, player_id, payload) {
   player.inter_battle_level_up_completed = true;
   log_action(game, player, 'BONUS_LEVEL_UP', payload, { stat: payload.stat });
   return { success: true, state_changed: true, stat: payload.stat };
-}
-
-function choose_battle_order(game, player_id, payload) {
-  if (player_id !== game.battle_order_chooser_player_id) {
-    return failure('INVALID_BATTLE_ORDER_PLAYER', 'Only the Battle loser may choose the next turn order.');
-  }
-  if (game.battle_order_choice_completed) {
-    return failure('BATTLE_ORDER_CHOICE_COMPLETED', 'The next Battle order has already been chosen.');
-  }
-  if (typeof payload.go_first !== 'boolean') {
-    return failure('INVALID_BATTLE_ORDER', 'Choose whether to go first or second.');
-  }
-  const opponent_id = player_id === 'p1' ? 'p2' : 'p1';
-  game.next_battle_first_player_id = payload.go_first ? player_id : opponent_id;
-  game.battle_order_choice_completed = true;
-  return { success: true, state_changed: true, first_player_id: game.next_battle_first_player_id };
 }
 
 module.exports = { deck_building_phase, handle_deck_building_action };

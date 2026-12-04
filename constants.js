@@ -69,6 +69,8 @@ const GAME_RULES = {
   // DICE PROFILES
   // ==========================================
   DICE_ACCURACY_CHECK: 20,
+  DICE_BATTLE_ROLL_OFF: 20,
+  DICE_RAISING_ROLL_OFF: 20,
   DICE_WORK_REWARDS: 12,
   DICE_WORK_FATIGUE: 4,
   DICE_REST_HEAL: 8,
