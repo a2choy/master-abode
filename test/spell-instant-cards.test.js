@@ -723,7 +723,7 @@ test('Alchemical Transmutation offers independent Monster and uncovered Abode ch
       game = choose(game, 'ABODE:1');
       assert.deepEqual(game.pending_interaction.options.map(option => option.id), GAME_RULES.ALIGNMENTS);
       assert.deepEqual(game.pending_interaction.options.filter(option => !option.disabled).map(option => option.id), ['WATER']);
-      assert.equal(create_player_state_view(game, 'p1').game.pending_interaction.presentation, undefined);
+      assert.equal(create_player_state_view(game, 'p1').game.pending_interaction.presentation, 'ALIGNMENT_CHOICE');
       game = choose(game, 'WATER');
       assert.equal(game.center_abode_slots[1].base_alignment, 'WATER');
     } else {
@@ -757,14 +757,25 @@ test('Alchemical Transmutation validates and resolves and-or selections through 
   game = choose(game, 'ABODE:0');
   const alignment_view = create_player_state_view(game, 'p1').game.pending_interaction;
   assert.equal(alignment_view.title, 'Terraform');
+  assert.equal(alignment_view.presentation, 'ALIGNMENT_CHOICE');
   assert.equal(create_player_state_view(game, 'p2').game.pending_interaction.title, undefined);
   assert.deepEqual(alignment_view.options.map(option => option.id), GAME_RULES.ALIGNMENTS);
+  assert.deepEqual(
+    alignment_view.options.map(option => option.icon),
+    GAME_RULES.ALIGNMENTS.map(alignment => `/images/icons/${alignment.toLowerCase()}.png`)
+  );
   const before_alignment = structuredClone(game);
   assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: ['FIRE'] }).error_code, 'INVALID_CHOICE');
   assert.deepEqual(game, before_alignment);
   game = choose(game, ['WATER']);
-  assert.equal(create_player_state_view(game, 'p1').game.pending_interaction.title, 'Transmute Alignment');
+  const transmutation_view = create_player_state_view(game, 'p1').game.pending_interaction;
+  assert.equal(transmutation_view.title, 'Transmute Alignment');
+  assert.equal(transmutation_view.presentation, 'ALIGNMENT_CHOICE');
   assert.deepEqual(game.pending_interaction.options.map(option => option.id), GAME_RULES.ALIGNMENTS);
+  assert.deepEqual(
+    transmutation_view.options.map(option => option.icon),
+    GAME_RULES.ALIGNMENTS.map(alignment => `/images/icons/${alignment.toLowerCase()}.png`)
+  );
   game = choose(game, ['SUN']);
   assert.equal(game.center_abode_slots[0].base_alignment, 'WATER');
   assert.equal(game.players.p1.selected_monster.alignment, 'SUN');
@@ -787,6 +798,21 @@ test('Alchemical Transmutation creating Water triggers Ayuyu even on a Water-to-
   assert.equal(game.center_abode_slots[0].base_alignment, 'WATER');
   assert.equal(game.pending_interaction.continuation.type, 'MONSTER_STAT_CHOICE');
   assert.equal(game.pending_interaction.continuation.remaining, 2);
+  assert.deepEqual(
+    game.pending_interaction.options.map(option => option.id),
+    ['power', 'resolve', 'maximum_vitality', 'mana', 'faith', 'speed']
+  );
+  assert.deepEqual(
+    create_player_state_view(game, 'p1').game.pending_interaction.options.map(option => option.icon),
+    [
+      '/images/icons/power.png',
+      '/images/icons/resolve.png',
+      '/images/icons/vitality.png',
+      '/images/icons/mana.png',
+      '/images/icons/faith.png',
+      '/images/icons/speed.png'
+    ]
+  );
 });
 
 test('Ayuyu interrupts an Alchemical Transmutation continuation and restores it afterward', () => {

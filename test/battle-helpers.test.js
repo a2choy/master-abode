@@ -83,6 +83,10 @@ test('Sleyeme changes Alignment repeatedly during its turn through the shared ch
   assert.equal(handle_battle_action(game, 'p2', 'ACTIVATE_MONSTER_ABILITY').error_code, 'INVALID_ACTIVE_PLAYER');
   assert.equal(handle_battle_action(game, 'p1', 'ACTIVATE_MONSTER_ABILITY').success, true);
   assert.equal(create_player_state_view(game, 'p1').game.pending_interaction.title, 'Change Alignment');
+  assert.equal(
+    create_player_state_view(game, 'p1').game.pending_interaction.presentation,
+    'ALIGNMENT_CHOICE'
+  );
   assert.equal(handle_battle_action(game, 'p2', 'RESOLVE_INTERACTION', { choice: 'FIRE' }).error_code, 'INVALID_PLAYER');
   assert.equal(handle_battle_action(game, 'p1', 'RESOLVE_INTERACTION', { choice: 'INVALID' }).error_code, 'INVALID_CHOICE');
   game = JSON.parse(JSON.stringify(game));

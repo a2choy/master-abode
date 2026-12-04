@@ -116,6 +116,7 @@ function create_player_state_view(game, requesting_player_id) {
       if (continuation.type === 'MONSTER_ABILITY') {
         if (continuation.step === 'SLEYEME_ALIGNMENT') {
           view.pending_interaction.title = 'Change Alignment';
+          view.pending_interaction.presentation = 'ALIGNMENT_CHOICE';
         } else if (continuation.step === 'HORANGI_ATTACK') {
           view.pending_interaction.title = 'Hunting Eyes';
           view.pending_interaction.presentation = 'BOARD_TARGETS';
@@ -137,6 +138,7 @@ function create_player_state_view(game, requesting_player_id) {
       }
       if (continuation.type === 'MONSTER_STAT_CHOICE') {
         view.pending_interaction.title = `Monster Level Up (${continuation.remaining} remaining)`;
+        view.pending_interaction.presentation = 'LEVEL_UP_CHOICE';
       }
       if (continuation.type === 'COUNTER_RESPONSE') {
         view.pending_interaction.title = continuation.timing === 'CARD_PLAY'
@@ -165,8 +167,10 @@ function create_player_state_view(game, requesting_player_id) {
       if (continuation.type === 'CARD_EFFECT') {
         if (continuation.context.step === 'TERRAFORM_ALIGNMENT') {
           view.pending_interaction.title = 'Terraform';
+          view.pending_interaction.presentation = 'ALIGNMENT_CHOICE';
         } else if (continuation.context.step === 'MONSTER_ALIGNMENT') {
           view.pending_interaction.title = 'Transmute Alignment';
+          view.pending_interaction.presentation = 'ALIGNMENT_CHOICE';
         }
       }
       if (number) {
@@ -204,10 +208,17 @@ function create_player_state_view(game, requesting_player_id) {
         if (search_view) {
           Object.assign(view.pending_interaction, search_view);
         } else {
-          view.pending_interaction.options = options.map(({ id, label, disabled }) => ({
-            id, label: label.charAt(0).toUpperCase() + label.slice(1),
-            ...(disabled === undefined ? {} : { disabled })
-          }));
+          view.pending_interaction.options = options.map(({ id, label, icon, disabled }) => {
+            const option_icon = icon
+              ?? (view.pending_interaction.presentation === 'ALIGNMENT_CHOICE'
+                ? `/images/icons/${id.toLowerCase()}.png`
+                : undefined);
+            return {
+              id, label: label.charAt(0).toUpperCase() + label.slice(1),
+              ...(option_icon === undefined ? {} : { icon: option_icon }),
+              ...(disabled === undefined ? {} : { disabled })
+            };
+          });
           view.pending_interaction.selection = selection;
         }
       }

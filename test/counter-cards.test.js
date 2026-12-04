@@ -51,6 +51,51 @@ function choose(game, choice) {
   return game;
 }
 
+test('damage Counters do not open a response window for zero damage', t => {
+  const game = battle_game();
+  set_counter(game, 'p2', 'T001');
+  add_hand(game, 'p1', 'T002');
+  game.players.p2.bonuses.attack_damage.push({
+    id: 'incoming-reduction',
+    amount: -5,
+    direction: 'INCOMING',
+    minimum_damage: 1,
+    remaining_uses: null
+  });
+  t.mock.method(Math, 'random', () => 0.4);
+
+  handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  });
+  choose(game, 'PASS');
+
+  assert.equal(game.pending_interaction, null);
+  assert.equal(game.players.p2.stats.current.vitality, 40);
+  assert.equal(game.players.p2.field_card_slots[0].id, 'T001');
+});
+
+test('damage Counter continuation reuses the calculated bonus damage', t => {
+  const game = battle_game();
+  set_counter(game, 'p2', 'T001');
+  add_hand(game, 'p1', 'T002');
+  game.players.p1.bonuses.attack_damage.push({
+    id: 'temporary',
+    amount: 3,
+    remaining_uses: 1
+  });
+  t.mock.method(Math, 'random', () => 0.4);
+
+  handle_battle_action(game, 'p1', 'PLACE_CARD', {
+    cardIndex: 0, zoneIndex: 0, faceUp: true
+  });
+  choose(game, 'PASS');
+  assert.equal(game.pending_interaction.continuation.timing, 'DAMAGE');
+  choose(game, 'PASS');
+
+  assert.equal(game.players.p2.stats.current.vitality, 32);
+  assert.equal(game.players.p1.bonuses.attack_damage.length, 0);
+});
+
 test('Pure Field changes pending damage to zero and completes the Attack', t => {
   const game = battle_game();
   set_counter(game, 'p2', 'T001');

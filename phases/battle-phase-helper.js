@@ -41,10 +41,10 @@ const {
 const MONSTER_STAT_OPTIONS = [
   ['power', 'Power'],
   ['resolve', 'Resolve'],
-  ['speed', 'Speed'],
+  ['maximum_vitality', 'Maximum Vitality'],
   ['mana', 'Mana'],
   ['faith', 'Faith'],
-  ['maximum_vitality', 'Maximum Vitality']
+  ['speed', 'Speed']
 ];
 
 function failure(error_code, message) {
@@ -356,7 +356,7 @@ function continue_attack(game, state) {
     accuracy_bonus_sources, stat_bonus_sources, damage_bonuses };
 }
 
-function apply_damage_bonuses(game, source, target, key, amount, damage_bonuses) {
+function calculate_damage_bonuses(game, source, target, key, amount, damage_bonuses) {
   const outgoing = { [key]: source.bonuses[key].filter(bonus => bonus.direction !== 'INCOMING') };
   const { bonus_amount, bonus_sources } = consume_bonus_details(source, key, outgoing);
   damage_bonuses.push(...bonus_sources);
@@ -393,8 +393,19 @@ function apply_damage_bonuses(game, source, target, key, amount, damage_bonuses)
       bonus.remaining_uses === null || bonus.remaining_uses > 0
     ));
   }
+  return damage;
+}
+
+function apply_calculated_damage(game, target, damage) {
   if (damage > 0) target.flags.damage_taken_turn = game.current_battle_turn_number;
   return apply_labyrinth_illusion_damage(game, target, damage);
+}
+
+function apply_damage_bonuses(game, source, target, key, amount, damage_bonuses) {
+  const damage = calculate_damage_bonuses(
+    game, source, target, key, amount, damage_bonuses
+  );
+  return apply_calculated_damage(game, target, damage);
 }
 
 function apply_labyrinth_illusion_damage(game, target, damage) {
@@ -626,7 +637,11 @@ function request_monster_stat_choices(game, player_id, remaining, continuation) 
   return request_choice(
     game,
     player_id,
-    MONSTER_STAT_OPTIONS.map(([id, label]) => ({ id, label })),
+    MONSTER_STAT_OPTIONS.map(([id, label]) => ({
+      id,
+      label,
+      icon: `/images/icons/${id === 'maximum_vitality' ? 'vitality' : id}.png`
+    })),
     { type: 'MONSTER_STAT_CHOICE', remaining, continuation }
   );
 }
@@ -1209,7 +1224,8 @@ function resume_counter_continuation(game, continuation, interaction_continuatio
       continuation.kind,
       continuation.source_id,
       target_id,
-      continuation.details
+      continuation.details,
+      continuation.calculated_damage
     );
     if (damage?.pending) {
       for (const key of ['counter_followup', 'end_turn_continuation', 'card_effect', 'played_attack', 'played_effect', 'mahoraga_spell']) {
@@ -1796,7 +1812,7 @@ function resolve_battle_choice(game, player_id, choice_id) {
   const target_id = option.effect === 'REDIRECT'
     ? option.target_player_id
     : continuation.target_id;
-  const damage = apply_resolved_damage(
+  const damage = begin_damage_resolution(
     game, continuation.kind, continuation.source_id, target_id, continuation.details
   );
   if (damage && damage.pending) {
@@ -1831,34 +1847,56 @@ function resolve_damage(game, kind, source_id, target_id, details, eligible_resp
 }
 
 function begin_damage_resolution(game, kind, source_id, target_id, details) {
-  if (kind !== 'VITALITY_LOSS'
-      && game.players[target_id].flags.damage_blocked_turn !== game.current_battle_turn_number
-      && begin_counter_response_window(game, source_id, 'DAMAGE', {
-    type: 'RESUME_DAMAGE',
-    kind,
-    source_id,
-    target_id,
-    details
-  })) {
-    return { pending: true };
+  const calculated_damage = calculate_resolved_damage(
+    game, kind, source_id, target_id, details
+  );
+  if (kind !== 'VITALITY_LOSS' && calculated_damage > 0) {
+    if (begin_counter_response_window(game, source_id, 'DAMAGE', {
+      type: 'RESUME_DAMAGE',
+      kind,
+      source_id,
+      target_id,
+      details,
+      calculated_damage
+    })) {
+      return { pending: true };
+    }
   }
-  return apply_resolved_damage(game, kind, source_id, target_id, details);
+  return apply_resolved_damage(
+    game, kind, source_id, target_id, details, calculated_damage
+  );
 }
 
-function apply_resolved_damage(game, kind, source_id, target_id, details) {
+function calculate_resolved_damage(game, kind, source_id, target_id, details) {
   const source = game.players[source_id];
   const target = game.players[target_id];
-  const vitality_before = target.stats.current.vitality;
-  let damage;
   if (kind === 'VITALITY_LOSS') {
-    damage = details.amount;
-    decrease_vitality(target, damage, game);
+    return details.amount;
   } else if (kind === 'ATTACK') {
-    damage = deal_attack_damage(game, source, target, details.amount, details.damage_bonuses);
+    return calculate_damage_bonuses(
+      game, source, target, 'attack_damage', details.amount, details.damage_bonuses
+    );
   } else if (kind === 'SPELL') {
-    damage = deal_spell_damage(game, source, target, details.amount, details.damage_bonuses);
+    return calculate_damage_bonuses(
+      game, source, target, 'spell_damage', details.amount, details.damage_bonuses
+    );
   } else {
     throw new Error(`Unknown damage kind: ${kind}`);
+  }
+}
+
+function apply_resolved_damage(
+  game, kind, source_id, target_id, details, calculated_damage = null
+) {
+  const target = game.players[target_id];
+  const vitality_before = target.stats.current.vitality;
+  const damage = calculated_damage === null
+    ? calculate_resolved_damage(game, kind, source_id, target_id, details)
+    : calculated_damage;
+  if (kind === 'VITALITY_LOSS') {
+    decrease_vitality(target, damage, game);
+  } else {
+    apply_calculated_damage(game, target, damage);
   }
   const resume = { type: 'DAMAGE', kind, source_id, target_id, details, damage, next_effect: 0 };
   if (vitality_before > 0 && request_ichor(game, target_id, resume)) return { pending: true };

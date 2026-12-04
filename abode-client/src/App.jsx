@@ -302,6 +302,13 @@ const BattleNumberChoice = ({ number, onSubmit }) => {
   );
 };
 
+const ChoiceLabel = ({ label, icon }) => (
+  <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+    {icon && <img src={icon} alt="" style={{ width: '24px', height: '24px', objectFit: 'contain' }} />}
+    <span>{label}</span>
+  </span>
+);
+
 const BattleChoiceOverlay = ({ interaction, role, onSubmit }) => {
   const [selected, set_selected] = useState([]);
   if (interaction.player_id !== role) {
@@ -383,7 +390,7 @@ const BattleChoiceOverlay = ({ interaction, role, onSubmit }) => {
           aria-pressed={selected.includes(option.id)} onClick={() => toggle_option(option.id)}
           style={{ background: 'white', border: selected.includes(option.id) ? '4px solid black' : '1px solid black',
             padding: '10px', cursor: option.disabled ? 'not-allowed' : 'pointer' }}>
-          {option.label}
+          <ChoiceLabel label={option.label} icon={option.icon} />
         </button>
       ))}
       <button type="button" disabled={!can_submit} onClick={() => {
@@ -394,19 +401,29 @@ const BattleChoiceOverlay = ({ interaction, role, onSubmit }) => {
   );
 };
 
-const RaisingChoiceOverlay = ({ title, options, on_submit, on_close }) => {
+const RaisingChoiceOverlay = ({
+  title, options, on_submit, on_close, fixed_width = false, icon_kind = null
+}) => {
   const [selected_option, set_selected_option] = useState(null);
   return (
     <div onClick={event => { if (event.target === event.currentTarget) on_close(); }}
       style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
       <div role="dialog" aria-modal="true" aria-label={title}
-        style={{ background: 'white', padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '90vh', overflowY: 'auto' }}>
+        style={{ background: 'white', padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '90vh', overflowY: 'auto',
+          ...(fixed_width ? { width: '240px', boxSizing: 'border-box' } : {}) }}>
         <strong>{title}</strong>
         {options.map(([label, value, disabled]) => (
           <button key={value} type="button" disabled={disabled} aria-pressed={selected_option === value} onClick={() => set_selected_option(value)}
             style={{ background: 'white', border: selected_option === value ? '4px solid black' : '1px solid black',
               padding: '10px', cursor: disabled ? 'not-allowed' : 'pointer' }}>
-            {label}
+            <ChoiceLabel
+              label={label}
+              icon={icon_kind === 'ALIGNMENT'
+                ? `/images/icons/${value.toLowerCase()}.png`
+                : icon_kind === 'LEVEL_UP'
+                  ? `/images/icons/${value === 'maximum_vitality' ? 'vitality' : value}.png`
+                  : null}
+            />
           </button>
         ))}
         <button type="button" disabled={!options.some(([, value, disabled]) => value === selected_option && !disabled)} onClick={() => on_submit(selected_option)}>Submit</button>
@@ -915,13 +932,19 @@ export default function App() {
             title={['level_up', 'bonus_level_up'].includes(raising_choice.type) ? 'Level Up'
               : raising_choice.type === 'level_down' ? 'Level Down' : 'New Alignment'}
             options={raising_choice.type !== 'alignment'
-              ? [['Power', 'power'], ['Resolve', 'resolve'], ['Mana', 'mana'],
-                ['Faith', 'faith'], ['Speed', 'speed'], ['Vitality', 'maximum_vitality']]
+              ? [['Power', 'power'], ['Resolve', 'resolve'], ['Vitality', 'maximum_vitality'],
+                ['Mana', 'mana'], ['Faith', 'faith'], ['Speed', 'speed']]
                 .map(([label, stat]) => [label, stat,
                   raising_choice.type === 'level_down' && myState.stats.current[stat] <= 0])
               : gameState.rules.alignments.map(alignment => (
                 [alignment.charAt(0) + alignment.slice(1).toLowerCase(), alignment]
               ))}
+            fixed_width={['level_up', 'bonus_level_up'].includes(raising_choice.type)}
+            icon_kind={raising_choice.type === 'alignment'
+              ? 'ALIGNMENT'
+              : ['level_up', 'bonus_level_up'].includes(raising_choice.type)
+                ? 'LEVEL_UP'
+                : null}
             on_close={() => set_raising_choice(null)} on_submit={value => {
               if (raising_choice.item_index !== undefined) {
                 sendAction('USE_ITEM', { index: raising_choice.item_index, stat: value });
@@ -1092,10 +1115,15 @@ export default function App() {
           </div>
         )}
 
-        {['BATTLE_CHOICE', 'MULLIGAN_CHOICE'].includes(gameState.pending_interaction?.type) && !board_targeting && (
+        {['BATTLE_CHOICE', 'MULLIGAN_CHOICE'].includes(gameState.pending_interaction?.type)
+          && (!board_targeting || gameState.pending_interaction.player_id !== role) && (
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
             <div style={{ background: 'white', padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px',
-              ...(gameState.pending_interaction.presentation === 'CARD_TILES' ? { width: 'min(700px, 90vw)', boxSizing: 'border-box' } : {}) }}>
+              ...(gameState.pending_interaction.presentation === 'CARD_TILES'
+                ? { width: 'min(700px, 90vw)', boxSizing: 'border-box' }
+                : ['ALIGNMENT_CHOICE', 'LEVEL_UP_CHOICE'].includes(gameState.pending_interaction.presentation)
+                  ? { width: '240px', boxSizing: 'border-box' }
+                  : {}) }}>
               <BattleChoiceOverlay
                 key={JSON.stringify([gameState.pending_interaction.player_id, gameState.pending_interaction.options,
                   gameState.pending_interaction.number, gameState.pending_interaction.title])}
