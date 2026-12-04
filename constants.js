@@ -4,7 +4,7 @@ const GAME_RULES = {
   SECRET_LEVEL: 'ceesoft',
   SECRET_LEVEL_ENABLED: true,
   SECRET_LEVEL_STARTING_RESOURCE: 99,
-  DEFAULT_PLAYER_NAMES: ['Pici', 'Aster', 'Percival', 'Paris', 'Kai', 'Eureka', 'Simone'],
+  DEFAULT_PLAYER_NAMES: ['Pici', 'Aster', 'Percival', 'Paris', 'Kai', 'Eureka', 'Simone','Blair'],
   // ==========================================
   // INVENTORY & SLOTS
   // ==========================================
