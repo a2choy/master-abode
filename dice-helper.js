@@ -5,6 +5,25 @@ const { consume_bonus_details } = require('./player-statistics');
 const { log_action } = require('./log-and-replay');
 
 let roll_session = null;
+let active_game = null;
+
+function set_active_random_game(game) {
+  if (active_game && game) throw new Error('A random game context is already active.');
+  active_game = game;
+}
+
+function seeded_random(game) {
+  if (!Number.isInteger(game?.rng_state) || game.rng_state < 0) {
+    throw new Error('Game RNG state is invalid.');
+  }
+  let state = game.rng_state;
+  state = (state + 0x6D2B79F5) >>> 0;
+  game.rng_state = state;
+  let value = state;
+  value = Math.imul(value ^ value >>> 15, value | 1);
+  value ^= value + Math.imul(value ^ value >>> 7, value | 61);
+  return ((value ^ value >>> 14) >>> 0) / 4294967296;
+}
 
 class MulliganPrompt extends Error {
   constructor(player_id, sides, raw, bonus) {
@@ -26,10 +45,16 @@ function end_roll_session() {
 }
 
 function random_value() {
-  if (!roll_session) return Math.random();
+  if (!roll_session) {
+    return active_game ? seeded_random(active_game) : Math.random();
+  }
   const index = roll_session.random_index++;
   if (index === roll_session.random_values.length) {
-    roll_session.random_values.push(Math.random());
+    roll_session.random_values.push(
+      roll_session.game
+        ? seeded_random(roll_session.game)
+        : active_game ? seeded_random(active_game) : Math.random()
+    );
   }
   return roll_session.random_values[index];
 }
@@ -114,5 +139,6 @@ const roll_work_dice = (player, sides, count = 2) => {
 module.exports = {
   roll_dice,
   parse_dice_expression, roll_dice_for_player, roll_work_dice,
-  random_value, begin_roll_session, end_roll_session, MulliganPrompt
+  random_value, begin_roll_session, end_roll_session, MulliganPrompt,
+  set_active_random_game
 };

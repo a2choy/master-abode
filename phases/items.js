@@ -1,8 +1,13 @@
 const { GAME_PHASES } = require('../game-state');
-const GAME_RULES = require('../constants');
 const { fill_river } = require('../decks');
 const { parse_dice_expression, roll_dice_for_player } = require('../dice-helper');
-const { raising_heal, battle_heal, level_up, level_down } = require('../player-statistics');
+const {
+  raising_heal,
+  battle_heal,
+  validate_level_up_allocations,
+  apply_level_up_allocations,
+  apply_level_down_allocations
+} = require('../player-statistics');
 const { log_action } = require('../log-and-replay');
 const { draft_discard, draft_river_deck } = require('./raising-draft');
 
@@ -49,16 +54,29 @@ function use_monster_fan(game, player, payload, item) {
 }
 
 function use_funny_flower(game, player, payload, item) {
-  const stat = payload.stat;
-  if (!Object.hasOwn(player.stats.raising, stat)) {
-    return { success: false, state_changed: false, error_code: 'INVALID_LEVEL_STAT', message: 'Select a valid stat.' };
-  }
-  if (player.stats.current[stat] <= 0) {
-    return { success: false, state_changed: false, error_code: 'INVALID_LEVEL_STAT', message: 'Select a stat above zero.' };
+  const allocations = payload.allocations || (payload.stat ? { [payload.stat]: 1 } : null);
+  const level_validation = validate_level_up_allocations(allocations, 1, 1);
+  if (!level_validation.success) {
+    return {
+      success: false,
+      state_changed: false,
+      error_code: 'INVALID_LEVEL_DOWN_ALLOCATION',
+      message: level_validation.message
+    };
   }
   const vitality_before = player.stats.current.vitality;
   player.stats.current.vitality = player.stats.current.maximum_vitality;
-  level_down(game, player.player_id, stat);
+  const application = apply_level_down_allocations(game, player.player_id, allocations);
+  if (!application.success) {
+    player.stats.current.vitality = vitality_before;
+    return {
+      success: false,
+      state_changed: false,
+      error_code: 'INVALID_LEVEL_DOWN_ALLOCATION',
+      message: application.message
+    };
+  }
+  const [stat] = Object.keys(allocations).filter(key => allocations[key] > 0);
   consume_item(game, player, item);
   const result = {
     item_id: item.id,
@@ -72,13 +90,19 @@ function use_funny_flower(game, player, payload, item) {
 }
 
 function resolve_level_up_item(game, player, payload, item) {
-  const stat = payload.stat;
-  if (!Object.hasOwn(player.stats.raising, stat)) {
-    return { success: false, state_changed: false, error_code: 'INVALID_LEVEL_STAT', message: 'Select a valid stat.' };
+  const allocations = payload.allocations || (payload.stat ? { [payload.stat]: 1 } : null);
+  const validation = validate_level_up_allocations(allocations, 1, 1);
+  if (!validation.success) {
+    return {
+      success: false,
+      state_changed: false,
+      error_code: 'INVALID_LEVEL_UP_ALLOCATION',
+      message: validation.message
+    };
   }
-  level_up(game, player.player_id, stat);
+  apply_level_up_allocations(game, player.player_id, allocations);
   consume_item(game, player, item);
-  const result = { item_id: item.id, stat, stat_change: 1 };
+  const result = { item_id: item.id, allocations, stat_change: 1 };
   log_action(game, player, 'USE_ITEM', payload, result);
   return { success: true, state_changed: true, ...result };
 }
@@ -171,8 +195,8 @@ function resolve_monster_fan(game, player_id, payload) {
       || !indices.every(index => Number.isInteger(index) && index >= 0 && index < game.river_cards.length)) {
     return { success: false, state_changed: false, error_code: 'INVALID_RIVER_SELECTION', message: 'Select valid River cards without duplicates.' };
   }
-  if (game.river_cards.length - indices.length + game.river_deck.length < GAME_RULES.RAISING_RIVER_SIZE) {
-    throw new MonsterFanRefillError('Monster Fan cannot refill the River to 10 cards.');
+  if (game.river_cards.length - indices.length + game.river_deck.length < game.rules.raising_river_size) {
+    throw new MonsterFanRefillError(`Monster Fan cannot refill the River to ${game.rules.raising_river_size} cards.`);
   }
   const selected_indices = new Set(indices);
   const selected_cards = game.river_cards.filter((card, index) => selected_indices.has(index));

@@ -116,6 +116,31 @@ function apply_armor_battle_effect(player) {
   }
 }
 
+function apply_armor_battle_start(game, player) {
+  apply_armor_battle_effect(player);
+  if (player.selected_monster?.id !== 'M010') return;
+  log_action(game, player, 'MONSTER_ABILITY', {}, {
+    ability: 'ARMOR',
+    message: `Player ${player.name}'s Armor activated: damage events of 2 or more are reduced by 1.`
+  });
+}
+
+function activate_pending_ayuyu_choice(
+  game,
+  request_monster_stat_choices
+) {
+  if (game.pending_ayuyu_player_ids.length === 0
+      || game.pending_interaction?.continuation?.type === 'MONSTER_STAT_CHOICE') {
+    return;
+  }
+  if (game.pending_interaction !== null) {
+    game.pending_interaction_stack.push(game.pending_interaction);
+    game.pending_interaction = null;
+  }
+  const player_id = game.pending_ayuyu_player_ids.shift();
+  request_monster_stat_choices(game, player_id, 2, null);
+}
+
 function apply_celestial_maiden_attack_damage(target, damage) {
   return target.selected_monster?.id === 'M021' && damage > 0 ? 1 : damage;
 }
@@ -142,6 +167,27 @@ function consume_mahoraga_spell_counter(player) {
       || player.ability_counters.mahoraga_spell_counter < 1) return false;
   player.ability_counters.mahoraga_spell_counter -= 1;
   return true;
+}
+
+function apply_mahoraga_spell_ruler(
+  game,
+  player,
+  card,
+  resolve_damage
+) {
+  if (card.sub_type !== 'SPELL' || !consume_mahoraga_spell_counter(player)) {
+    return null;
+  }
+  log_action(game, player, 'MONSTER_ABILITY', {}, {
+    ability: 'SPELL RULER',
+    message: `Player ${player.name}'s Mahoraga activated Spell Ruler for ${card.name}.`
+  });
+  const opponent_id = player.player_id === 'p1' ? 'p2' : 'p1';
+  return resolve_damage(game, 'SPELL', player.player_id, opponent_id, {
+    amount: 1,
+    defer_battle_end: true,
+    damage_bonuses: []
+  }, player.selected_monster);
 }
 
 function apply_sleyeme_alignment(player, alignment, game, transmute_alignment) {
@@ -209,10 +255,13 @@ module.exports = {
   apply_ayuyu_alignment_created,
   get_world_turtle_alignment_count,
   apply_armor_battle_effect,
+  apply_armor_battle_start,
+  activate_pending_ayuyu_choice,
   apply_celestial_maiden_attack_damage,
   apply_celestial_maiden_turn_start,
   reset_mahoraga_spell_counter,
   consume_mahoraga_spell_counter,
+  apply_mahoraga_spell_ruler,
   apply_sleyeme_alignment,
   consume_djinn_wish,
   consume_moai_activation,

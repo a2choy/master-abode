@@ -9,42 +9,42 @@ const cards = {
       name: "Sleyeme",
       alignment: "WATER",
       stats: { power: 5, resolve: 5, vitality: 18, maximum_vitality: 18, mana: 1, faith: 1, speed: 0 },
-      ability: "ALIGNMENT FLUIDITY: During your Turn, you may change Sleyeme's Alignment to any Alignment as often as you like."
+      ability: "Alignment Fluidity: Sleyeme can change its Alignment freely during its Turns."
     },
     {
       id: "M002",
       name: "Banyan",
       alignment: "FOREST",
       stats: { power: 2, resolve: 8, vitality: 16, maximum_vitality: 16, mana: 3, faith: 1, speed: 0 },
-      ability: "TAOTAOMO'NA: During Battle, Banyan can be healed above its maximum Vitality."
+      ability: "Taotaomo'na: Banyan can Heal past its maximum Vitality."
     },
     {
       id: "M003",
       name: "Mara",
       alignment: "FIRE",
       stats: { power: 6, resolve: 6, vitality: 16, maximum_vitality: 16, mana: 0, faith: 2, speed: 0 },
-      ability: "DESIRE FIELD: Mara continuously gains Speed equal to the absolute difference between the players' Faith."
+      ability: "Desire Field: Mara gains Speed equal to the gap in Faith between it and its opponent."
     },
     {
       id: "M004",
       name: "Mahoraga",
       alignment: "MOUNTAIN",
       stats: { power: 7, resolve: 4, vitality: 16, maximum_vitality: 16, mana: 1, faith: 0, speed: 2 },
-      ability: "SPELL RULER: The first Spell you play each Turn also deals 1 Spell damage to the opponent, even if that Spell is interrupted or negated."
+      ability: "Spell Ruler: Mahoraga inflicts 1 Spell Damage the first time it casts a Spell each Turn."
     },
     {
       id: "M005",
       name: "Deva",
       alignment: "METAL",
       stats: { power: 0, resolve: 10, vitality: 18, maximum_vitality: 18, mana: 0, faith: 2, speed: 0 },
-      ability: "WORLD SHAPER: During your Turn, pay 2 Faith to change an Abode's Alignment to any Alignment. You may do this any number of times."
+      ability: "World Shaper: Deva can pay 2 Faith to Terraform an Abode."
     },
     {
       id: "M006",
       name: "Ayuyu",
       alignment: "WATER",
       stats: { power: 7, resolve: 6, vitality: 14, maximum_vitality: 14, mana: 0, faith: 0, speed: 3 },
-      ability: "GO FISH: Whenever a new Water alignment is created, Ayuyu gains +1 to a stat of your choice. Each new alignment triggers separately.",
+      ability: "Go Fish: Once per Turn, whenever an instance of Water is created, Ayuyu gains +2 to stats.",
       triggers: [{ event: "ALIGNMENT_CREATED", alignment: "WATER", effect: "STAT_CHOICE", amount: 1 }]
     },
     {
@@ -52,105 +52,105 @@ const cards = {
       name: "Horangi",
       alignment: "FOREST",
       stats: { power: 7, resolve: 5, vitality: 14, maximum_vitality: 14, mana: 0, faith: 0, speed: 4 },
-      ability: "HUNTING EYES: When Horangi declares an Attack, you may discard one card from either player's Field or an exposed Geomancy before the opponent responds."
+      ability: "Hunting Eyes: When Horangi declares an Attack, you may Discard 1 from the Field."
     },
     {
       id: "M008",
       name: "Djinn",
       alignment: "FIRE",
       stats: { power: 4, resolve: 6, vitality: 15, maximum_vitality: 15, mana: 3, faith: 0, speed: 2 },
-      ability: "WISH: Up to 3 times per Battle, before your normal turn-start draw, skip that draw to search your Heart for 2 cards into your hand or choose two +1 stat increases."
+      ability: "Wish: Three times per Battle, but not on its first Turn and not if it did this last Turn; Djinn can skip its Draw to instead Search 2, or gain two Level Ups."
     },
     {
       id: "M009",
       name: "Garuda",
       alignment: "MOUNTAIN",
       stats: { power: 6, resolve: 7, vitality: 17, maximum_vitality: 17, mana: 0, faith: 0, speed: 0 },
-      ability: "MAJESTIC WINGS: Garuda continuously gains +1 Speed for every STAR, MOON, or SUN Alignment on an Abode or either Monster."
+      ability: "Air Speed: Garuda gains Speed equal to the combined presence of Star, Moon and Sun."
     },
     {
       id: "M010",
       name: "Armor",
       alignment: "METAL",
       stats: { power: 6, resolve: 8, vitality: 12, maximum_vitality: 12, mana: 0, faith: 0, speed: 4 },
-      ability: "ARMOR: Reduce each damage event of 2 or more dealt to Armor by 1. This does not reduce non-damage Vitality loss."
+      ability: "Armor: Whenever Armor would take 2 or more Damage from any source, it takes 1 less."
     },
     {
       id: "M011",
       name: "World Turtle",
       alignment: "WATER",
       stats: { power: 1, resolve: 11, vitality: 16, maximum_vitality: 16, mana: 1, faith: 1, speed: 0 },
-      ability: "TURTLE ISLAND: World Turtle counts as three alignments of its own for both players' calculations. ALL counts as three of every alignment."
+      ability: "Turtle Island: World Turtle counts as three presences of its Alignment, instead of just one."
     },
     {
       id: "M012",
       name: "Sylph",
       alignment: "FOREST",
       stats: { power: 3, resolve: 3, vitality: 16, maximum_vitality: 16, mana: 3, faith: 3, speed: 2 },
-      ability: "FIELD POWER BONUS: Sylph gains +1 Power and +1 Resolve for each matching Alignment among the top exposed cards in central Abode slots."
+      ability: "Sylph's Breath: Sylph gains +1 Power and Resolve for each Abode or Geomancy matching its Alignment."
     },
     {
       id: "M013",
       name: "Salamander",
       alignment: "FIRE",
       stats: { power: 6, resolve: 9, vitality: 12, maximum_vitality: 12, mana: 2, faith: 0, speed: 1 },
-      ability: "FEASTS-ON-FLAMES: Whenever Salamander takes Spell damage, it gains +1 to a stat of your choice."
+      ability: "Feasts-on-Flames: Whenever Salamander takes Spell Damage, it gains two Level Ups."
     },
     {
       id: "M014",
       name: "Mo'ai",
       alignment: "MOUNTAIN",
       stats: { power: 3, resolve: 7, vitality: 18, maximum_vitality: 18, mana: 1, faith: 1, speed: 0 },
-      ability: "SECRETS OF MO'AI: Once per Turn, up to 5 times per Battle and not on consecutive turns, discard one Field card or exposed Geomancy, then set one card from your Reliquary face down. May be used in an opponent's response window."
+      ability: "Secrets of Mo'ai: Once per Turn, up to five times a Battle, and not if it did this last Turn; Mo'ai can Discard 1 from its Field and Set 1 from its Reliquary."
     },
     {
       id: "M015",
       name: "Mimic",
       alignment: "METAL",
       stats: { power: 4, resolve: 4, vitality: 19, maximum_vitality: 19, mana: 3, faith: 0, speed: 0 },
-      ability: "MIMIC TREASURE: At Battle Start, you may search your Monster Heart for one card and set it face down."
+      ability: "Mimic Treasure: At Battle Start, Mimic may Set from its Monster Heart."
     },
     {
       id: "M016",
       name: "Sea Creature",
       alignment: "WATER",
       stats: { power: 7, resolve: 12, vitality: 9, maximum_vitality: 9, mana: 0, faith: 0, speed: 2 },
-      ability: "TIDAL RAVE: When attacking, change an exposed central Abode or Geomancy to Water before the opponent responds and before accuracy is checked. If fewer than 2 Abodes are present, Sea Creature takes 3 damage."
+      ability: "Tidal Rave: When Sea Creature Attacks, Terraform an Abode to Water."
     },
     {
       id: "M017",
       name: "Mushroomin",
       alignment: "FOREST",
       stats: { power: 2, resolve: 9, vitality: 15, maximum_vitality: 15, mana: 4, faith: 0, speed: 0 },
-      ability: "TOXIC SPORES: Whenever an Attack targets Mushroomin, choose one: discard one Field card or exposed Geomancy; make the opponent draw 1 fewer card at the start of their next Turn; or deal 1d4 damage to the opponent."
+      ability: "Toxic Spores: The first time each Turn that Mushroomin takes Damage, roll 1d4: d1 - Opponent loses 2 health; d2 - Discard 1 from the opponent's Field, if able; d3 - Terraform an Abode; d4 - Opponent draws 1 less next Turn."
     },
     {
       id: "M018",
       name: "Wisp",
       alignment: "FIRE",
       stats: { power: 6, resolve: 4, vitality: 10, maximum_vitality: 10, mana: 2, faith: 2, speed: 6 },
-      ability: "MANA AS LIFE: At Battle Start, set Mana equal to current Vitality. During Battle, changes to Mana and Vitality mirror immediately, even above maximum Vitality."
+      ability: "Ghostly Light: At Battle Start, Wisp's Mana becomes equal to its Vitality. During Battle, any change in either Stat is immediately reflected in the other."
     },
     {
       id: "M019",
       name: "Laddy",
       alignment: "MOUNTAIN",
       stats: { power: 7, resolve: 7, vitality: 15, maximum_vitality: 15, mana: 1, faith: 0, speed: 0 },
-      ability: "MONOLITH GUARD: When a card ability or effect would discard a card from Laddy's Field or an exposed Geomancy, you may pay 2 Vitality to prevent that discard. Does not stop voluntary discards."
+      ability: "Monolith Guard: Once per Turn, Laddy can lose 2 health to cancel an effect that would Discard something from the Field."
     },
     {
       id: "M020",
       name: "Automobile",
       alignment: "METAL",
       stats: { power: 6, resolve: 5, vitality: 12, maximum_vitality: 12, mana: 0, faith: 0, speed: 7 },
-      ability: "MANUAL: Gain 1 Mana per card drawn. When your Mana reaches 7 or more, lose all Mana and the same amount of Vitality, then end your Turn. Stop any remaining cards in that draw."
+      ability: "Manual Transmission: Automobile gains +1 Mana for each individual card it draws. If Automobile has 5 or more Mana at any point, it immediately loses all Mana and an equal amount of health, and skips its next Turn."
     },
     {
       id: "M021",
       name: "Celestial Maiden",
       alignment: "ALL",
       stats: { power: 0, resolve: 3, vitality: 21, maximum_vitality: 21, mana: 3, faith: 3, speed: 0 },
-      ability: "INFINITE MERCY: Attack damage dealt to Celestial Maiden that would be above 0 becomes exactly 1 after reductions. At the start of every Turn, both Monsters heal 1."
+      ability: "Infinite Mercy: All Attack Damage is reduced by 1. All Monsters heal 1 at the start of their Turns. Celestial Alignment counts as +1 of every Alignment."
     }
   ],
 
@@ -657,6 +657,73 @@ const cards = {
   ]
 };
 
+const tech_descriptions = {
+  T001: "If a Monster would take Damage; that Damage becomes 0.",
+  T002: "Attack 8/14. Hit: Basic. Crit: 2x Damage.",
+  T003: "Attack 5/17. Hit: Basic. Crit: Gain +2+1d12 Power during calculation only.",
+  T004: "Attack 3/6. Hit: Lose 3 Power during calculation only. Crit: Gain +2 Power after calculation, permanently.",
+  T005: "Attack 5/7. Hit: Basic. Crit: Opponent loses 1 Resolve before calculation, permanently.",
+  T006: "Attack 10/17. Hit: Opponent defends with their Power, not Resolve. Opponent loses 1 Power after calculation, permanently. Crit: Opponent also loses 1 Power before calculation, permanently.",
+  T007: "Attack 3/20. Hit: Skip calculation. Inflict 1d4 Attack Damage. Crit: Inflict 2d4 Attack Damage instead.",
+  T008: "Attack 15/16. Hit: Attack using your Resolve, not Power. Lose 2 Resolve during calculation only. Double Speed during Accuracy only. Crit: +1 Resolve for every Metal on the Field during calculation only.",
+  T009: "Attack 7/11. Hit: Lose 2 Power, but add +1 Power for every Forest on the Field, during calculation only. Crit: Heal equal to 1/2 Damage inflicted, rounded up.",
+  T010: "When a Monster declares an Attack; roll 1d20 and subtract its Resolve. If the result is greater than 0, that Monster takes Spell Damage equal to the result and misses its Attack.",
+  T011: "If your opponent does something that discards this; they take 1d8 Spell Damage.",
+  T012: "If you would take Spell Damage; your opponent takes it instead.",
+  T013: "Instant: Discard 1.",
+  T014: "Instant: +1 Mana or Faith.",
+  T015: "Instant: +1 Mana for every Water on the Field.",
+  T016: "Instant: +1 Speed for every Forest on the Field.",
+  T017: "Instant: +1 Power for every Fire on the Field.",
+  T018: "Instant: +1 Resolve for every Mountain on the Field.",
+  T019: "Instant: +1 Faith for every Metal on the Field.",
+  T020: "Treasure: +1 Mana or Faith at the start of your Turns.",
+  T021: "Spell, 1 Mana: Terraform an Abode and/or change your Monster's Alignment.",
+  T022: "Instant: +1d4 Mana if Moon is out.",
+  T023: "Instant: Heal 1d4 if Sun is out.",
+  T024: "Instant: Shuffle a Star Abode or Geomancy, then Search 1.",
+  T025: "Instant: +1 Power or Resolve.",
+  T026: "Spell, 1 Mana: Inflict 1d4 Spell Damage.",
+  T027: "Spell, 3 Mana: Discard 1, then if you did, inflict 1d6 Spell Damage.",
+  T028: "Opponent loses 2 health and draws 1 less next Turn.",
+  T029: "Spell, 3 Mana: Inflict Spell Damage equal to the gap in Mana between you and your opponent.",
+  T030: "Spell, 2 Faith: Inflict Spell Damage equal to the number of unique Elements on the Field.",
+  T031: "Spell, 2 Mana: Shuffle any number of Star, Moon, and/or Sun Abodes or Geomancies. Inflict Spell Damage equal to the number shuffled.",
+  T032: "Spell, variable Mana: Opponent loses Faith, Mana, Power, Resolve or Speed equal to what you paid minus 2.",
+  T033: "Treasure: Draw until you have 3 cards in your hand at the start of your Turns.",
+  T034: "Treasure: Counts as +1 Presence of an Element of your choice.",
+  T035: "Treasure: Discard this from the Field while active to modulate an instance of Spell Damage by +2 or -2.",
+  T036: "Geomancy: Your opponent takes Spell Damage equal to the number of Treasures on the Field at the end of their Turns.",
+  T037: "Geomancy: All Monsters gain +3 Resolve.",
+  T038: "Treasure: Your Faith is passively added to your Power and Resolve.",
+  T039: "Spell, 1 Mana: Choose two effects: Discard 1; Draw 1; Inflict 2 Spell Damage.",
+  T040: "Treasure: Damage is reduced from your Mana before your health. Discard if you have no Mana.",
+  T041: "Counter: After taking Damage; gain Mana, Resolve or Speed equal to Damage taken.",
+  T042: "Spell, 2 Mana: +3 Power and Speed when calculating Attacks this Turn.",
+  T043: "Treasure: Once per Turn when you would take Damage, you can roll a special Accuracy check. If the result is 20 or greater, negate that Damage.",
+  T044: "Spell, 10 Mana: Inflict Spell Damage equal to the number of cards in your Reliquary. Costs 1 Mana fewer for every card in your Reliquary, to a minimum cost of 4 Mana.",
+  T045: "Spell, 4 Mana: Pay any amount of health. Inflict Spell Damage equal to 1/2 of what you paid.",
+  T046: "Spell, 1 Mana: Inflict Spell Damage equal to the presence of Fire.",
+  T047: "Spell, 4 Faith: Roll 1d4 for each Water, Mountain and Metal on the Field. For each roll of 3 or 4, inflict 2 Spell Damage.",
+  T048: "Spell, 3 Faith: Discard all Tech cards from the Field, then inflict Spell Damage equal to total discarded.",
+  T049: "Attack 7/18. Hit: Basic. Crit: Add your Speed to your Power during calculation only. Lose 1 health.",
+  T050: "Treasure: You can pay Mana costs with Faith, and vice versa.",
+  T051: "Spell, 1 Faith: Shuffle up to 2 Abodes, and/or Discard 1.",
+  T052: "Spell, 3 Faith: If your opponent has not taken any Damage this Turn, inflict 5 Spell Damage and send the top cards of all Monster Hearts to the Reliquaries. Your opponent cannot take any damage the rest of this Turn.",
+  T053: "Counter: When your opponent declares an Attack; reveal 1 Attack from your Monster Heart and send it to your Reliquary to immediately perform it.",
+  T054: "Counter: When your opponent pays a resource cost to cast a Spell; pay the same cost to negate the Spell. Your opponent cannot cast any additional Spells this Turn.",
+  T055: "Spell, 4 Mana: Draw until you have 4 cards in your hand at the start of your next Turn.",
+  T056: "Spell, 1 Mana, Faith and/or Health: Draw 1 for each cost paid.",
+  T057: "Geomancy, +1 Water: Play this from the Field to change your Monster's Alignment to Water.",
+  T058: "Geomancy, +1 Forest: Play this from the Field to change your Monster's Alignment to Forest.",
+  T059: "Geomancy, +1 Fire: Play this from the Field to change your Monster's Alignment to Fire.",
+  T060: "Geomancy, +1 Mountain: Play this from the Field to change your Monster's Alignment to Mountain.",
+  T061: "Geomancy, +1 Metal: Play this from the Field to change your Monster's Alignment to Metal.",
+  T062: "Geomancy, +1 Star: Play this from the Field to change your Monster's Alignment to Star.",
+  T063: "Geomancy, +1 Moon: Play this from the Field to change your Monster's Alignment to Moon.",
+  T064: "Geomancy, +1 Sun: Play this from the Field to change your Monster's Alignment to Sun."
+};
+
 const imagePath = (category, prefix, id) => (
   `/images/${category}/${prefix}-${String(Number(id.slice(1))).padStart(2, "0")}.png`
 );
@@ -676,6 +743,8 @@ cards.monsters.forEach(monster => {
 
 cards.techs.forEach(tech => {
   tech.image = imagePath("techs", "Techs", tech.id);
+  tech.description = tech_descriptions[tech.id];
+  if (!tech.description) throw new Error(`Missing Tech description for ${tech.id}.`);
 });
 
 module.exports = cards;

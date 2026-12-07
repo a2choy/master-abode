@@ -24,12 +24,11 @@
 Before creating a new function, helper, variable, constant, or state field:
 
 1. Search the current runtime for existing definitions and usages.
-2. Search `old/` for applicable prior implementations.
-3. Reuse existing code when it satisfies the requirement.
-4. Only add new code when no suitable implementation exists.
-5. Do not duplicate or rename existing behavior unnecessarily.
-6. Do not add compatibility fallback chains for obsolete, alternate, or guessed field names when the current schema is known. Use the canonical field directly and surface invalid data explicitly.
-7. Do not use defensive coding or silent fallback values. If the data is invalid, let it fail loudly instead of masking the problem.
+2. Reuse existing code when it satisfies the requirement.
+3. Only add new code when no suitable implementation exists.
+4. Do not duplicate or rename existing behavior unnecessarily.
+5. Do not add compatibility fallback chains for obsolete, alternate, or guessed field names when the current schema is known. Use the canonical field directly and surface invalid data explicitly.
+6. Do not use defensive coding or silent fallback values. If the data is invalid, let it fail loudly instead of masking the problem.
 
 ## Confirm Before Implementation
 

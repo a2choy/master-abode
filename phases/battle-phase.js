@@ -6,11 +6,13 @@ const {
   set_card_face_down_in_field
 } = require('../decks');
 const { log_action, log_system_text } = require('../log-and-replay');
+const { create_battle_replay, capture_battle_turn_snapshot } = require('../replay');
 const { use_consumable_item } = require('./items');
 const { recalculate_dynamic_monster_bonuses } = require('./monster-bonuses');
 const {
-  apply_armor_battle_effect,
-  consume_mahoraga_spell_counter,
+  apply_armor_battle_start,
+  activate_pending_ayuyu_choice,
+  apply_mahoraga_spell_ruler,
   record_alignment_created
 } = require('./monster-effects');
 const { get_card_cost, get_card_cost_bonus_sources, pay_card_cost, transmute_alignment } = require('../player-statistics');
@@ -46,7 +48,7 @@ function battle_phase(game) {
   if (game.battle_number === 1) {
     game.abode_deck = shuffle_array(create_card_deck(
       card_database.abodes,
-      GAME_RULES.ABODE_CARD_COPY_LIMIT
+      game.rules.abode_card_copy_limit
     ));
   }
   fill_abode(game);
@@ -55,13 +57,7 @@ function battle_phase(game) {
     player.battle_base_alignment = player.selected_monster
       ? player.selected_monster.alignment
       : null;
-    apply_armor_battle_effect(player);
-    if (player.selected_monster?.id === 'M010') {
-      log_action(game, player, 'MONSTER_ABILITY', {}, {
-        ability: 'ARMOR',
-        message: `Player ${player.name}'s Armor activated: damage events of 2 or more are reduced by 1.`
-      });
-    }
+    apply_armor_battle_start(game, player);
     player.monster_heart_cards = shuffle_array(player.monster_heart_cards);
   }
   game.next_battle_first_player_id = null;
@@ -88,6 +84,8 @@ function battle_phase(game) {
     'PHASE_TRANSITION',
     `Battle ${game.battle_number} begins. Player ${game.players[game.active_player_id].name} goes first.`
   );
+  create_battle_replay(game);
+  capture_battle_turn_snapshot(game);
 }
 
 function handle_battle_action(game, player_id, action, payload = {}) {
@@ -113,7 +111,7 @@ function handle_battle_action(game, player_id, action, payload = {}) {
       resumed
     );
   }
-  activate_pending_ayuyu_choice(game);
+  activate_pending_ayuyu_choice(game, request_monster_stat_choices);
   const active_player = game.players[game.active_player_id];
   if (active_player?.flags.automobile_overload_turn === game.current_battle_turn_number
       && game.pending_interaction === null) {
@@ -198,19 +196,6 @@ function perform_battle_action(game, player_id, action, payload = {}) {
   return failure('BATTLE_NOT_IMPLEMENTED', 'Battle action has not been implemented yet.');
 }
 
-function activate_pending_ayuyu_choice(game) {
-  if (game.pending_ayuyu_player_ids.length === 0
-      || game.pending_interaction?.continuation?.type === 'MONSTER_STAT_CHOICE') {
-    return;
-  }
-  if (game.pending_interaction !== null) {
-    game.pending_interaction_stack.push(game.pending_interaction);
-    game.pending_interaction = null;
-  }
-  const player_id = game.pending_ayuyu_player_ids.shift();
-  request_monster_stat_choices(game, player_id, 2, null);
-}
-
 function place_card(game, player_id, payload, destination) {
   const player = game.players[player_id];
   const { cardIndex: card_index } = payload;
@@ -231,7 +216,7 @@ function place_card(game, player_id, payload, destination) {
   }
   const { zoneIndex: zone_index, faceUp: face_up } = payload;
   if (!Number.isInteger(zone_index) || zone_index < 0
-      || zone_index >= GAME_RULES.FIELD_ZONE_COUNT
+      || zone_index >= game.rules.field_zone_count
       || player.field_card_slots[zone_index] !== null) {
     return failure('INVALID_FIELD_SLOT', 'Select an empty field slot.');
   }
@@ -253,7 +238,7 @@ function set_card(game, player, card_index, zone_index) {
 function activate_field_card(game, player_id, zone_index) {
   const player = game.players[player_id];
   if (!Number.isInteger(zone_index) || zone_index < 0
-      || zone_index >= GAME_RULES.FIELD_ZONE_COUNT || !player.field_card_slots[zone_index]) {
+      || zone_index >= game.rules.field_zone_count || !player.field_card_slots[zone_index]) {
     return failure('INVALID_FIELD_SLOT', 'Select a Field card to activate.');
   }
   const card = player.field_card_slots[zone_index];
@@ -280,9 +265,6 @@ function play_card(game, player_id, card, source) {
       break;
     case 'INSTANT':
       result = play_instant(game, player_id, card, source);
-      break;
-    case 'COUNTER':
-      result = play_counter(game, player_id, card, source);
       break;
     case 'TREASURE':
       result = play_treasure(game, player_id, card, source);
@@ -340,6 +322,7 @@ function play_attack(game, player_id, card, source) {
   if (begin_counter_response_window(game, player_id, 'CARD_PLAY', {
     type: 'RESUME_CARD_PLAY',
     player_id,
+    card_id: card.id,
     card_index: source.card_index,
     zone_index: source.zone_index,
     source,
@@ -438,6 +421,7 @@ function start_effect_card(game, player_id, card, source, payment, values = {}) 
   if (begin_counter_response_window(game, player_id, 'CARD_PLAY', {
     type: 'RESUME_CARD_PLAY',
     player_id,
+    card_id: card.id,
     card_index: source.card_index,
     zone_index: source.zone_index,
     source,
@@ -456,18 +440,14 @@ function start_effect_card(game, player_id, card, source, payment, values = {}) 
 
 function continue_effect_card(game, player_id, card, source, payment, values, declaration_type) {
   const player = game.players[player_id];
-  if (card.sub_type === 'SPELL'
-      && consume_mahoraga_spell_counter(player)) {
-    log_action(game, player, 'MONSTER_ABILITY', {}, {
-      ability: 'SPELL RULER',
-      message: `Player ${player.name}'s Mahoraga activated Spell Ruler for ${card.name}.`
-    });
-    const opponent_id = player_id === 'p1' ? 'p2' : 'p1';
-    const damage = resolve_damage(game, 'SPELL', player_id, opponent_id, {
-      amount: 1,
-      defer_battle_end: true,
-      damage_bonuses: []
-    }, []);
+  const mahoraga_damage = apply_mahoraga_spell_ruler(
+    game,
+    player,
+    card,
+    resolve_damage
+  );
+  if (mahoraga_damage !== null) {
+    const damage = mahoraga_damage;
     if (damage?.pending) {
       game.pending_interaction.continuation.mahoraga_spell = {
         player_id,
@@ -767,10 +747,6 @@ function resume_payment_resource_choice(game, player_id, choice_id) {
   return complete_played_card(game, player_id, card, context.source, result);
 }
 
-function play_counter() {
-  return failure('BATTLE_CARD_PLAY_NOT_IMPLEMENTED', 'Playing Counter cards is not implemented yet.');
-}
-
 function play_treasure(game, player_id, card, source) {
   const player = game.players[player_id];
   if (!has_implemented_treasure(card) || card.cost !== null) {
@@ -873,7 +849,7 @@ function play_geomancy(game, player_id, card, source) {
     return failure('BATTLE_CARD_PLAY_NOT_IMPLEMENTED', 'Playing this Geomancy is not implemented yet.');
   }
   if (!Number.isInteger(abode_index) || abode_index < 0
-      || abode_index >= GAME_RULES.CENTER_ABODE_COUNT
+      || abode_index >= game.rules.center_abode_count
       || game.center_abode_slots[abode_index] === null) {
     return failure('INVALID_ABODE_SLOT', 'Select a valid Abode.');
   }
@@ -897,7 +873,7 @@ function play_geomancy(game, player_id, card, source) {
 
 function end_turn(game, player_id) {
   const next_player_id = player_id === 'p1' ? 'p2' : 'p1';
-  const draw_count = get_battle_turn_draw_count(game.players[next_player_id]);
+  const draw_count = get_battle_turn_draw_count(game, game.players[next_player_id]);
   if (!Number.isInteger(draw_count) || draw_count < 0) {
     return failure('INVALID_BATTLE_DRAW_COUNT', 'Battle turn start draw count must be a non-negative integer.');
   }

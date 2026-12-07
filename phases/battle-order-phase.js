@@ -15,32 +15,57 @@ function battle_order_selection_phase(game) {
   game.battle_order_rolls = [];
   game.battle_order_choice_completed = false;
   game.next_battle_first_player_id = null;
-  game.battle_order_reason = 'ROLL_OFF';
 
-  let round = 1;
-  while (true) {
-    const rolls = {
-      round,
-      p1: roll_dice(GAME_RULES.DICE_BATTLE_ROLL_OFF),
-      p2: roll_dice(GAME_RULES.DICE_BATTLE_ROLL_OFF)
-    };
-    game.battle_order_rolls.push(rolls);
-    if (rolls.p1 === rolls.p2) {
+  if (game.battle_number === 0) {
+    game.battle_order_reason = 'ROLL_OFF';
+    let round = 1;
+    while (true) {
+      const rolls = {
+        round,
+        p1: roll_dice(GAME_RULES.DICE_BATTLE_ROLL_OFF),
+        p2: roll_dice(GAME_RULES.DICE_BATTLE_ROLL_OFF)
+      };
+      game.battle_order_rolls.push(rolls);
+      if (rolls.p1 === rolls.p2) {
+        log_system_text(
+          game,
+          'BATTLE_ROLL_OFF',
+          `Battle roll-off round ${round}: Player ${game.players.p1.name} rolled ${rolls.p1} and Player ${game.players.p2.name} rolled ${rolls.p2} on d${GAME_RULES.DICE_BATTLE_ROLL_OFF}. Tie; rerolling.`
+        );
+        round += 1;
+        continue;
+      }
+
+      game.battle_order_chooser_player_id = rolls.p1 > rolls.p2 ? 'p1' : 'p2';
+      const winner = game.players[game.battle_order_chooser_player_id];
       log_system_text(
         game,
         'BATTLE_ROLL_OFF',
-        `Battle roll-off round ${round}: Player ${game.players.p1.name} rolled ${rolls.p1} and Player ${game.players.p2.name} rolled ${rolls.p2} on d${GAME_RULES.DICE_BATTLE_ROLL_OFF}. Tie; rerolling.`
+        `Battle roll-off round ${round}: Player ${game.players.p1.name} rolled ${rolls.p1} and Player ${game.players.p2.name} rolled ${rolls.p2} on d${GAME_RULES.DICE_BATTLE_ROLL_OFF}. Player ${winner.name} chooses turn order.`
       );
-      round += 1;
-      continue;
+      return;
     }
-
-    game.battle_order_chooser_player_id = rolls.p1 > rolls.p2 ? 'p1' : 'p2';
-    const winner = game.players[game.battle_order_chooser_player_id];
+  } else if (game.previous_battle_loser_player_id !== null) {
+    game.battle_order_reason = 'LOSER_CHOICE';
+    game.battle_order_chooser_player_id = game.previous_battle_loser_player_id;
+    const loser = game.players[game.battle_order_chooser_player_id];
     log_system_text(
       game,
-      'BATTLE_ROLL_OFF',
-      `Battle roll-off round ${round}: Player ${game.players.p1.name} rolled ${rolls.p1} and Player ${game.players.p2.name} rolled ${rolls.p2} on d${GAME_RULES.DICE_BATTLE_ROLL_OFF}. Player ${winner.name} chooses turn order.`
+      'BATTLE_ORDER_SELECTION',
+      `Player ${loser.name} lost the previous battle and chooses the turn order for this battle.`
+    );
+    return;
+  } else {
+    game.battle_order_reason = 'DRAW_PREVIOUS_CHOOSER';
+    game.battle_order_chooser_player_id =
+      game.last_battle_order_chooser_player_id;
+    if (!['p1', 'p2'].includes(game.battle_order_chooser_player_id)) {
+      throw new Error('A drawn Battle requires a previous turn-order chooser.');
+    }
+    log_system_text(
+      game,
+      'BATTLE_ORDER_SELECTION',
+      `The previous Battle was a draw. Player ${game.players[game.battle_order_chooser_player_id].name} chooses turn order again.`
     );
     return;
   }
@@ -62,6 +87,7 @@ function handle_battle_order_action(game, player_id, action, payload = {}) {
 
   const opponent_id = player_id === 'p1' ? 'p2' : 'p1';
   game.next_battle_first_player_id = payload.go_first ? player_id : opponent_id;
+  game.last_battle_order_chooser_player_id = player_id;
   game.battle_order_choice_completed = true;
   log_system_text(
     game,

@@ -16,6 +16,8 @@ const {
   gain_exp,
   spend_exp,
   level_up,
+  validate_level_up_allocations,
+  apply_level_up_allocations,
   transmute_alignment
 } = require('../player-statistics');
 
@@ -86,7 +88,7 @@ function roll_off_for_raising_order(game) {
 function create_raising_decks(game) {
   game.river_deck = shuffle_array(create_card_deck(
     card_database.techs,
-    GAME_RULES.DECK_CARD_COPY_LIMIT
+    game.rules.deck_card_copy_limit
   ));
   fill_river(game);
 
@@ -94,7 +96,7 @@ function create_raising_decks(game) {
 
   game.item_deck = shuffle_array(create_card_deck(
     card_database.items,
-    GAME_RULES.ITEM_CARD_COPY_LIMIT
+    game.rules.item_card_copy_limit
   ));
   fill_item_market(game);
 }
@@ -104,13 +106,13 @@ function deal_initial_draft_pool_cards(game) {
     const player = game.players[player_id];
     player.draft_pool_cards = game.river_deck.splice(
       0,
-      GAME_RULES.RAISING_INITIAL_TECHS_DEALT
+      game.rules.raising_initial_techs_dealt
     );
   });
 }
 
 function fill_item_market(game, insertion_index = game.item_market_cards.length) {
-  const cards_needed = GAME_RULES.RAISING_MARKET_SIZE - game.item_market_cards.length;
+  const cards_needed = game.rules.raising_market_size - game.item_market_cards.length;
   if (cards_needed > 0) {
     const replacement_items = game.item_deck.splice(0, cards_needed);
     game.item_market_cards.splice(insertion_index, 0, ...replacement_items);
@@ -326,7 +328,7 @@ function draft_river(game, player_id, payload = {}) {
   player.draft_pool_cards.push(drafted_card);
   player.remaining_main_raising_actions -= 1;
 
-  const is_final_raising_round = game.current_raising_round_number >= GAME_RULES.RAISING_ROUNDS_PER_SEASON;
+  const is_final_raising_round = game.current_raising_round_number >= game.rules.raising_rounds_per_season;
 
   if (!is_final_raising_round) {
     fill_river(game, selected_index);
@@ -352,7 +354,7 @@ function draft_river(game, player_id, payload = {}) {
 
 function draft_discard_during_raising(game, player_id, payload = {}) {
   const player = game.players[player_id];
-  if (player.experience_points < GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD) {
+  if (player.experience_points < game.rules.xp_cost_draft_river_discard) {
     return failure('INSUFFICIENT_XP', 'Player does not have enough experience to draft from the discard pile.');
   }
   if (game.pending_interaction
@@ -364,7 +366,7 @@ function draft_discard_during_raising(game, player_id, payload = {}) {
   const result = draft_discard(game, player_id, payload);
   if (!result.success || !result.drafted_card) return result;
 
-  spend_exp(player, GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD);
+  spend_exp(player, game.rules.xp_cost_draft_river_discard);
   log_action(game, player, 'DRAFT_DISCARD', payload, {
     drafted_card: {
       id: result.drafted_card.id,
@@ -410,10 +412,10 @@ function buy_item(game, player_id, payload = {}) {
     );
   }
 
-  if (player.inventory_items.length >= GAME_RULES.MAX_INVENTORY_ITEMS) {
+  if (player.inventory_items.length >= game.rules.maximum_inventory_items) {
     return failure(
       'INVENTORY_FULL',
-      `Cannot carry more than ${GAME_RULES.MAX_INVENTORY_ITEMS} items.`
+      `Cannot carry more than ${game.rules.maximum_inventory_items} items.`
     );
   }
 
@@ -423,7 +425,7 @@ function buy_item(game, player_id, payload = {}) {
   purchased_item.is_public = true;
 
   apply_passive_item_bonus(player, purchased_item);
-  if (game.current_raising_round_number < GAME_RULES.RAISING_ROUNDS_PER_SEASON) {
+  if (game.current_raising_round_number < game.rules.raising_rounds_per_season) {
     fill_item_market(game, selected_index);
   }
 
@@ -469,28 +471,34 @@ function level_up_raising(game, player_id, payload = {}) {
     return failure('INVALID_PLAYER', 'Player not found.');
   }
 
-  const allowed_stats = ['power', 'resolve', 'speed', 'mana', 'faith', 'maximum_vitality'];
-  const stat = payload.stat;
-
-  if (!allowed_stats.includes(stat)) {
-    return failure('INVALID_LEVEL_UP_STAT', 'Invalid stat selected.');
-  }
-
-  if (player.experience_points < GAME_RULES.XP_COST_LEVEL_UP) {
+  const maximum = Math.floor(player.experience_points / game.rules.xp_cost_level_up);
+  if (maximum < 1) {
     return failure('INSUFFICIENT_XP', 'Not enough experience to level up.');
   }
 
-  level_up(game, player_id, stat);
-  player.experience_points -= GAME_RULES.XP_COST_LEVEL_UP;
+  const allocations = payload.allocations || (payload.stat ? { [payload.stat]: 1 } : null);
+  const validation = validate_level_up_allocations(allocations, maximum, 1);
+  if (!validation.success) {
+    return failure('INVALID_LEVEL_UP_ALLOCATION', validation.message);
+  }
 
-  log_action(game, player, 'LEVEL_UP', { ...payload, stat }, {
-    player_id: player.player_id,
-    stat
-  });
+  apply_level_up_allocations(game, player_id, allocations);
+  player.experience_points -= validation.total * game.rules.xp_cost_level_up;
+
+  for (const [stat, count] of Object.entries(allocations)) {
+    for (let index = 0; index < count; index += 1) {
+      log_action(game, player, 'LEVEL_UP', { ...payload, stat }, {
+        player_id: player.player_id,
+        stat
+      });
+    }
+  }
 
   return {
     success: true,
-    state_changed: true
+    state_changed: true,
+    allocations,
+    level_ups: validation.total
   };
 }
 
@@ -503,7 +511,7 @@ function transmute_alignment_during_raising(game, player_id, payload = {}) {
     return failure('INVALID_PLAYER', 'Player not found.');
   }
 
-  if (player.experience_points < GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT) {
+  if (player.experience_points < game.rules.xp_cost_transmutation_alignment) {
     return failure('INSUFFICIENT_XP', 'Not enough experience to transmute alignment.');
   }
 
@@ -516,12 +524,12 @@ function transmute_alignment_during_raising(game, player_id, payload = {}) {
     return result;
   }
 
-  spend_exp(player, GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT);
+  spend_exp(player, game.rules.xp_cost_transmutation_alignment);
 
   log_action(game, player, 'TRANSMUTE_ALIGNMENT_DURING_RAISING', { alignment }, {
     player_id: player.player_id,
     alignment,
-    exp_spent: GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT
+    exp_spent: game.rules.xp_cost_transmutation_alignment
   });
 
   return {
@@ -545,7 +553,7 @@ function transmute_monster_during_raising(game, player_id, payload = {}) {
     return failure('INVALID_ACTIVE_PLAYER', 'Only the active player can transmute their monster.');
   }
 
-  if (player.experience_points < GAME_RULES.XP_COST_TRANSMUTATION_FULL) {
+  if (player.experience_points < game.rules.xp_cost_transmutation_full) {
     return failure('INSUFFICIENT_XP', 'Not enough experience to transmute monster.');
   }
 
@@ -558,14 +566,14 @@ function transmute_monster_during_raising(game, player_id, payload = {}) {
     return result;
   }
 
-  spend_exp(player, GAME_RULES.XP_COST_TRANSMUTATION_FULL);
+  spend_exp(player, game.rules.xp_cost_transmutation_full);
 
   log_action(game, player, 'TRANSMUTE_MONSTER_DURING_RAISING', {
     monster: result.monster.name
   }, {
     player_id: player.player_id,
     monster: result.monster,
-    exp_spent: GAME_RULES.XP_COST_TRANSMUTATION_FULL
+    exp_spent: game.rules.xp_cost_transmutation_full
   });
 
   return {
@@ -698,13 +706,13 @@ function set_current_stats_from_monster(player) {
 }
 
 function advance_raising_round(game) {
-  if (game.current_raising_round_number < GAME_RULES.RAISING_ROUNDS_PER_SEASON) {
+  if (game.current_raising_round_number < game.rules.raising_rounds_per_season) {
     game.current_raising_round_number += 1;
     log_system_text(game, 'RAISING_ROUND_START', `Raising Round ${game.current_raising_round_number} begins.`);
     return;
   }
 
-  if (game.current_season_number < GAME_RULES.RAISING_SEASONS_COUNT) {
+  if (game.current_season_number < game.rules.raising_seasons_count) {
     game.current_season_number += 1;
     game.current_raising_round_number = 1;
     game.active_player_id = get_raising_season_starter(game);
@@ -762,32 +770,6 @@ function refresh_item_market(game) {
 }
 
 function finish_raising_phase(game) {
-  ['p1', 'p2'].forEach(player_id => {
-    const player = game.players[player_id];
-    player.deck_building_card_order = player.draft_pool_cards.map(card => card.instance_id);
-    const monster_statistics = player.selected_monster.stats;
-    player.stats.battle_base = {
-      power: Math.max(0, Number(monster_statistics.power) + player.stats.raising.power),
-      resolve: Math.max(0, Number(monster_statistics.resolve) + player.stats.raising.resolve),
-      speed: Math.max(0, Number(monster_statistics.speed) + player.stats.raising.speed),
-      mana: Math.max(0, Number(monster_statistics.mana) + player.stats.raising.mana),
-      faith: Math.max(0, Number(monster_statistics.faith) + player.stats.raising.faith),
-      vitality: Number(monster_statistics.vitality),
-      maximum_vitality: Math.max(0, player.selected_monster.stats.maximum_vitality
-        + Number(player.stats.raising.maximum_vitality))
-    };
-    player.stats.battle_base.vitality = Math.min(player.stats.battle_base.vitality, player.stats.battle_base.maximum_vitality);
-    player.stats.current = {
-      power: player.stats.battle_base.power,
-      resolve: player.stats.battle_base.resolve,
-      speed: player.stats.battle_base.speed,
-      mana: player.stats.battle_base.mana,
-      faith: player.stats.battle_base.faith,
-      vitality: player.stats.current.vitality,
-      maximum_vitality: player.stats.battle_base.maximum_vitality
-    };
-  });
-
   const transition_result = transition_to_phase(game, GAME_PHASES.DECK_BUILDING);
   if (!transition_result.success) return transition_result;
   log_system_text(game, 'PHASE_TRANSITION', 'Raising complete. Deck Building begins.');

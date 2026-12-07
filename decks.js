@@ -1,4 +1,3 @@
-const GAME_RULES = require('./constants');
 const card_database = require('./cards');
 const { log_action } = require('./log-and-replay');
 const { random_value } = require('./dice-helper');
@@ -45,7 +44,7 @@ function shuffle_array(array) {
 }
 
 function fill_river(game, insertion_index = game.river_cards.length) {
-  const cards_needed = GAME_RULES.RAISING_RIVER_SIZE - game.river_cards.length;
+  const cards_needed = game.rules.raising_river_size - game.river_cards.length;
   if (cards_needed > 0) {
     const replacement_cards = game.river_deck.splice(0, cards_needed);
     game.river_cards.splice(insertion_index, 0, ...replacement_cards);
@@ -105,6 +104,9 @@ function discard_tech(game, source) {
   } else {
     const cards = zone === 'HAND' ? game.players[player_id].hand_cards : game.players[player_id].monster_heart_cards;
     cards.splice(index, 1);
+  }
+  if (card.id === 'T034') {
+    delete card.chosen_alignment;
   }
   card.is_face_down = true;
   game.players[card.owner_id].reliquary_cards.push(card);
@@ -178,7 +180,7 @@ function draw_from_heart(
       player.monster_heart_cards.push(...reshuffled_cards);
 
       const vitality_before = player.stats.current.vitality;
-      decrease_vitality(player, GAME_RULES.DECKOUT_RESHUFFLE_VITALITY_PENALTY, game);
+      decrease_vitality(player, game.rules.deckout_reshuffle_vitality_penalty, game);
       log_action(game, player, 'DECKOUT_RESHUFFLE', {}, {
         vitality_lost: vitality_before - player.stats.current.vitality
       });

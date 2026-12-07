@@ -57,7 +57,6 @@ Mana  0
 Faith 0
 Speed 3
 Ability: Go Fish - Once per Turn, whenever an instance of WATER is created, Ayuyu gains +2^.  
-[[Buffed to +2, creating Water comes up way less often than you'd think. Keeping 1pt for future-proofing]]
 
 007 Horangi
 FOREST Align
@@ -128,7 +127,6 @@ Mana  2
 Faith 0
 Speed 1
 Ability: Feasts-on-Flames - Whenever Salamander takes Spell Damage, it gains +2^. 
-[[I think it is okay that this only procs on Spell Damage - it makes it into Jinzo. It's NOT 1pt, so either your opponent avoids using Spells, or you win. Buffed to +2.]] 
 
 014 Mo'ai
 MOUNTAIN Align
@@ -139,7 +137,6 @@ Mana  1
 Faith 1
 Speed 0
 Ability: Secrets of Mo'ai - Once per Turn, up to five times a Battle, and not if it did this last Turn; Mo'ai can Discard 1 from its Field and Set 1 from its Reliquary. 
-[[May need a clause that you can't activate the Set tech that Turn.]]
 
 015 Mimic
 METAL Align
@@ -160,7 +157,6 @@ Mana  0
 Faith 0
 Speed 2
 Ability: Tidal Rave - When Sea Creature Attacks, Terraform an Abode to Water. 
-[[Removed the clause that it takes damage if there isn't enough Water.]]
 
 017 Mushroomin
 FOREST Align
@@ -175,7 +171,6 @@ d1 - Opponent loses -2 health.
 d2 - Discard 1 from the opponent's Field (if able.) 
 d3 - Terraform an Abode.
 d4 - Opponent draws -1 less next turn.
-[[Mushroomin's kit has been retooled in exchange for activating on all types of damage.]]
 
 018 Wisp 
 FIRE Align
@@ -206,7 +201,6 @@ Mana  0
 Faith 0
 Speed 7
 Ability: Manual Transmission - Automobile gains +1 MANA for each individual card it draws. If Automobile has 5 or more Mana at any point, it immediately loses all MANA and an equal amount of health, and skips its next Turn.
-[[Cap has been made lower and changed effect slightly in case a future interaction allows it to reach 6 Mana on its opponent's Turn.]]
 
 021 Celestial Maiden
 CELESTIAL Align
@@ -217,4 +211,4 @@ Mana  3
 Faith 3
 Speed 0
 Ability: Infinite Mercy - All Attack Damage is reduced by -1. All Monsters heal +1 at the start of their Turns. 
-[[Celestial Align counts as +1 of every Align. Changed to reduce Attack Damage by -1, not reduce it to 1.]]
+[[Celestial Align counts as +1 of every Align.]]

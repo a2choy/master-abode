@@ -1,6 +1,7 @@
 const GAME_RULES = require('./constants');
 const card_database = require('./cards');
 const { create_card_deck, shuffle_array } = require('./decks');
+const { validate_game_options } = require('./game-options');
 
 const GAME_PHASES = Object.freeze({
   WAITING_FOR_PLAYERS: 'WAITING_FOR_PLAYERS',
@@ -9,17 +10,17 @@ const GAME_PHASES = Object.freeze({
   DECK_BUILDING: 'DECK_BUILDING',
   BATTLE_ORDER_SELECTION: 'BATTLE_ORDER_SELECTION',
   BATTLE: 'BATTLE',
-  BATTLE_RESULTS: 'BATTLE_RESULTS',
-  MATCH_COMPLETE: 'MATCH_COMPLETE'
+  BATTLE_RESULTS: 'BATTLE_RESULTS'
 });
 
-function create_player_state(player_id) {
+function create_player_state(player_id, field_zone_count = GAME_RULES.FIELD_ZONE_COUNT) {
   return {
     player_id,
     name: player_id === 'p1'
       ? GAME_RULES.DEFAULT_PLAYER_NAMES[0]
       : GAME_RULES.DEFAULT_PLAYER_NAMES[1],
     is_ready: false,
+    face_down_card_back_image: '/images/facedown/cardback_map_1.webp',
     selected_monster: null,
     battle_base_alignment: null,
     offered_monster_cards: [],
@@ -61,8 +62,8 @@ function create_player_state(player_id) {
       }
     },
     pending_work_reward: null,
-    gold_amount: GAME_RULES.RAISING_STARTING_GOLD,
-    experience_points: GAME_RULES.RAISING_STARTING_EXPERIENCE_POINTS,
+    gold_amount: 0,
+    experience_points: 0,
     deck_building_card_order: [],
     selected_heart_ids: [],
     monster_heart_cards: [],
@@ -71,7 +72,7 @@ function create_player_state(player_id) {
     hand_cards: [],
     inventory_items: [],
     reliquary_cards: [],
-    field_card_slots: Array(GAME_RULES.FIELD_ZONE_COUNT).fill(null),
+    field_card_slots: Array(field_zone_count).fill(null),
     remaining_main_raising_actions: 1,
     mulligan_available: false,
     bonuses: { //{id: string (which card caused this bonus), amount: number, remaining_uses: number | null, type: gain, cost}
@@ -117,25 +118,33 @@ function create_monster_deck() {
   return shuffle_array(monster_deck);
 }
 
-function create_game() {
+function create_game(game_option_overrides = {}) {
+  const options_validation = validate_game_options(game_option_overrides);
+  if (!options_validation.success) {
+    throw new Error(options_validation.message);
+  }
+  const rules = options_validation.options;
+  const rng_seed = Math.floor(Math.random() * 0x100000000) >>> 0;
   return {
+    rng_seed,
+    rng_state: rng_seed,
     current_phase: GAME_PHASES.MONSTER_SELECTION,
     active_player_id: null,
     rules: {
       alignments: [...GAME_RULES.ALIGNMENTS],
-      minimum_monster_heart_size: GAME_RULES.MIN_MONSTER_HEART_SIZE,
-      maximum_inventory_items: GAME_RULES.MAX_INVENTORY_ITEMS,
-      enable_battle_consumables: GAME_RULES.ENABLE_BATTLE_CONSUMABLES,
-      xp_cost_level_up: GAME_RULES.XP_COST_LEVEL_UP,
-      xp_cost_draft_river_discard: GAME_RULES.XP_COST_DRAFT_RIVER_DISCARD,
-      xp_cost_transmutation_full: GAME_RULES.XP_COST_TRANSMUTATION_FULL,
-      xp_cost_transmutation_alignment: GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT,
-      moai_max_activations_per_battle: GAME_RULES.MOAI_MAX_ACTIVATIONS_PER_BATTLE,
-      moai_min_turn_gap: GAME_RULES.MOAI_MIN_TURN_GAP
+      ...rules
     },
     players: {
-      p1: create_player_state('p1'),
-      p2: create_player_state('p2')
+      p1: {
+        ...create_player_state('p1', rules.field_zone_count),
+        gold_amount: rules.raising_starting_gold,
+        experience_points: rules.raising_starting_experience_points
+      },
+      p2: {
+        ...create_player_state('p2', rules.field_zone_count),
+        gold_amount: rules.raising_starting_gold,
+        experience_points: rules.raising_starting_experience_points
+      }
     },
     monster_card_database: card_database.monsters,
     monster_selection_deck: create_monster_deck(),
@@ -159,7 +168,7 @@ function create_game() {
     pending_mimic_player_ids: [],
     abode_deck: [],
     abode_discard_pile: [],
-    center_abode_slots: Array(GAME_RULES.CENTER_ABODE_COUNT).fill(null),
+    center_abode_slots: Array(rules.center_abode_count).fill(null),
     battle_order_reason: null,
     battle_order_rolls: [],
     next_battle_first_player_id: null,
@@ -168,12 +177,17 @@ function create_game() {
     bonus_draft_completed: false,
     last_battle_winner_player_id: null,
     last_battle_loser_player_id: null,
+    previous_battle_loser_player_id: null,
     battle_order_chooser_player_id: null,
+    last_battle_order_chooser_player_id: null,
     battle_order_choice_completed: false,
     pending_interaction: null,
     pending_interaction_stack: [],
     force_end_turn: false,
     initial_state_raising: null,
+    battle_replay: null,
+    battle_replay_series: [],
+    post_game_screen_unlocked: false,
     combat_log: [],
   };
 }

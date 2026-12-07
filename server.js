@@ -17,17 +17,37 @@ const { MonsterFanRefillError } = require('./phases/items');
 const { handle_deck_building_action } = require('./phases/deck-building-phase');
 const { handle_battle_order_action } = require('./phases/battle-order-phase');
 const { handle_battle_action } = require('./phases/battle-phase');
-const { handle_battle_results_action } = require('./phases/battle-results-phase');
+const { handle_post_game_action } = require('./post-game');
 const GAME_RULES = require('./constants');
 const {
   secret_monster_selection_phase,
   handle_secret_monster_selection_action
 } = require('./test-mode/monster-selection-phase');
 const { handle_secret_raising_action } = require('./test-mode/raising-phase');
-const { begin_roll_session, end_roll_session, MulliganPrompt, random_value } = require('./dice-helper');
+const {
+  begin_roll_session,
+  end_roll_session,
+  MulliganPrompt,
+  random_value,
+  set_active_random_game
+} = require('./dice-helper');
+const {
+  record_battle_replay_event,
+  create_battle_replay_session,
+  seek_battle_replay,
+  undo_battle_turn,
+  create_final_monster_export,
+  create_series_replay,
+  get_battle_replay_event_count
+} = require('./replay');
+const {
+  get_default_game_options,
+  validate_game_options
+} = require('./game-options');
 
 const default_room_code = 'room code';
 const rooms = new Map();
+const replay_sessions = new Map();
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -38,6 +58,9 @@ app.use(cors());
 app.get('/', (request, response) => {
   response.send('Monster Abode Backend is alive!');
 });
+app.get('/game-options', (request, response) => {
+  response.json(get_default_game_options());
+});
 
 function get_or_create_room(room_code) {
   let room = rooms.get(room_code);
@@ -45,6 +68,8 @@ function get_or_create_room(room_code) {
   if (!room) {
     room = {
       game: null,
+      game_options: get_default_game_options(),
+      game_options_locked: false,
       is_secret: GAME_RULES.SECRET_LEVEL_ENABLED && room_code === GAME_RULES.SECRET_LEVEL,
       connected_player_sockets: { p1: new Set(), p2: new Set() },
       player_names: { p1: null, p2: null }
@@ -61,7 +86,7 @@ function start_game_when_both_players_are_connected(room) {
 
   if (!both_players_are_connected || room.game) return;
 
-  room.game = create_game();
+  room.game = create_game(room.game_options);
   room.game.players.p1.name = room.player_names.p1;
   room.game.players.p2.name = room.player_names.p2;
   if (room.is_secret) {
@@ -82,6 +107,29 @@ function join_room(socket, request = {}) {
   }
 
   const room = get_or_create_room(room_code);
+  if (room.game && player_id === 'p1') {
+    socket.emit('join_error', {
+      message: 'Game options are locked after the game starts.'
+    });
+    return;
+  }
+  if (player_id === 'p1' && request.game_options != null
+      && !room.game_options_locked) {
+    const options_result = validate_game_options(request.game_options);
+    if (!options_result.success) {
+      socket.emit('join_error', { message: options_result.message });
+      return;
+    }
+    room.game_options = options_result.options;
+    room.game_options_locked = true;
+  } else if (player_id === 'p1' && request.game_options == null
+      && !room.game_options_locked) {
+    room.game_options = get_default_game_options();
+    room.game_options_locked = true;
+  } else if (player_id === 'p2' && !room.game_options_locked) {
+    room.game_options = get_default_game_options();
+    room.game_options_locked = true;
+  }
   const player_sockets = room.connected_player_sockets[player_id];
 
   if (player_sockets.size > 0 && !player_sockets.has(socket.id)) {
@@ -166,6 +214,15 @@ function handle_player_action(socket, request, acknowledge) {
   }
 
   let result;
+  const phase_before = room.game.current_phase;
+  if (phase_before === GAME_PHASES.BATTLE && request.action === 'UNDO_TURN') {
+    result = undo_battle_turn(room.game);
+    acknowledge_action(result);
+    if (result.success && result.state_changed) {
+      broadcast_room_state(socket.data.room_code);
+    }
+    return;
+  }
   try {
     result = route_action(room.game, socket.data.player_id, request, room.is_secret);
   } catch (error) {
@@ -179,6 +236,13 @@ function handle_player_action(socket, request, acknowledge) {
   acknowledge_action(result);
 
   if (result.success && result.state_changed) {
+    if (phase_before === GAME_PHASES.BATTLE) {
+      record_battle_replay_event(
+        room.game,
+        socket.data.player_id,
+        request
+      );
+    }
     broadcast_room_state(socket.data.room_code);
   }
 }
@@ -209,14 +273,19 @@ function route_action(game, player_id, request, is_secret = false) {
       replay.random_values, [...replay.choices, request.payload.choice]);
   }
 
-  const has_cube = Object.values(game.players).some(player => (
-    player.inventory_items.some(item => item.effect_type === 'REROLL_DICE')
-  ));
-  if (has_cube && (!game.pending_interaction || game.pending_interaction.type !== 'DRAFT_DISCARD')) {
-    const snapshot = JSON.parse(JSON.stringify(game));
-    return execute_roll_action(game, snapshot, player_id, request, is_secret, [], []);
+  set_active_random_game(game);
+  try {
+    const has_cube = Object.values(game.players).some(player => (
+      player.inventory_items.some(item => item.effect_type === 'REROLL_DICE')
+    ));
+    if (has_cube && (!game.pending_interaction || game.pending_interaction.type !== 'DRAFT_DISCARD')) {
+      const snapshot = JSON.parse(JSON.stringify(game));
+      return execute_roll_action(game, snapshot, player_id, request, is_secret, [], []);
+    }
+    return dispatch_action(game, player_id, request, is_secret);
+  } finally {
+    set_active_random_game(null);
   }
-  return dispatch_action(game, player_id, request, is_secret);
 }
 
 function execute_roll_action(game, snapshot, player_id, request, is_secret, random_values, choices) {
@@ -251,6 +320,26 @@ function dispatch_action(game, player_id, request, is_secret) {
   const action = request.action;
   const payload = request.payload || {};
 
+  if (action === 'SET_CARD_BACK') {
+    const card_back_images = {
+      FACEDOWN_TEAL: '/images/facedown/cardback_map_1.webp',
+      FACEDOWN_PINK: '/images/facedown/cardback_map_2.webp',
+      FACEDOWN_PURPLE: '/images/facedown/cardback_map_3.webp',
+      FACEDOWN_LIGHT_GREEN: '/images/facedown/cardback_map_4.webp'
+    };
+    const image = card_back_images[payload.color];
+    if (!image) {
+      return {
+        success: false,
+        state_changed: false,
+        error_code: 'INVALID_CARD_BACK',
+        message: 'Select a valid face-down card back.'
+      };
+    }
+    game.players[player_id].face_down_card_back_image = image;
+    return { success: true, state_changed: true };
+  }
+
   if (game.current_phase === GAME_PHASES.MONSTER_SELECTION) {
     if (is_secret) return handle_secret_monster_selection_action(game, player_id, action, payload);
     return handle_monster_selection_action(game, player_id, action, payload);
@@ -269,7 +358,7 @@ function dispatch_action(game, player_id, request, is_secret) {
     return handle_battle_action(game, player_id, action, payload);
   }
   if (game.current_phase === GAME_PHASES.BATTLE_RESULTS) {
-    return handle_battle_results_action(game, player_id, action, payload);
+    return handle_post_game_action(game, player_id, action);
   }
 
   return {
@@ -280,12 +369,94 @@ function dispatch_action(game, player_id, request, is_secret) {
   };
 }
 
+function send_replay_state(socket, session) {
+  socket.emit('replay_state_update', {
+    game: create_player_state_view(session.game, 'p1').game,
+    position: session.position,
+    event_count: get_battle_replay_event_count(session.replay)
+  });
+}
+
+function handle_load_replay(socket, replay_file, acknowledge) {
+    const acknowledge_action = typeof acknowledge === 'function' ? acknowledge : () => {};
+    try {
+      const session = create_battle_replay_session(replay_file);
+      replay_sessions.set(socket.id, session);
+      socket.data.player_id = 'p1';
+      send_replay_state(socket, session);
+      acknowledge_action({
+        success: true,
+        position: session.position,
+        event_count: get_battle_replay_event_count(session.replay)
+      });
+    } catch (error) {
+      acknowledge_action({ success: false, message: error.message });
+    }
+}
+
+function handle_seek_replay(socket, target_position, acknowledge) {
+    const acknowledge_action = typeof acknowledge === 'function' ? acknowledge : () => {};
+    const session = replay_sessions.get(socket.id);
+    if (!session) {
+      acknowledge_action({ success: false, message: 'Load a replay file first.' });
+      return;
+    }
+    try {
+      seek_battle_replay(session, target_position, (game, player_id, request) => (
+        route_action(game, player_id, request, false)
+      ));
+      send_replay_state(socket, session);
+      acknowledge_action({
+        success: true,
+        position: session.position,
+        event_count: get_battle_replay_event_count(session.replay)
+      });
+    } catch (error) {
+      acknowledge_action({ success: false, message: error.message });
+    }
+}
+
+function handle_download_replay(socket, acknowledge) {
+    const acknowledge_action = typeof acknowledge === 'function' ? acknowledge : () => {};
+    const room = rooms.get(socket.data.room_code);
+    if (!room?.game?.battle_replay) {
+      acknowledge_action({ success: false, message: 'No Battle replay is available.' });
+      return;
+    }
+    acknowledge_action({
+      success: true,
+      replay: create_series_replay(room.game)
+    });
+}
+
+function handle_download_monster(socket, acknowledge) {
+    const acknowledge_action = typeof acknowledge === 'function' ? acknowledge : () => {};
+    const room = rooms.get(socket.data.room_code);
+    if (!room?.game || room.game.current_phase !== GAME_PHASES.BATTLE_RESULTS) {
+      acknowledge_action({
+        success: false,
+        message: 'Monster download is only available after a Battle.'
+      });
+      return;
+    }
+    try {
+      acknowledge_action({
+        success: true,
+        monster_export: create_final_monster_export(
+          room.game,
+          socket.data.player_id
+        )
+      });
+    } catch (error) {
+      acknowledge_action({ success: false, message: error.message });
+    }
+}
+
 function send_state_to_socket(socket, room) {
   if (!room.game) {
     socket.emit('game_state_update', create_waiting_state_view(socket.data.player_id));
     return;
   }
-
   socket.emit(
     'game_state_update',
     { ...create_player_state_view(room.game, socket.data.player_id), is_secret: room.is_secret }
@@ -308,6 +479,7 @@ function broadcast_room_state(room_code) {
 }
 
 function handle_disconnect(socket) {
+  replay_sessions.delete(socket.id);
   const room = rooms.get(socket.data.room_code);
   const player_id = socket.data.player_id;
   if (!room?.connected_player_sockets[player_id]) return;
@@ -328,6 +500,18 @@ io.on('connection', socket => {
   socket.on('join_room', request => join_room(socket, request));
   socket.on('player_action', (request, acknowledge) => (
     handle_player_action(socket, request, acknowledge)
+  ));
+  socket.on('load_replay', (replay_file, acknowledge) => (
+    handle_load_replay(socket, replay_file, acknowledge)
+  ));
+  socket.on('seek_replay', (target_position, acknowledge) => (
+    handle_seek_replay(socket, target_position, acknowledge)
+  ));
+  socket.on('download_replay', acknowledge => (
+    handle_download_replay(socket, acknowledge)
+  ));
+  socket.on('download_monster', acknowledge => (
+    handle_download_monster(socket, acknowledge)
   ));
   socket.on('disconnect', () => handle_disconnect(socket));
 });

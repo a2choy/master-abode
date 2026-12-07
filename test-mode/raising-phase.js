@@ -24,8 +24,8 @@ function secret_raising_phase(game) {
   roll_off_for_raising_order(game);
   game.current_season_number = 1;
   game.current_raising_round_number = 1;
-  game.river_deck = shuffle_array(create_card_deck(card_database.techs, GAME_RULES.DECK_CARD_COPY_LIMIT));
-  game.item_deck = shuffle_array(create_card_deck(card_database.items, GAME_RULES.ITEM_CARD_COPY_LIMIT));
+  game.river_deck = shuffle_array(create_card_deck(card_database.techs, game.rules.deck_card_copy_limit));
+  game.item_deck = shuffle_array(create_card_deck(card_database.items, game.rules.item_card_copy_limit));
   game.river_cards = create_card_deck(card_database.techs, 1);
   game.item_market_cards = create_card_deck(card_database.items, 1);
   for (const player_id of ['p1', 'p2']) {
@@ -35,7 +35,11 @@ function secret_raising_phase(game) {
     player.stats.current = structuredClone(player.selected_monster.stats);
     player.stats.current.mana = GAME_RULES.SECRET_LEVEL_STARTING_RESOURCE;
     player.stats.current.faith = GAME_RULES.SECRET_LEVEL_STARTING_RESOURCE;
-    player.draft_pool_cards = game.river_deck.splice(0, GAME_RULES.RAISING_INITIAL_TECHS_DEALT);
+    player.selected_monster.stats.mana =
+      player.stats.current.mana - player.stats.raising.mana;
+    player.selected_monster.stats.faith =
+      player.stats.current.faith - player.stats.raising.faith;
+    player.draft_pool_cards = game.river_deck.splice(0, game.rules.raising_initial_techs_dealt);
   }
   log_system_text(game, 'RAISING_SEASON_START', 'Raising Season 1 begins.');
   log_system_text(game, 'RAISING_ROUND_START', 'Raising Round 1 begins.');
@@ -57,9 +61,8 @@ function set_test_stat(game, player, payload) {
     return failure('INVALID_STAT', 'Enter a whole number for a valid stat.');
   }
   player.stats.current[stat] = value;
-  player.selected_monster.stats[stat] = stat === 'vitality'
-    ? value
-    : value - player.stats.raising[stat];
+  const raising_stat = stat === 'vitality' ? 'maximum_vitality' : stat;
+  player.selected_monster.stats[stat] = value - player.stats.raising[raising_stat];
   log_system_text(game, 'TEST_STAT_SET', `Player ${player.name} set ${stat} to ${value}.`);
   return { success: true, state_changed: true };
 }
@@ -127,9 +130,9 @@ function end_secret_raising_turn(game, player_id) {
     `Player ${game.players[player_id].name} ended their Raising turn. Player ${game.players[game.active_player_id].name} is active.`
   );
   if (game.active_player_id === get_raising_season_starter(game)) {
-    if (game.current_raising_round_number < GAME_RULES.RAISING_ROUNDS_PER_SEASON) {
+    if (game.current_raising_round_number < game.rules.raising_rounds_per_season) {
       game.current_raising_round_number += 1;
-    } else if (game.current_season_number < GAME_RULES.RAISING_SEASONS_COUNT) {
+    } else if (game.current_season_number < game.rules.raising_seasons_count) {
       game.current_season_number += 1;
       game.current_raising_round_number = 1;
       game.active_player_id = get_raising_season_starter(game);
@@ -148,7 +151,7 @@ function end_secret_raising_turn(game, player_id) {
 }
 
 function transmute_secret_monster(game, player, payload) {
-  if (player.experience_points < GAME_RULES.XP_COST_TRANSMUTATION_FULL) {
+  if (player.experience_points < game.rules.xp_cost_transmutation_full) {
     return failure('INSUFFICIENT_XP', 'Not enough experience to transmute monster.');
   }
   const monster = card_database.monsters.find(candidate => candidate.id === payload.monster_id);
@@ -159,7 +162,7 @@ function transmute_secret_monster(game, player, payload) {
     player.stats.current[stat] = Math.max(0, monster.stats[stat] + player.stats.raising[stat]);
   }
   player.stats.current.vitality = player.stats.current.maximum_vitality - damage;
-  spend_exp(player, GAME_RULES.XP_COST_TRANSMUTATION_FULL);
+  spend_exp(player, game.rules.xp_cost_transmutation_full);
   log_action(game, player, 'TRANSMUTE_MONSTER_DURING_RAISING', payload, { monster });
   return { success: true, state_changed: true };
 }
@@ -204,17 +207,17 @@ function handle_secret_raising_action(game, player_id, action, payload = {}) {
   }
   if (action === 'LEVEL_UP') {
     if (!Object.hasOwn(player.stats.raising, payload.stat)) return failure('INVALID_LEVEL_UP_STAT', 'Invalid stat selected.');
-    if (player.experience_points < GAME_RULES.XP_COST_LEVEL_UP) return failure('INSUFFICIENT_XP', 'Not enough experience to level up.');
+    if (player.experience_points < game.rules.xp_cost_level_up) return failure('INSUFFICIENT_XP', 'Not enough experience to level up.');
     level_up(game, player_id, payload.stat);
-    spend_exp(player, GAME_RULES.XP_COST_LEVEL_UP);
+    spend_exp(player, game.rules.xp_cost_level_up);
     log_action(game, player, 'LEVEL_UP', payload, { stat: payload.stat });
     return { success: true, state_changed: true };
   }
   if (action === 'TRANSMUTE_ALIGNMENT_DURING_RAISING') {
-    if (player.experience_points < GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT) return failure('INSUFFICIENT_XP', 'Not enough experience to transmute alignment.');
+    if (player.experience_points < game.rules.xp_cost_transmutation_alignment) return failure('INSUFFICIENT_XP', 'Not enough experience to transmute alignment.');
     if (!GAME_RULES.ALIGNMENTS.includes(payload.alignment)) return failure('INVALID_ALIGNMENT', 'Invalid alignment selected.');
     player.selected_monster.alignment = payload.alignment;
-    spend_exp(player, GAME_RULES.XP_COST_TRANSMUTATION_ALIGNMENT);
+    spend_exp(player, game.rules.xp_cost_transmutation_alignment);
     log_action(game, player, action, payload, { alignment: payload.alignment });
     return { success: true, state_changed: true };
   }

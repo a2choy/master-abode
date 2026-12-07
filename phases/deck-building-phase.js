@@ -1,8 +1,10 @@
-const GAME_RULES = require('../constants');
 const { GAME_PHASES } = require('../game-state');
 const { transition_to_phase } = require('../phase-transitions');
 const { fill_river } = require('../decks');
-const { level_up } = require('../player-statistics');
+const {
+  validate_level_up_allocations,
+  apply_level_up_allocations
+} = require('../player-statistics');
 const { log_action } = require('../log-and-replay');
 const { log_system_text } = require('../log-and-replay');
 
@@ -72,7 +74,7 @@ function handle_deck_building_action(game, player_id, action, payload = {}) {
     return raising_action_handlers[action](game, player_id, payload);
   }
 
-  const minimum_size = GAME_RULES.MIN_MONSTER_HEART_SIZE;
+  const minimum_size = game.rules.minimum_monster_heart_size;
 
   function normalize_heart_and_sideboard() {
     if (Array.isArray(payload.heart) && Array.isArray(payload.sideboard)) {
@@ -154,6 +156,30 @@ function handle_deck_building_action(game, player_id, action, payload = {}) {
 
     const both_players_ready = game.players.p1.is_ready && game.players.p2.is_ready;
     if (both_players_ready) {
+      ['p1', 'p2'].forEach(finalize_player_id => {
+        const finalize_player = game.players[finalize_player_id];
+        finalize_player.deck_building_card_order = finalize_player.draft_pool_cards.map(card => card.instance_id);
+        const monster_statistics = finalize_player.selected_monster.stats;
+        finalize_player.stats.battle_base = {
+          power: Math.max(0, Number(monster_statistics.power) + finalize_player.stats.raising.power),
+          resolve: Math.max(0, Number(monster_statistics.resolve) + finalize_player.stats.raising.resolve),
+          speed: Math.max(0, Number(monster_statistics.speed) + finalize_player.stats.raising.speed),
+          mana: Math.max(0, Number(monster_statistics.mana) + finalize_player.stats.raising.mana),
+          faith: Math.max(0, Number(monster_statistics.faith) + finalize_player.stats.raising.faith),
+          vitality: Math.max(0, Number(monster_statistics.vitality) + finalize_player.stats.raising.maximum_vitality),
+          maximum_vitality: Math.max(0, finalize_player.selected_monster.stats.maximum_vitality
+            + Number(finalize_player.stats.raising.maximum_vitality))
+        };
+        finalize_player.stats.current = {
+          power: finalize_player.stats.battle_base.power,
+          resolve: finalize_player.stats.battle_base.resolve,
+          speed: finalize_player.stats.battle_base.speed,
+          mana: finalize_player.stats.battle_base.mana,
+          faith: finalize_player.stats.battle_base.faith,
+          vitality: finalize_player.stats.battle_base.vitality,
+          maximum_vitality: finalize_player.stats.battle_base.maximum_vitality
+        };
+      });
       const transition_result = transition_to_phase(game, GAME_PHASES.BATTLE_ORDER_SELECTION);
       if (!transition_result.success) return transition_result;
       const { battle_order_selection_phase } = require('./battle-order-phase');
@@ -218,14 +244,18 @@ function complete_bonus_level_up(game, player_id, payload) {
   if (player.inter_battle_level_up_completed) {
     return failure('BONUS_LEVEL_UP_COMPLETED', 'The bonus level-up has already been used.');
   }
-  if (!Object.hasOwn(player.stats.raising, payload.stat)) {
-    return failure('INVALID_LEVEL_UP_STAT', 'Select a valid stat to level up.');
+  const allocations = payload.allocations || (payload.stat ? { [payload.stat]: 1 } : null);
+  const validation = validate_level_up_allocations(allocations, 1, 1);
+  if (!validation.success) {
+    return failure('INVALID_LEVEL_UP_ALLOCATION', validation.message);
   }
 
-  level_up(game, player_id, payload.stat);
+  apply_level_up_allocations(game, player_id, allocations);
   player.inter_battle_level_up_completed = true;
-  log_action(game, player, 'BONUS_LEVEL_UP', payload, { stat: payload.stat });
-  return { success: true, state_changed: true, stat: payload.stat };
+  for (const [stat] of Object.entries(allocations).filter(([, count]) => count > 0)) {
+    log_action(game, player, 'BONUS_LEVEL_UP', payload, { stat });
+  }
+  return { success: true, state_changed: true, allocations };
 }
 
 module.exports = { deck_building_phase, handle_deck_building_action };

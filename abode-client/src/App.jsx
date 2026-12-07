@@ -8,6 +8,8 @@ import { CardTileGrid, GameCard } from './CardTiles.jsx';
 import PendingInteractionOverlay, { FieldCardActionPrompt } from './PendingInteractionOverlay.jsx';
 import SecretMonsterSelection from './test-mode/MonsterSelection.jsx';
 import { SecretMonsterStats, SecretRaisingCatalog, SecretRaisingActions } from './test-mode/Raising.jsx';
+import ReplayControls, { ReplayLoader } from './ReplayControls.jsx';
+import GameOptions from './GameOptions.jsx';
 
 const SOCKET_SERVER_URL = import.meta.env.DEV
   ? 'http://localhost:3001'
@@ -309,6 +311,109 @@ const ChoiceLabel = ({ label, icon }) => (
   </span>
 );
 
+const LevelUpAllocation = ({
+  title,
+  options,
+  currentStats,
+  maximumPoints,
+  requiredPoints = 0,
+  direction = 'up',
+  onSubmit,
+  onCancel = null
+}) => {
+  const [allocations, set_allocations] = useState(
+    Object.fromEntries(options.map(([, stat]) => [stat, 0]))
+  );
+  const allocated_points = Object.values(allocations)
+    .reduce((total, count) => total + count, 0);
+  const must_use_all = requiredPoints > 0;
+  const can_submit = must_use_all
+    ? allocated_points === requiredPoints
+    : allocated_points > 0 && allocated_points <= maximumPoints;
+  const change_allocation = (stat, delta) => {
+    set_allocations(current => {
+      const next_count = current[stat] + delta;
+      const current_total = Object.values(current)
+        .reduce((total, count) => total + count, 0);
+      const next_total = current_total - current[stat] + next_count;
+      if (next_count < 0 || next_total > maximumPoints) return current;
+      return { ...current, [stat]: next_count };
+    });
+  };
+
+  return (
+    <>
+      <strong>{title}</strong>
+      <div>
+        {allocated_points}/{must_use_all ? requiredPoints : maximumPoints}
+        {' '}{direction === 'up' ? 'Level Ups' : 'Level Downs'} allocated
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        {options.map(([label, stat]) => (
+          <div key={stat} style={{ display: 'grid', gridTemplateColumns: '1fr 42px 40px 40px', gap: '6px', alignItems: 'center' }}>
+            <div style={{ border: '1px solid black', padding: '10px', textAlign: 'center' }}>
+              <ChoiceLabel
+                label={label}
+                icon={`/images/icons/${stat === 'maximum_vitality' ? 'vitality' : stat}.png`}
+              />
+            </div>
+            <strong style={{
+              textAlign: 'center',
+              color: allocations[stat] > 0
+                ? direction === 'up'
+                  ? UI_COLORS.HP_HIGH
+                  : UI_COLORS.HP_LOW
+                : UI_COLORS.TEXT_DEFAULT
+            }}>
+              {currentStats[stat] + (direction === 'up'
+                ? allocations[stat]
+                : -allocations[stat])}
+            </strong>
+            <button
+              type="button"
+              aria-label={`Decrease ${label}`}
+              disabled={direction === 'up'
+                ? allocations[stat] === 0
+                : allocated_points >= maximumPoints || currentStats[stat] - allocations[stat] <= 0}
+              onClick={() => change_allocation(
+                stat,
+                direction === 'up' ? -1 : 1
+              )}
+              style={{ padding: '8px', border: '1px solid black', background: 'white' }}
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              aria-label={`Increase ${label}`}
+              disabled={direction === 'up'
+                ? allocated_points >= maximumPoints
+                : allocations[stat] === 0}
+              onClick={() => change_allocation(
+                stat,
+                direction === 'up' ? 1 : -1
+              )}
+              style={{ padding: '8px', border: '1px solid black', background: 'white' }}
+            >
+              ↑
+            </button>
+          </div>
+        ))}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginTop: '4px' }}>
+        {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
+        <button
+          type="button"
+          disabled={!can_submit}
+          onClick={() => onSubmit(allocations)}
+        >
+          Submit
+        </button>
+      </div>
+    </>
+  );
+};
+
 const BattleChoiceOverlay = ({ interaction, role, onSubmit }) => {
   const [selected, set_selected] = useState([]);
   if (interaction.player_id !== role) {
@@ -326,11 +431,35 @@ const BattleChoiceOverlay = ({ interaction, role, onSubmit }) => {
     );
   }
   if (interaction.number) return <BattleNumberChoice number={interaction.number} onSubmit={onSubmit} />;
+  if (interaction.presentation === 'LEVEL_UP_CHOICE') {
+    return (
+      <LevelUpAllocation
+        title={interaction.title}
+        options={interaction.options.map(option => [option.label, option.id])}
+        currentStats={interaction.level_up_stats}
+        maximumPoints={interaction.level_up_points}
+        requiredPoints={interaction.level_up_points}
+        onSubmit={allocations => onSubmit({ allocations })}
+      />
+    );
+  }
   const { minimum, maximum } = interaction.selection;
   if (interaction.presentation === 'COUNTER_CARDS') {
+    const getCounterText = () => {
+      if (interaction.counter_timing === 'DAMAGE' && interaction.options[0]) {
+        const option = interaction.options[0];
+        return `Taking ${option.damage_amount} damage from ${option.source_card_name}.`;
+      }
+      if (interaction.counter_timing === 'CARD_PLAY' && interaction.options[0]) {
+        const option = interaction.options[0];
+        return `${option.source_card_name} was activated.`;
+      }
+      return '';
+    };
     return (
       <>
         <strong>{interaction.title}</strong>
+        {getCounterText() && <div>{getCounterText()}</div>}
         <CardTileGrid
           cards={interaction.options.map(option => ({
             key: option.id,
@@ -435,9 +564,15 @@ const RaisingChoiceOverlay = ({
 const BattleOrderSelectionOverlay = ({ game, role, on_submit }) => {
   const [go_first, set_go_first] = useState(null);
   const is_chooser = game.battle_order_chooser_player_id === role;
+  const is_loser_choice = game.battle_order_reason === 'LOSER_CHOICE';
+  const is_draw_choice = game.battle_order_reason === 'DRAW_PREVIOUS_CHOOSER';
   return (
     <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.96)', zIndex: 3000, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
-      <h2>BATTLE ORDER ROLL-OFF</h2>
+      <h2>{is_loser_choice
+        ? 'LOSER OF THE PREVIOUS ROUND CHOOSES TURN ORDER'
+        : is_draw_choice
+          ? 'PREVIOUS TURN ORDER CHOOSER'
+          : 'BATTLE ORDER ROLL-OFF'}</h2>
       {(game.battle_order_rolls || []).map(result => (
         <div key={result.round}>
           Roll {result.round}: Player 1 rolled {result.p1}; Player 2 rolled {result.p2}
@@ -445,7 +580,11 @@ const BattleOrderSelectionOverlay = ({ game, role, on_submit }) => {
       ))}
       {is_chooser ? (
         <>
-          <strong>YOU WON THE ROLL-OFF. CHOOSE YOUR TURN ORDER.</strong>
+          <strong>{is_loser_choice
+            ? 'YOU LOST THE PREVIOUS ROUND. CHOOSE YOUR TURN ORDER.'
+            : is_draw_choice
+              ? 'CHOOSE YOUR TURN ORDER.'
+              : 'YOU WON THE ROLL-OFF. CHOOSE YOUR TURN ORDER.'}</strong>
           {[true, false].map(choice => (
             <button key={String(choice)} type="button" aria-pressed={go_first === choice}
               onClick={() => set_go_first(choice)}
@@ -457,7 +596,11 @@ const BattleOrderSelectionOverlay = ({ game, role, on_submit }) => {
             onClick={() => on_submit({ go_first })}>SUBMIT</button>
         </>
       ) : (
-        <strong>WAITING FOR THE ROLL-OFF WINNER TO CHOOSE TURN ORDER...</strong>
+        <strong>{is_loser_choice
+          ? 'WAITING FOR THE LOSER OF THE PREVIOUS ROUND TO CHOOSE TURN ORDER...'
+          : is_draw_choice
+            ? 'WAITING FOR THE PREVIOUS TURN ORDER CHOOSER...'
+            : 'WAITING FOR THE ROLL-OFF WINNER TO CHOOSE TURN ORDER...'}</strong>
       )}
     </div>
   );
@@ -531,13 +674,15 @@ const DeckBuildingOverlay = ({
   onDraftFreeplayCard,
   onEndFreeplayTurn,
   onFinishFreeplayDraft,
-  monsterPanel
+  monsterPanel,
+  playerStatus
 }) => {
   const [selectedCardIds, setSelectedCardIds] = useState(() => new Set(initialHeartIds));
 
   if (isReady) return (
-    <div style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(255,255,255,0.9)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', backgroundColor: 'rgba(255,255,255,0.97)', zIndex: 2000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
       <h2>Waiting for opponent to construct Heart...</h2>
+      <div style={{ position: 'absolute', left: 0, right: 0, bottom: '10px', textAlign: 'center', fontSize: '12px' }}>{playerStatus}</div>
     </div>
   );
 
@@ -563,7 +708,7 @@ const DeckBuildingOverlay = ({
   const selectedCount = draftCards.filter(entry => selectedCardIds.has(entry.key)).length;
 
   return (
-    <div style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(255,255,255,0.97)', zIndex: 2000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', overflowY: 'auto', padding: '10px', boxSizing: 'border-box' }}>
+    <div style={{ position: 'fixed', inset: 0, width: '100vw', height: '100dvh', backgroundColor: 'rgba(255,255,255,0.97)', zIndex: 2000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', overflowY: 'auto', padding: '10px', boxSizing: 'border-box' }}>
       <h2 style={{ margin: '8px 0' }}>{freeplayDraftMode ? 'FREEPLAY: BUILD YOUR DECK AND DRAFT' : 'CONSTRUCT YOUR MONSTER HEART'}</h2>
       {freeplayDraftMode && (
         <div style={{ width: '94%', maxHeight: '32vh', overflowY: 'auto', border: '1px solid black', padding: '6px', boxSizing: 'border-box' }}>
@@ -632,6 +777,7 @@ const DeckBuildingOverlay = ({
           </>
         )}
       />
+      <div style={{ position: 'sticky', bottom: 0, width: '100%', marginTop: '12px', padding: '8px 0', backgroundColor: 'rgba(255,255,255,0.97)', textAlign: 'center', fontSize: '12px' }}>{playerStatus}</div>
     </div>
   );
 };
@@ -702,8 +848,15 @@ export default function App() {
   const [item_draft, set_item_draft] = useState(null);
   const [showTransmute, setShowTransmute] = useState(false);
   const [resetStatus, setResetStatus] = useState('');
+  const [show_undo_turn_popup, set_show_undo_turn_popup] = useState(false);
+  const [show_card_back_options, set_show_card_back_options] = useState(false);
   const [actionError, setActionError] = useState('');
   const [selected_river_indices, set_selected_river_indices] = useState([]);
+  const [is_replay, set_is_replay] = useState(false);
+  const [replay_position, set_replay_position] = useState(0);
+  const [replay_event_count, set_replay_event_count] = useState(0);
+  const [game_options, set_game_options] = useState(null);
+  const [show_game_options, set_show_game_options] = useState(false);
 
   useEffect(() => {
     const newSocket = io(SOCKET_SERVER_URL);
@@ -711,6 +864,14 @@ export default function App() {
     newSocket.on('game_state_update', (newState) => {
       setGameState(newState.game);
       set_is_secret(newState.is_secret === true);
+      setGmSelectedCard(null);
+    });
+    newSocket.on('replay_state_update', (newState) => {
+      setGameState(newState.game);
+      set_is_replay(true);
+      setSelectedRole('p1');
+      set_replay_position(newState.position);
+      set_replay_event_count(newState.event_count);
       setGmSelectedCard(null);
     });
     newSocket.on('connect_error', () => setActionError('Could not connect to the game server.'));
@@ -731,6 +892,7 @@ export default function App() {
   }, [gameState?.pending_interaction?.type, gameState?.pending_interaction?.player_id]);
 
   const joinRoom = (selectedRole) => {
+    set_is_replay(false);
     if (!socket?.connected) {
       setActionError('Not connected to the game server.');
       return;
@@ -744,11 +906,15 @@ export default function App() {
     socket.emit('join_room', {
       roomCode: normalizedRoomCode,
       role: selectedRole,
-      player_name: normalizedPlayerName
+      player_name: normalizedPlayerName,
+      ...(selectedRole === 'p1' && game_options !== null
+        ? { game_options }
+        : {})
     });
   };
 
   const sendAction = (action, payload = {}) => {
+    if (is_replay) return;
     if (!socket?.connected) {
       setActionError('Not connected to the game server.');
       return;
@@ -782,6 +948,46 @@ export default function App() {
     );
   };
 
+  const downloadReplay = () => {
+    socket.timeout(5000).emit('download_replay', (error, response) => {
+      if (error || !response?.success) {
+        setActionError(error?.message || response?.message || 'Could not download replay.');
+        return;
+      }
+      const blob = new Blob(
+        [JSON.stringify(response.replay, null, 2)],
+        { type: 'application/json' }
+      );
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `master-abode-replay-battle-${response.replay.battle_number}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    });
+  };
+
+  const downloadMonster = () => {
+    socket.timeout(5000).emit('download_monster', (error, response) => {
+      if (error || !response?.success) {
+        setActionError(error?.message || response?.message || 'Could not download Monster.');
+        return;
+      }
+      const blob = new Blob(
+        [JSON.stringify(response.monster_export, null, 2)],
+        { type: 'application/json' }
+      );
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${response.monster_export.selected_monster.name
+        .toLowerCase()
+        .replaceAll(' ', '-')}-build.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    });
+  };
+
   const resetGame = () => sendConfirmedAction(
     'RESET_GAME',
     'Start a new game in this room? Both players will return to monster selection.',
@@ -790,13 +996,25 @@ export default function App() {
     'Reset was not acknowledged. Restart the game server and try again.'
   );
 
-  const undoTurn = () => sendConfirmedAction(
-    'UNDO_TURN',
-    'Undo this turn and restore the game to its start-of-turn state?',
-    'Undoing turn...',
-    'Turn restored. You can replay it now.',
-    'Undo was not acknowledged. Check that the game server is running.'
-  );
+  const confirmUndoTurn = () => {
+    set_show_undo_turn_popup(false);
+    setResetStatus('Undoing turn...');
+    socket.timeout(5000).emit(
+      'player_action',
+      { roomCode, role, action: 'UNDO_TURN', payload: {} },
+      (error, response) => {
+        if (error) {
+          setResetStatus('Undo was not acknowledged. Check that the game server is running.');
+        } else if (!response?.success) {
+          setResetStatus(response?.message || 'Undo failed.');
+        } else {
+          setResetStatus('Turn restored. You can replay it now.');
+        }
+      }
+    );
+  };
+
+  const undoTurn = () => set_show_undo_turn_popup(true);
 
   const handleCardClick = (path, index, card, defaultAction) => {
     if (gmMode && card) {
@@ -820,6 +1038,20 @@ export default function App() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'monospace' }}>
         <h1>MONSTER ABODE</h1>
+        <button
+          type="button"
+          onClick={() => set_show_game_options(current => !current)}
+          style={{ border: '1px solid black', padding: '5px', marginBottom: '10px' }}
+        >
+          {show_game_options ? 'Hide Player 1 Game Options' : 'Player 1 Game Options'}
+        </button>
+        {show_game_options && (
+          <GameOptions
+            socket_url={SOCKET_SERVER_URL}
+            value={game_options}
+            onChange={set_game_options}
+          />
+        )}
         <input
           style={{ padding: '5px', border: '1px solid black', marginBottom: '10px', width: '220px' }}
           placeholder="Enter Room Code"
@@ -836,11 +1068,25 @@ export default function App() {
           <button style={{ border: '1px solid black', padding: '5px', cursor: 'pointer' }} onClick={() => joinRoom('p1')}>Player 1</button>
           <button style={{ border: '1px solid black', padding: '5px', cursor: 'pointer' }} onClick={() => joinRoom('p2')}>Player 2</button>
         </div>
+        <div style={{ marginTop: '16px' }}>
+          <ReplayLoader
+            socket={socket}
+            onLoaded={result => {
+              set_is_replay(true);
+              setSelectedRole('p1');
+              set_replay_position(result.position);
+              set_replay_event_count(result.event_count);
+              setActionError('');
+            }}
+            onError={setActionError}
+          />
+        </div>
+        {actionError && <div style={{ color: 'red', marginTop: '10px' }}>{actionError}</div>}
       </div>
     );
   }
 
-  const isMyTurn = gameState.active_player_id === role;
+  const isMyTurn = !is_replay && gameState.active_player_id === role;
   const myState = gameState.players[role];
   const oppRole = role === 'p1' ? 'p2' : 'p1';
   const oppState = gameState.players[oppRole];
@@ -918,6 +1164,66 @@ export default function App() {
         </div>
       )}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', position: 'relative' }}>
+        {show_undo_turn_popup && (
+          <div
+            onClick={() => set_show_undo_turn_popup(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(0,0,0,0.75)',
+              zIndex: 7000,
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'center'
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Undo Turn"
+              onClick={event => event.stopPropagation()}
+              style={{
+                background: 'white',
+                border: '2px solid black',
+                padding: '24px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+                width: '320px',
+                maxWidth: '90vw',
+                textAlign: 'center'
+              }}
+            >
+              <strong>UNDO TURN</strong>
+              <span>Restore the game to this turn's start?</span>
+              <button
+                type="button"
+                onClick={confirmUndoTurn}
+                style={{
+                  background: 'white',
+                  border: '4px solid black',
+                  padding: '10px',
+                  cursor: 'pointer',
+                  fontWeight: 'bold'
+                }}
+              >
+                UNDO TURN
+              </button>
+            </div>
+          </div>
+        )}
+        {is_replay && (
+          <ReplayControls
+            socket={socket}
+            position={replay_position}
+            event_count={replay_event_count}
+            onPositionChange={(next_position, event_count) => {
+              set_replay_position(next_position);
+              set_replay_event_count(event_count);
+            }}
+            onError={setActionError}
+          />
+        )}
         
         {/* OVERLAYS */}
         {raising_choice && (
@@ -928,31 +1234,60 @@ export default function App() {
             && gameState.bonus_draft_player_id === role
             && raising_choice.type === 'bonus_level_up')
         ) && (
-          <RaisingChoiceOverlay
-            title={['level_up', 'bonus_level_up'].includes(raising_choice.type) ? 'Level Up'
-              : raising_choice.type === 'level_down' ? 'Level Down' : 'New Alignment'}
-            options={raising_choice.type !== 'alignment'
-              ? [['Power', 'power'], ['Resolve', 'resolve'], ['Vitality', 'maximum_vitality'],
-                ['Mana', 'mana'], ['Faith', 'faith'], ['Speed', 'speed']]
-                .map(([label, stat]) => [label, stat,
-                  raising_choice.type === 'level_down' && myState.stats.current[stat] <= 0])
-              : gameState.rules.alignments.map(alignment => (
-                [alignment.charAt(0) + alignment.slice(1).toLowerCase(), alignment]
-              ))}
-            fixed_width={['level_up', 'bonus_level_up'].includes(raising_choice.type)}
-            icon_kind={raising_choice.type === 'alignment'
-              ? 'ALIGNMENT'
-              : ['level_up', 'bonus_level_up'].includes(raising_choice.type)
-                ? 'LEVEL_UP'
-                : null}
-            on_close={() => set_raising_choice(null)} on_submit={value => {
-              if (raising_choice.item_index !== undefined) {
-                sendAction('USE_ITEM', { index: raising_choice.item_index, stat: value });
-              } else if (raising_choice.type === 'level_up'
-                  || raising_choice.type === 'bonus_level_up') sendAction('LEVEL_UP', { stat: value });
-              else sendAction('TRANSMUTE_ALIGNMENT_DURING_RAISING', { alignment: value });
-              set_raising_choice(null);
-            }} />
+          (['level_up', 'bonus_level_up', 'level_down'].includes(raising_choice.type) ? (
+            <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 4000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+              <div role="dialog" aria-modal="true" aria-label="Level Up"
+                style={{ background: 'white', padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px', width: '420px', maxWidth: '90vw', maxHeight: '90vh', overflowY: 'auto', boxSizing: 'border-box' }}>
+                <LevelUpAllocation
+                  title={raising_choice.type === 'bonus_level_up'
+                    ? 'Bonus Level Up'
+                    : raising_choice.type === 'level_down'
+                      ? 'Level Down'
+                      : 'Level Up'}
+                  options={[
+                    ['Power', 'power'],
+                    ['Resolve', 'resolve'],
+                    ['Vitality', 'maximum_vitality'],
+                    ['Mana', 'mana'],
+                    ['Faith', 'faith'],
+                    ['Speed', 'speed']
+                  ]}
+                  currentStats={myState.stats.current}
+                  direction={raising_choice.type === 'level_down' ? 'down' : 'up'}
+                  maximumPoints={raising_choice.type === 'bonus_level_up'
+                    || raising_choice.item_index !== undefined
+                    ? 1
+                    : Math.floor(myState.experience_points / gameState.rules.xp_cost_level_up)}
+                  requiredPoints={raising_choice.type === 'bonus_level_up'
+                    || raising_choice.item_index !== undefined
+                    ? 1
+                    : 0}
+                  onCancel={() => set_raising_choice(null)}
+                  onSubmit={allocations => {
+                    if (raising_choice.item_index !== undefined) {
+                      sendAction('USE_ITEM', { index: raising_choice.item_index, allocations });
+                    } else {
+                      sendAction('LEVEL_UP', { allocations });
+                    }
+                    set_raising_choice(null);
+                  }}
+                />
+              </div>
+            </div>
+          ) : (
+            <RaisingChoiceOverlay
+              title="New Alignment"
+              options={gameState.rules.alignments.map(alignment => (
+                  [alignment.charAt(0) + alignment.slice(1).toLowerCase(), alignment]
+                ))}
+              icon_kind="ALIGNMENT"
+              on_close={() => set_raising_choice(null)}
+              on_submit={value => {
+                sendAction('TRANSMUTE_ALIGNMENT_DURING_RAISING', { alignment: value });
+                set_raising_choice(null);
+              }}
+            />
+          ))
         )}
         {gameState.current_phase === 'MONSTER_SELECTION' && is_secret && (
           <SecretMonsterSelection
@@ -1013,6 +1348,11 @@ export default function App() {
               ? `FREEPLAY:${gameState.battle_number || 0}`
               : `${gameState.deck_building_mode || 'INITIAL'}:${gameState.battle_number || 0}:${myState.selected_heart_ids.join(',')}`}
             draftPool={myState.draft_pool_cards}
+            playerStatus={
+              <>
+                <strong>YOU</strong> | G: {myState.gold_amount} | XP: {myState.experience_points} | Vitality: {renderVitality(myState.stats.current)}
+              </>
+            }
             monsterPanel={(
               <>
                 <MonsterStatsPanel player={myState} gmMode={gmMode} />
@@ -1086,18 +1426,6 @@ export default function App() {
             on_submit={payload => sendAction('CHOOSE_BATTLE_ORDER', payload)} />
         )}
 
-        {gameState.current_phase === 'MATCH_COMPLETE' && (
-          <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.96)', zIndex: 3000, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
-            <h2>Player {gameState.match_winner_player_id === 'p1' ? '1' : '2'} won the match!</h2>
-            <div>Final score: {gameState.match_wins_by_player_id.p1}–{gameState.match_wins_by_player_id.p2}</div>
-            {role === gameState.match_winner_player_id ? (
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button onClick={() => sendAction('CONTINUE_FREEPLAY')}>Continue playing</button>
-                <button onClick={() => sendAction('RESET_GAME')}>Start a new game</button>
-              </div>
-            ) : <strong>Waiting for the winner to choose what happens next...</strong>}
-          </div>
-        )}
         {gameState.current_phase === 'BATTLE_RESULTS' && (
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,0.96)', zIndex: 3000, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '12px' }}>
             {gameState.last_battle_winner_player_id ? (
@@ -1106,12 +1434,15 @@ export default function App() {
                 {gameState.players[gameState.last_battle_loser_player_id].name}!
               </h2>
             ) : <h2>Battle Draw!</h2>}
-            <div>Score: {gameState.match_wins_by_player_id.p1}–{gameState.match_wins_by_player_id.p2}</div>
-            {gameState.match_winner_player_id ? (
-              <button onClick={() => sendAction('END_GAME')}>END GAME</button>
-            ) : (
-              <button onClick={() => sendAction('CONTINUE')}>CONTINUE</button>
-            )}
+            <div>Score: {gameState.match_wins_by_player_id.p1}-{gameState.match_wins_by_player_id.p2}</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'stretch' }}>
+              <button onClick={downloadReplay}>DOWNLOAD REPLAY</button>
+              <button onClick={downloadMonster}>DOWNLOAD MONSTER</button>
+            </div>
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button onClick={() => sendAction('CONTINUE')}>CONTINUE GAME</button>
+              <button onClick={() => sendAction('NEW_GAME')}>NEW GAME</button>
+            </div>
           </div>
         )}
 
@@ -1121,8 +1452,10 @@ export default function App() {
             <div style={{ background: 'white', padding: '24px', display: 'flex', flexDirection: 'column', gap: '12px',
               ...(gameState.pending_interaction.presentation === 'CARD_TILES'
                 ? { width: 'min(700px, 90vw)', boxSizing: 'border-box' }
-                : ['ALIGNMENT_CHOICE', 'LEVEL_UP_CHOICE'].includes(gameState.pending_interaction.presentation)
+                : ['ALIGNMENT_CHOICE'].includes(gameState.pending_interaction.presentation)
                   ? { width: '240px', boxSizing: 'border-box' }
+                  : gameState.pending_interaction.presentation === 'LEVEL_UP_CHOICE'
+                    ? { width: '420px', maxWidth: '90vw', boxSizing: 'border-box' }
                   : {}) }}>
               <BattleChoiceOverlay
                 key={JSON.stringify([gameState.pending_interaction.player_id, gameState.pending_interaction.options,
@@ -1238,36 +1571,67 @@ export default function App() {
             {actionError && <div role="alert" style={{ color: UI_COLORS.HP_LOW, fontWeight: 'bold' }}>{actionError}</div>}
           </div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-            <select
-              aria-label="Choose face-down card color"
-              value={selectedCardBack.key}
-              onChange={event => sendAction('SET_CARD_BACK', { color: event.target.value })}
-              style={{
-                width: '28px',
-                height: '24px',
-                padding: 0,
-                border: '1px solid black',
-                backgroundColor: UI_COLORS[selectedCardBack.key],
-                color: 'transparent',
-                cursor: 'pointer'
-              }}
-            >
-              {FACE_DOWN_CARD_BACK_OPTIONS.map(option => (
-                <option
-                  key={option.key}
-                  value={option.key}
-                  aria-label={option.key.replace('FACEDOWN_', '').replace('_', ' ')}
-                  style={{ backgroundColor: UI_COLORS[option.key] }}
-                />
-              ))}
-            </select>
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                aria-label="Choose face-down card color"
+                aria-expanded={show_card_back_options}
+                onClick={() => set_show_card_back_options(
+                  current => !current
+                )}
+                style={{
+                  width: '28px',
+                  height: '24px',
+                  padding: 0,
+                  border: '1px solid black',
+                  backgroundColor: UI_COLORS[selectedCardBack.key],
+                  cursor: 'pointer'
+                }}
+              />
+              {show_card_back_options && (
+                <div style={{
+                  position: 'absolute',
+                  top: '28px',
+                  right: 0,
+                  zIndex: 7000,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                  padding: '2px',
+                  border: '1px solid black',
+                  background: 'white'
+                }}>
+                  {FACE_DOWN_CARD_BACK_OPTIONS.map(option => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      aria-label={option.key
+                        .replace('FACEDOWN_', '')
+                        .replaceAll('_', ' ')}
+                      onClick={() => {
+                        sendAction('SET_CARD_BACK', { color: option.key });
+                        set_show_card_back_options(false);
+                      }}
+                      style={{
+                        width: '28px',
+                        height: '24px',
+                        padding: 0,
+                        border: selectedCardBack.key === option.key
+                          ? '2px solid black'
+                          : '1px solid white',
+                        backgroundColor: UI_COLORS[option.key],
+                        cursor: 'pointer'
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
             <span style={{ fontWeight: 'bold' }}>
               {gameState.current_phase === 'BATTLE_ORDER_SELECTION'
                 ? (gameState.battle_order_chooser_player_id === role ? 'YOUR CHOICE' : 'WAITING FOR ORDER CHOICE')
                 : gameState.current_phase === 'BATTLE_RESULTS'
                   ? 'BATTLE COMPLETE'
-                : gameState.current_phase === 'MATCH_COMPLETE'
-                  ? (gameState.match_winner_player_id === role ? 'MATCH WINNER' : 'MATCH COMPLETE')
                   : isMyTurn ? 'YOUR TURN' : "OPPONENT'S TURN"}
             </span>
             {['RAISING', 'BATTLE'].includes(gameState.current_phase) && (
@@ -1279,7 +1643,7 @@ export default function App() {
               </button>
             )}
             {role === 'p1'
-              && !['BATTLE_RESULTS', 'MATCH_COMPLETE'].includes(gameState.current_phase) && (
+              && gameState.current_phase !== 'BATTLE_RESULTS' && (
               <button
                 style={{ border: '1px solid #991b1b', padding: '5px', color: '#991b1b' }}
                 onClick={resetGame}
@@ -1316,7 +1680,7 @@ export default function App() {
                     key={idx}
                     card={card}
                     isFaceDown
-                    faceDownImage={oppState.faceDownCardBackImage}
+                    faceDownImage={oppState.face_down_card_back_image}
                     gmMode={gmMode}
                                       />
                 ))}
@@ -1343,12 +1707,12 @@ export default function App() {
             }}>
               {gameState.current_phase === 'RAISING' 
                 ? oppState.draft_pool_cards.map((card, idx) => (
-                    <GameCard key={idx} card={card} isFaceDown={!card.is_public} faceDownImage={oppState.faceDownCardBackImage} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.draftPool`, idx, card, null)} />
+                    <GameCard key={idx} card={card} isFaceDown={!card.is_public} faceDownImage={oppState.face_down_card_back_image} gmMode={gmMode} onClick={() => handleCardClick(`players.${oppRole}.draftPool`, idx, card, null)} />
                   ))
                 : oppState.field_card_slots.map((card, idx) => {
                     const target_id = `FIELD:${oppRole}:${idx}`;
                     const is_board_target = board_target_ids.has(target_id);
-                    return <GameCard key={idx} card={card} faceDownImage={oppState.faceDownCardBackImage}
+                    return <GameCard key={idx} card={card} faceDownImage={oppState.face_down_card_back_image}
                       gmMode={gmMode} is_board_target={is_board_target}
                       onClick={board_targeting
                         ? (is_board_target ? () => select_board_target(target_id) : undefined)
@@ -1574,7 +1938,7 @@ export default function App() {
                       card={card}
                       isFaceDown={card?.is_face_down}
                       allowFaceDownPreview
-                      faceDownImage={myState.faceDownCardBackImage}
+                      faceDownImage={myState.face_down_card_back_image}
                       isTarget={isTarget}
                       is_board_target={is_board_target}
                                             highlightColor={isTarget ? BATTLE_HIGHLIGHTS.LEGAL_DESTINATION : undefined}

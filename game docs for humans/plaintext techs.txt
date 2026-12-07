@@ -26,14 +26,7 @@ Attack
 Hit: Basic
 Crit: Opponent loses 1 RESOLVE before calculation, permanently.
 
-006 Overwhelm 
-Attack
-10/17
-Hit: Opponent defends with their POWER, not RESOLVE.
-Crit: Opponent loses 2 POWER after calculation, permanently. 
-
-
-006 Overwhelm  **PROPOSED BUFF**
+006 Overwhelm
 Attack
 10/17
 Hit: Opponent defends with their POWER, not RESOLVE. Opponent loses 1 POWER after calculation, permanently.
@@ -45,13 +38,13 @@ Attack
 Hit: Skip calculation. Inflict 1d4 Attack Damage.
 Crit: Inflict 2d4 Attack Damage, instead.
 
-008 Blade (PSCT)
+008 Blade
 Attack
 15/16
 Hit: Attack using your RESOLVE, not POWER. Lose 2 RESOLVE during calculation only. Double SPEED during Accuracy only.
 Crit: +1 RESOLVE for every METAL on the Field during calculation only.
 
-009 Drain Root (PSCT)
+009 Drain Root
 Attack
 7/11
 Hit: Lose 2 POWER, but add +1 POWER for every FOREST on the Field, during calculation only. 
@@ -101,7 +94,7 @@ Instant
 Treasure
 +1 MANA or FAITH at the start of your Turns.
 
-021 Alchemical Transmutation **PSCT**
+021 Alchemical Transmutation
 Spell
 1 MANA
 Terraform an Abode and/or change your Monster’s Alignment.
@@ -127,7 +120,7 @@ Spell
 1 MANA
 Inflict 1d4 Spell Damage.
 
-027 Mana Bolt **PSCT**
+027 Mana Bolt
 Spell
 3 MANA
 Discard 1, then if you did, inflict 1d6 Spell Damage. 
@@ -140,8 +133,7 @@ Spell
 3 MANA
 Inflict Spell Damage equal to the gap in MANA between you and your opponent. 
 
-
-030 Breath Weapon **PROPOSED BUFF**
+030 Breath Weapon 
 Spell
 2 FAITH
 Inflict Spell Damage equal to the number of unique Elements on the Field.
@@ -164,7 +156,7 @@ Draw until you have 3 cards in your hand at the start of your Turns.
 Treasure
 Counts as +1 Presence of an Element of your choice. 
 
-035 Geoglyph **PSCT**
+035 Geoglyph
 Treasure
 Discard this from the Field while active to modulate an instance of Spell Damage by +/-2.
 
@@ -220,7 +212,7 @@ Spell
 1 MANA
 Inflict Spell Damage equal to the presence of FIRE. 
 
-047 Thunder Storm **PROPOSED BUFF**
+047 Thunder Storm
 Spell
 4 FAITH
 Roll 1d4 for each WATER, MOUNTAIN AND METAL on the Field. For each roll of 3 or 4, inflict 2 Spell Damage. 
@@ -248,19 +240,13 @@ Shuffle up to 2 Abodes, and/or Discard 1.
 052 Venus's Light
 Spell
 3 FAITH
-Inflict 5 Spell Damage and send the top cards of all Monster Hearts to the Reliquaries. 
-
-052 Venus's Light **PROPOSED NERF**
-Spell
-3 FAITH
 If your opponent has not taken any Damage this Turn, inflict 5 Spell Damage and send the top cards of all Monster Hearts to the Reliquaries. Your opponent cannot take any damage the rest of this Turn. 
 
-053 Counter Attack **PSCT**
+053 Counter Attack
 Counter
 When your opponent declares an Attack; reveal 1 Attack from your Monster Heart and send it to your Reliquary to immediately perform it. 
 
-
-054 Abjuration Field **PROPOSED BUFF**
+054 Abjuration Field
 Counter 
 When your opponent pays a resource cost to cast a Spell; pay the same cost to negate the Spell. Your opponent cannot cast any additional Spells this Turn.
 

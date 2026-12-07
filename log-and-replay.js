@@ -4,6 +4,12 @@ const card_name_by_id = new Map(
   [...card_database.items, ...card_database.techs, ...card_database.monsters].map(card => [card.id, card.name])
 );
 
+function get_card_name(card_id) {
+  const card_name = card_name_by_id.get(card_id);
+  if (!card_name) throw new Error(`Unknown card: ${card_id}`);
+  return card_name;
+}
+
 function format_bonus_sources(bonus_sources = []) {
   return bonus_sources.filter(bonus => bonus.amount !== 0).map(bonus => {
     const name = card_name_by_id.get(bonus.id);
@@ -63,6 +69,19 @@ function format_buy_item_log_text(player, payload = {}, result = {}) {
 }
 
 function format_level_up_log_text(player, payload = {}, result = {}) {
+  if (result.in_battle) {
+    const stat_names = {
+      power: 'Power',
+      resolve: 'Resolve',
+      speed: 'Speed',
+      mana: 'Mana',
+      faith: 'Faith',
+      maximum_vitality: 'Maximum Vitality'
+    };
+    const stat_name = stat_names[result.stat];
+    if (!stat_name) throw new Error(`Unknown Battle level-up stat: ${result.stat}`);
+    return `Player ${player.name}'s ${player.selected_monster.name} chose ${stat_name} for its Level Up.`;
+  }
   return 'Monster leveled up!';
 }
 
@@ -189,6 +208,9 @@ function log_action(game, player, action, payload, result) {
       break;
     case 'COUNTER_USE':
       text = `Player ${player.name} used ${card_name_by_id.get(result.card_id)}.`;
+      break;
+    case 'NAZAAR_REFLECT':
+      text = `Player ${player.name}'s Nazaar reflected ${result.damage} ${result.damage_kind === 'SPELL' ? 'Spell' : 'Attack'} damage from ${card_name_by_id.get(result.source_card_id)} to Player ${game.players[result.target_player_id].name}.`;
       break;
     case 'COUNTER_NEGATE':
       text = `Player ${player.name}'s ${card_name_by_id.get(result.card_id)} was negated by ${card_name_by_id.get(result.counter_id)}.`;
@@ -455,5 +477,6 @@ function log_system_text(game, action, text) {
 
 module.exports = {
   log_action,
-  log_system_text
+  log_system_text,
+  get_card_name
 };

@@ -107,7 +107,7 @@ function level_up(game, player_id, stat) {
   player.stats.current[stat] += 1;
   // A level-up must increase the stat even if transmutation previously floored it.
   player.stats.raising[stat] = Math.max(player.stats.raising[stat], -player.selected_monster.stats[stat]) + 1;
-  if (['BATTLE', 'DECK_BUILDING'].includes(game.current_phase)) {
+  if (game.current_phase === 'DECK_BUILDING') {
     player.stats.battle_base[stat] = Math.max(0, player.selected_monster.stats[stat] + player.stats.raising[stat]);
     if (stat === 'maximum_vitality') {
       player.stats.battle_base.vitality += 1;
@@ -120,6 +120,69 @@ function level_up(game, player_id, stat) {
   if (stat === 'maximum_vitality') {
     player.stats.current.vitality += 1;
   }
+}
+
+function validate_level_up_allocations(allocations, maximum, minimum = 0) {
+  if (!allocations || typeof allocations !== 'object' || Array.isArray(allocations)) {
+    return { success: false, message: 'Select valid Level Ups.' };
+  }
+  const allowed_stats = [
+    'power',
+    'resolve',
+    'speed',
+    'mana',
+    'faith',
+    'maximum_vitality'
+  ];
+  if (Object.keys(allocations).some(stat => !allowed_stats.includes(stat))) {
+    return { success: false, message: 'Select valid stats to level up.' };
+  }
+  const counts = Object.values(allocations);
+  if (counts.some(count => !Number.isInteger(count) || count < 0)) {
+    return { success: false, message: 'Level Up amounts must be non-negative whole numbers.' };
+  }
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  if (total < minimum) {
+    return {
+      success: false,
+      message: `Allocate at least ${minimum} Level Up${minimum === 1 ? '' : 's'}.`
+    };
+  }
+  if (total > maximum) {
+    return {
+      success: false,
+      message: `Allocate no more than ${maximum} Level Up${maximum === 1 ? '' : 's'}.`
+    };
+  }
+  return { success: true, total };
+}
+
+function apply_level_up_allocations(game, player_id, allocations) {
+  for (const [stat, count] of Object.entries(allocations)) {
+    for (let index = 0; index < count; index += 1) {
+      level_up(game, player_id, stat);
+    }
+  }
+}
+
+function apply_level_down_allocations(game, player_id, allocations) {
+  const player = game.players[player_id];
+  const validation = validate_level_up_allocations(allocations, Infinity, 1);
+  if (!validation.success) return validation;
+  for (const [stat, count] of Object.entries(allocations)) {
+    if (count > player.stats.current[stat]) {
+      return {
+        success: false,
+        message: `${stat.replace('_', ' ')} cannot be reduced below zero.`
+      };
+    }
+  }
+  for (const [stat, count] of Object.entries(allocations)) {
+    for (let index = 0; index < count; index += 1) {
+      level_down(game, player_id, stat);
+    }
+  }
+  return { success: true, total: validation.total };
 }
 
 function level_down(game, player_id, stat) {
@@ -361,6 +424,9 @@ module.exports = {
   decrease_maximum_vitality,
   apply_materialized_stat_bonus,
   level_up,
+  validate_level_up_allocations,
+  apply_level_up_allocations,
+  apply_level_down_allocations,
   level_down,
   increase_vitality,
   decrease_vitality,

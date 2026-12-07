@@ -52,6 +52,17 @@ function get_deck_search_view(game, player_id, continuation, options, selection)
 
 function create_player_state_view(game, requesting_player_id) {
   const view = clone_value(game);
+  view.battle_replay = null;
+  view.battle_replay_series = [];
+  if (view.current_phase === GAME_PHASES.RAISING) {
+    const hidden_raising_actions = new Set([
+      'TRANSMUTE_ALIGNMENT_DURING_RAISING',
+      'TRANSMUTE_MONSTER_DURING_RAISING'
+    ]);
+    view.combat_log = view.combat_log.filter(
+      entry => !hidden_raising_actions.has(entry.action)
+    );
+  }
   const opponent_player_id = requesting_player_id === 'p1' ? 'p2' : 'p1';
   const opponent_player = view.players[opponent_player_id];
 
@@ -139,6 +150,10 @@ function create_player_state_view(game, requesting_player_id) {
       if (continuation.type === 'MONSTER_STAT_CHOICE') {
         view.pending_interaction.title = `Monster Level Up (${continuation.remaining} remaining)`;
         view.pending_interaction.presentation = 'LEVEL_UP_CHOICE';
+        view.pending_interaction.level_up_points = continuation.remaining;
+        view.pending_interaction.level_up_stats = {
+          ...game.players[player_id].stats.current
+        };
       }
       if (continuation.type === 'COUNTER_RESPONSE') {
         view.pending_interaction.title = continuation.timing === 'CARD_PLAY'
@@ -193,10 +208,20 @@ function create_player_state_view(game, requesting_player_id) {
                 : game.players[player_id].field_card_slots[option.field_index]),
               is_face_down: false
             },
+            card_id: option.card_id,
+            card_name: option.card_name,
+            source_card_id: option.source_card_id,
+            source_card_name: option.source_card_name,
+            ...(continuation.timing === 'DAMAGE' && {
+              damage_amount: option.damage_amount,
+              damage_kind: option.damage_kind,
+              damage_source_id: option.damage_source_id
+            }),
             disabled: option.disabled
           }));
         view.pending_interaction.selection = selection;
         view.pending_interaction.pass_option = pass_option;
+        view.pending_interaction.counter_timing = continuation.timing;
       } else {
         const search_view = get_deck_search_view(
           game,

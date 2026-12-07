@@ -32,6 +32,34 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
   const displayedCost = formatCardCost(card?.cost);
   const displayedType = card?.type || card?.sub_type;
   const displayedEffect = card?.description || card?.effect_text || card?.log_template;
+  const crystal_terrarium_alignment = card?.id === 'T034'
+    ? card.chosen_alignment
+    : null;
+  const alignment_badge = crystal_terrarium_alignment ? (
+    <div style={{
+      position: 'absolute',
+      left: '4px',
+      right: '4px',
+      bottom: '4px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '4px',
+      padding: '2px 4px',
+      border: '2px solid black',
+      backgroundColor: 'white',
+      color: UI_COLORS[crystal_terrarium_alignment] || UI_COLORS.TEXT_DEFAULT,
+      fontSize: '10px',
+      fontWeight: 'bold'
+    }}>
+      <img
+        src={`/images/icons/${crystal_terrarium_alignment.toLowerCase()}.png`}
+        alt=""
+        style={{ width: '18px', height: '18px', objectFit: 'contain' }}
+      />
+      {crystal_terrarium_alignment}
+    </div>
+  ) : null;
   const baseStyle = {
     width: '90px', height: '130px',
     border: is_board_target ? (isSelected ? '6px solid black' : '4px solid #16a34a') : isSelected ? '3px solid black' : isTarget ? '2px dashed black' : (gmMode ? '1px solid red' : '1px solid black'),
@@ -128,6 +156,7 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
           {displayedCost !== null && <div style={{ fontSize: '12px', fontWeight: 'bold', marginTop: '5px', color: costColor || UI_COLORS.TEXT_DEFAULT }}>{displayedCost}</div>}
         </>
       )}
+      {alignment_badge}
       </div>
       {is_previewed_card && createPortal(
         <div
@@ -157,13 +186,17 @@ const GameCard = ({ card, isFaceDown, faceDownImage = FACE_DOWN_IMAGE, onClick, 
           {cardIsFaceDown && !allowFaceDownPreview ? (
             <img src={faceDownImage} alt="Face-down card" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           ) : card.image ? (
-            <img src={card.image} alt={card.name || 'Card'} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            <>
+              <img src={card.image} alt={card.name || 'Card'} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              {alignment_badge}
+            </>
           ) : (
             <>
               <strong style={{ fontSize: '22px', lineHeight: 1.15 }}>{card.name}</strong>
               {displayedType && <div style={{ fontSize: '16px' }}>{displayedType}</div>}
               {displayedCost !== null && <div style={{ fontSize: '18px', fontWeight: 'bold' }}>{displayedCost}</div>}
               {displayedEffect && <div style={{ fontSize: '16px', lineHeight: 1.4 }}>{displayedEffect}</div>}
+              {alignment_badge}
             </>
           )}
         </div>,
