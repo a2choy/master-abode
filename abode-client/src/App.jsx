@@ -10,10 +10,11 @@ import SecretMonsterSelection from './test-mode/MonsterSelection.jsx';
 import { SecretMonsterStats, SecretRaisingCatalog, SecretRaisingActions } from './test-mode/Raising.jsx';
 import ReplayControls, { ReplayLoader } from './ReplayControls.jsx';
 import GameOptions from './GameOptions.jsx';
+import { normalize_server_url } from './server-url.js';
 
-const SOCKET_SERVER_URL = import.meta.env.DEV
+const SOCKET_SERVER_URL = normalize_server_url(import.meta.env.DEV
   ? 'http://localhost:3001'
-  : 'https://master-abode.onrender.com/';
+  : 'https://master-abode.onrender.com/');
 const DEFAULT_ROOM_CODE = 'room code';
 // ==========================================
 // UI COLOR CONSTANTS (Kept frontend-side to avoid Vite import crashes)

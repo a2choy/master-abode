@@ -7,6 +7,26 @@ const {
   validate_game_options
 } = require('../game-options');
 
+test('game option requests avoid duplicate slashes for hosted server URLs', async () => {
+  const {
+    build_server_endpoint,
+    normalize_server_url
+  } = await import('../abode-client/src/server-url.js');
+
+  assert.equal(
+    normalize_server_url('https://master-abode.onrender.com/'),
+    'https://master-abode.onrender.com'
+  );
+  assert.equal(
+    build_server_endpoint('https://master-abode.onrender.com/', '/game-options'),
+    'https://master-abode.onrender.com/game-options'
+  );
+  assert.equal(
+    build_server_endpoint('http://localhost:3001', '/game-options'),
+    'http://localhost:3001/game-options'
+  );
+});
+
 test('game option defaults match the constants-backed map', () => {
   const defaults = get_default_game_options();
   const game = create_game();

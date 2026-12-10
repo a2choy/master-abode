@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { build_server_endpoint } from './server-url.js';
 
 const OPTION_LABELS = {
   maximum_inventory_items: 'Maximum Inventory Items',
@@ -32,7 +33,7 @@ export default function GameOptions({ socket_url, value, onChange }) {
 
   useEffect(() => {
     if (options) return;
-    fetch(`${socket_url}/game-options`)
+    fetch(build_server_endpoint(socket_url, '/game-options'))
       .then(response => {
         if (!response.ok) throw new Error('Could not load game options.');
         return response.json();
