@@ -967,7 +967,7 @@ function resolve_battle_choice(game, player_id, choice_id) {
       if (continuation.continuation) {
         const interaction_continuation = {};
         for (const key of [
-          'counter_followup',
+          'counter_followups',
           'end_turn_continuation',
           'card_effect',
           'played_attack',
@@ -1041,7 +1041,7 @@ function resolve_battle_choice(game, player_id, choice_id) {
     continuation.source_card
   );
   if (damage && damage.pending) {
-    for (const key of ['counter_followup', 'end_turn_continuation', 'card_effect', 'played_attack', 'played_effect', 'mahoraga_spell']) {
+    for (const key of ['counter_followups', 'end_turn_continuation', 'card_effect', 'played_attack', 'played_effect', 'mahoraga_spell']) {
       if (continuation[key]) game.pending_interaction.continuation[key] = continuation[key];
     }
     return { success: true, state_changed: true };
@@ -1152,7 +1152,7 @@ function resume_mushroomin_damage(game, resume, interaction_continuation = {}) {
   const damage = continue_resolved_damage(game, resume);
   if (damage?.pending) {
     for (const key of [
-      'counter_followup', 'end_turn_continuation', 'card_effect',
+      'counter_followups', 'end_turn_continuation', 'card_effect',
       'played_attack', 'played_effect', 'mahoraga_spell'
     ]) {
       if (interaction_continuation[key]) {
@@ -1219,18 +1219,29 @@ function resolve_ichor_choice(game, player_id, choice, continuation) {
     return { success: true, state_changed: true };
   }
   if (continuation.resume.type === 'DAMAGE') {
-    const damage = continue_resolved_damage(game, continuation.resume);
+    const parent_attack_resume = continuation.parent_attack_resume;
+    const damage = continue_resolved_damage(
+      game,
+      parent_attack_resume || continuation.resume
+    );
     if (damage && damage.pending) {
-      for (const key of ['counter_followup', 'end_turn_continuation', 'card_effect', 'played_attack', 'played_effect', 'mahoraga_spell']) {
+      for (const key of ['counter_followups', 'end_turn_continuation', 'card_effect', 'played_attack', 'played_effect', 'mahoraga_spell']) {
         if (continuation[key]) game.pending_interaction.continuation[key] = continuation[key];
       }
       return { success: true, state_changed: true };
     }
-    const details = continuation.resume.details;
+    if (continuation.prevented_damage_continuation) {
+      return finish_prevented_damage(game, {
+        ...continuation.prevented_damage_continuation,
+        attack_after_damage_resolved: true
+      });
+    }
+    const completed_resume = parent_attack_resume || continuation.resume;
+    const details = completed_resume.details;
     return finish_resumed_damage(
       game,
       continuation,
-      continuation.resume.target_id,
+      completed_resume.target_id,
       damage,
       details
     );
@@ -1251,9 +1262,16 @@ function resolve_ichor_choice(game, player_id, choice, continuation) {
 }
 
 function finish_interrupted_ichor_effect(game, continuation) {
-  const resume = continuation.resume;
+  const resume = continuation.parent_attack_resume || continuation.resume;
+  if (continuation.prevented_damage_continuation) {
+    finish_prevented_damage(game, {
+      ...continuation.prevented_damage_continuation,
+      attack_after_damage_resolved: true
+    });
+    return;
+  }
   if (resume.type === 'DAMAGE' && (continuation.end_turn_continuation
-      || (continuation.counter_followup && continuation.counter_followup.type !== 'ADRENALINE'))) {
+      || continuation.counter_followups?.some(followup => followup.type !== 'ADRENALINE'))) {
     finish_resumed_damage(
       game,
       continuation,
@@ -2221,8 +2239,8 @@ function resume_card_effect(game, interaction, options) {
   if (context.type === 'MUSHROOMIN_DAMAGE_EFFECT') {
     context.interaction_continuation = {
       ...(context.interaction_continuation || {}),
-      ...(interaction.continuation.counter_followup
-        ? { counter_followup: interaction.continuation.counter_followup }
+      ...(interaction.continuation.counter_followups?.length
+        ? { counter_followups: [...interaction.continuation.counter_followups] }
         : {}),
       ...(interaction.continuation.end_turn_continuation
         ? { end_turn_continuation: interaction.continuation.end_turn_continuation }

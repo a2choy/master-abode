@@ -956,13 +956,13 @@ export default function App() {
         return;
       }
       const blob = new Blob(
-        [JSON.stringify(response.replay, null, 2)],
+        [JSON.stringify(response.replay)],
         { type: 'application/json' }
       );
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `master-abode-replay-battle-${response.replay.battle_number}.json`;
+      anchor.download = 'master-abode-replay-series.json';
       anchor.click();
       URL.revokeObjectURL(url);
     });

@@ -10,6 +10,7 @@ const {
   resolve_battle_choice
 } = require('../phases/battle-phase-helper');
 const { handle_deck_building_action } = require('../phases/deck-building-phase');
+const { handle_battle_order_action } = require('../phases/battle-order-phase');
 
 function create_player_game(phase) {
   const game = create_game();
@@ -51,6 +52,67 @@ test('Deck Building level-ups update battle_base', () => {
   assert.equal(player.stats.current.power, 6);
   assert.equal(player.stats.battle_base.power, 6);
   assert.equal(player.stats.raising.power, 1);
+});
+
+test('Wisp preserves injured Vitality through Maximum Vitality level-ups', () => {
+  const game = create_game();
+  game.current_phase = GAME_PHASES.DECK_BUILDING;
+  const player = game.players.p1;
+  player.selected_monster = structuredClone(
+    card_database.monsters.find(monster => monster.id === 'M018')
+  );
+  player.stats.current = structuredClone(player.selected_monster.stats);
+  player.stats.current.vitality = 7;
+  player.stats.battle_base = structuredClone(player.stats.current);
+  player.draft_pool_cards = Array.from(
+    { length: game.rules.minimum_monster_heart_size },
+    (_, index) => ({ id: `P1_${index}`, instance_id: `p1_card_${index}` })
+  );
+
+  const opponent = game.players.p2;
+  opponent.selected_monster = structuredClone(card_database.monsters[0]);
+  opponent.stats.current = structuredClone(opponent.selected_monster.stats);
+  opponent.stats.battle_base = structuredClone(opponent.stats.current);
+  opponent.draft_pool_cards = Array.from(
+    { length: game.rules.minimum_monster_heart_size },
+    (_, index) => ({ id: `P2_${index}`, instance_id: `p2_card_${index}` })
+  );
+
+  for (let count = 0; count < 5; count += 1) {
+    level_up(game, 'p1', 'maximum_vitality');
+  }
+
+  const heart_submission = {
+    heart: player.draft_pool_cards,
+    sideboard: []
+  };
+  const opponent_submission = {
+    heart: opponent.draft_pool_cards,
+    sideboard: []
+  };
+  assert.equal(
+    handle_deck_building_action(game, 'p1', 'SUBMIT_DECK', heart_submission).success,
+    true
+  );
+  assert.equal(
+    handle_deck_building_action(game, 'p2', 'SUBMIT_DECK', opponent_submission).success,
+    true
+  );
+
+  assert.equal(player.stats.battle_base.vitality, 12);
+  assert.equal(player.stats.battle_base.maximum_vitality, 15);
+  assert.equal(player.stats.current.vitality, 12);
+  assert.equal(player.stats.current.maximum_vitality, 15);
+
+  const battle_start = handle_battle_order_action(
+    game,
+    game.battle_order_chooser_player_id,
+    'CHOOSE_BATTLE_ORDER',
+    { go_first: true }
+  );
+  assert.equal(battle_start.success, true);
+  assert.equal(player.stats.current.mana, 12);
+  assert.equal(player.stats.current.vitality, 12);
 });
 
 test('XP level-up allocation is atomic and spends only submitted points', () => {

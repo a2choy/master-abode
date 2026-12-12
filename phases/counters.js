@@ -113,6 +113,8 @@ function create_counter_handlers(dependencies) {
   function merge_counter_continuation(inner, outer) {
     return {
       ...inner,
+      ...(outer.counter_followups?.length
+        ? { counter_followups: [...outer.counter_followups] } : {}),
       ...(outer.end_turn_continuation
         ? { end_turn_continuation: outer.end_turn_continuation } : {}),
       ...(outer.card_effect ? { card_effect: outer.card_effect } : {}),
@@ -120,6 +122,11 @@ function create_counter_handlers(dependencies) {
       ...(outer.played_effect ? { played_effect: outer.played_effect } : {}),
       ...(outer.mahoraga_spell ? { mahoraga_spell: outer.mahoraga_spell } : {})
     };
+  }
+
+  function push_counter_followup(continuation, followup) {
+    continuation.counter_followups ??= [];
+    continuation.counter_followups.push(followup);
   }
 
   function get_counter_payment_entries(payment) {
@@ -236,12 +243,12 @@ function create_counter_handlers(dependencies) {
       declaration
     };
     if (damage?.pending) {
-      game.pending_interaction.continuation.counter_followup = followup;
+      push_counter_followup(game.pending_interaction.continuation, followup);
       return { success: true, state_changed: true };
     }
     return finish_resumed_damage(
       game,
-      { counter_followup: followup },
+      { counter_followups: [followup] },
       declaration.player_id,
       damage,
       details
@@ -269,7 +276,7 @@ function create_counter_handlers(dependencies) {
       );
       if (damage?.pending) {
         for (const key of [
-          'counter_followup',
+          'counter_followups',
           'end_turn_continuation',
           'card_effect',
           'played_attack',
@@ -337,13 +344,13 @@ function create_counter_handlers(dependencies) {
     counter_player.reliquary_cards.push(card);
     const attack_result = attack(game, player_id, card, [], true);
     if (attack_result.damage?.pending) {
-      game.pending_interaction.continuation.counter_followup = {
+      push_counter_followup(game.pending_interaction.continuation, {
         type: 'COUNTER_ATTACK',
         player_id,
         card_id: card.id,
         attack_result,
         declaration: continuation.attack_declaration
-      };
+      });
       return { success: true, state_changed: true };
     }
     log_action(game, counter_player, 'COUNTER_ATTACK', {}, {
@@ -369,9 +376,20 @@ function create_counter_handlers(dependencies) {
     damage,
     details
   ) {
-    const followup = continuation.counter_followup;
-    const final_context = { ...continuation };
-    delete final_context.counter_followup;
+    const final_context = {
+      ...continuation,
+      counter_followups: [...continuation.counter_followups]
+    };
+    const followup = final_context.counter_followups.pop();
+    if (followup.type === 'NAZAAR') {
+      return finish_resumed_damage(
+        game,
+        followup.original_continuation,
+        target_id,
+        damage,
+        followup.original_details
+      );
+    }
     if (followup.type === 'BOMB_TRAP_CANCEL' && followup.successful_roll) {
       discard_declared_card(game, followup.declaration, 'COUNTER_NEGATE', {
         counter_id: 'T010'
@@ -497,7 +515,7 @@ function create_counter_handlers(dependencies) {
           'Nazaar can only reflect Spell damage.'
         );
       }
-      consume_counter(game, player_id, option.field_index);
+      const source_card = consume_counter(game, player_id, option.field_index);
       continuation.redirected_target_id = continuation.continuation.source_id;
       log_action(game, player, 'NAZAAR_REFLECT', {}, {
         damage: continuation.continuation.calculated_damage,
@@ -505,10 +523,34 @@ function create_counter_handlers(dependencies) {
         source_card_id: continuation.continuation.card_id,
         target_player_id: continuation.redirected_target_id
       });
-      return resume_counter_continuation(
+      const reflected_details = {
+        amount: continuation.continuation.calculated_damage,
+        defer_battle_end: true,
+        damage_bonuses: []
+      };
+      const reflected_damage = resolve_damage(
         game,
-        continuation.continuation,
-        continuation
+        'SPELL',
+        player_id,
+        continuation.redirected_target_id,
+        reflected_details,
+        source_card
+      );
+      const followup = {
+        type: 'NAZAAR',
+        original_continuation: continuation,
+        original_details: continuation.continuation.details
+      };
+      if (reflected_damage?.pending) {
+        push_counter_followup(game.pending_interaction.continuation, followup);
+        return { success: true, state_changed: true, pending: true };
+      }
+      return finish_resumed_damage(
+        game,
+        { counter_followups: [followup] },
+        continuation.redirected_target_id,
+        reflected_damage,
+        reflected_details
       );
     }
     if (counter.id === 'T054') {
@@ -535,10 +577,10 @@ function create_counter_handlers(dependencies) {
         );
       }
       consume_counter(game, player_id, option.field_index);
-      continuation.counter_followup = {
+      push_counter_followup(continuation, {
         type: 'ADRENALINE',
         player_id
-      };
+      });
       return resume_counter_continuation(
         game,
         continuation.continuation,

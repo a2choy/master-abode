@@ -8,6 +8,7 @@ const {
   resolve_spiral_storms,
   resolve_card_effect,
   resolve_damage,
+  begin_choice_card,
   resolve_battle_choice
 } = require('../phases/battle-phase-helper');
 
@@ -244,6 +245,45 @@ test('Pass clears the response and applies damage once', () => {
   assert.equal(game.players.p2.stats.current.vitality, vitality_before - 4);
 });
 
+test('Psychic Damage Vitality loss does not trigger counters or Mushroomin', t => {
+  const game = create_battle();
+  game.players.p2.selected_monster = structuredClone(
+    card_database.monsters.find(monster => monster.id === 'M017')
+  );
+  game.players.p2.ability_counters.mushroomin_toxic_spores_uses = 1;
+  const counters = ['T001', 'T012', 'T041'].map((id, index) => (
+    place_card(game, 'p2', index, id)
+  ));
+  const psychic_damage = place_card(
+    game,
+    'p1',
+    0,
+    'T028',
+    { is_face_down: false }
+  );
+  const vitality_before = game.players.p2.stats.current.vitality;
+  t.mock.method(Math, 'random', () => {
+    throw new Error('Vitality loss must not roll Mushroomin Toxic Spores.');
+  });
+
+  const result = begin_choice_card(
+    game,
+    'p1',
+    psychic_damage,
+    { from_hand: false, zone_index: 0 },
+    null,
+    {}
+  );
+
+  assert.equal(result.success, true);
+  assert.equal(game.pending_interaction, null);
+  assert.equal(game.players.p2.stats.current.vitality, vitality_before - 2);
+  assert.equal(game.players.p2.ability_counters.mushroomin_toxic_spores_uses, 1);
+  counters.forEach(counter => {
+    assert.ok(game.players.p2.field_card_slots.some(card => card === counter));
+  });
+});
+
 test('Pure Field prevents Attack damage and is consumed into the Reliquary', () => {
   const game = create_battle();
   const slash = get_card('T002');
@@ -292,6 +332,57 @@ test('Nazaar redirects Spell damage and retains the triggering source identity',
     game.combat_log.at(-1).text,
     `Player ${game.players.p2.name}'s Nazaar reflected 3 Spell damage from Mana Bolt to Player ${game.players.p1.name}.`
   );
+});
+
+test('Pure Field can counter Nazaar reflected damage', () => {
+  const game = create_battle();
+  place_card(game, 'p2', 0, 'T012');
+  const pure_field = place_card(game, 'p1', 0, 'T001');
+  open_damage(game, 'p1', 'p2', 3, get_card('T027'));
+  const p1_before = game.players.p1.stats.current.vitality;
+  const p2_before = game.players.p2.stats.current.vitality;
+
+  const reflected = resolve_option(game, 'p2', 'COUNTER:0');
+
+  assert.equal(reflected.pending, true);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+  assert.ok(counter_option(game.pending_interaction, 'T001'));
+
+  const prevented = resolve_option(game, 'p1', 'COUNTER:0');
+
+  assert.equal(prevented.damage, 0);
+  assert.equal(game.pending_interaction, null);
+  assert.equal(game.players.p1.stats.current.vitality, p1_before);
+  assert.equal(game.players.p2.stats.current.vitality, p2_before);
+  assert.equal(game.players.p1.field_card_slots[0], null);
+  assert.equal(
+    game.players.p1.reliquary_cards.at(-1).instance_id,
+    pure_field.instance_id
+  );
+});
+
+test('Nazaar can counter Nazaar reflected damage', () => {
+  const game = create_battle();
+  place_card(game, 'p2', 0, 'T012');
+  place_card(game, 'p1', 0, 'T012');
+  open_damage(game, 'p1', 'p2', 3, get_card('T027'));
+  const p1_before = game.players.p1.stats.current.vitality;
+  const p2_before = game.players.p2.stats.current.vitality;
+
+  const first_reflection = resolve_option(game, 'p2', 'COUNTER:0');
+
+  assert.equal(first_reflection.pending, true);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+  assert.ok(counter_option(game.pending_interaction, 'T012'));
+
+  const second_reflection = resolve_option(game, 'p1', 'COUNTER:0');
+
+  assert.equal(second_reflection.damage, 3);
+  assert.equal(game.pending_interaction, null);
+  assert.equal(game.players.p1.stats.current.vitality, p1_before);
+  assert.equal(game.players.p2.stats.current.vitality, p2_before - 3);
+  assert.equal(game.players.p1.field_card_slots[0], null);
+  assert.equal(game.players.p2.field_card_slots[0], null);
 });
 
 test('Nazaar log identifies the reflected Bait Trap damage', () => {
@@ -394,6 +485,131 @@ test('Bomb Trap positive damage uses Bomb Trap as the source and cancels the Att
   assert.equal(game.combat_log.some(entry => entry.result?.counter_id === 'T010'), true);
 });
 
+test('Bomb Trap damage can be reflected by Nazaar', t => {
+  const game = create_battle();
+  const slash = place_card(game, 'p1', 0, 'T002', { is_face_down: false });
+  place_card(game, 'p2', 0, 'T010');
+  place_card(game, 'p1', 1, 'T012');
+  game.players.p1.stats.current.resolve = 1;
+  const p1_before = game.players.p1.stats.current.vitality;
+  const p2_before = game.players.p2.stats.current.vitality;
+  open_card_play(game, 'p1', slash);
+  queue_d20(t, 6);
+
+  const bomb_damage = resolve_option(game, 'p2', 'COUNTER:0');
+
+  assert.equal(bomb_damage.success, true);
+  assert.ok(game.pending_interaction);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+  assert.ok(counter_option(game.pending_interaction, 'T012'));
+
+  const reflected_damage = resolve_option(game, 'p1', 'COUNTER:1');
+
+  assert.equal(reflected_damage.damage, 5);
+  assert.equal(game.players.p1.stats.current.vitality, p1_before);
+  assert.equal(game.players.p2.stats.current.vitality, p2_before - 5);
+  assert.equal(game.players.p1.field_card_slots[0], null);
+  assert.equal(game.players.p1.field_card_slots[1], null);
+  assert.equal(game.players.p2.field_card_slots[0], null);
+  assert.equal(game.pending_interaction, null);
+});
+
+test('Bomb Trap damage can be prevented by Pure Field', t => {
+  const game = create_battle();
+  const slash = place_card(game, 'p1', 0, 'T002', { is_face_down: false });
+  place_card(game, 'p2', 0, 'T010');
+  place_card(game, 'p1', 1, 'T001');
+  game.players.p1.stats.current.resolve = 1;
+  const p1_before = game.players.p1.stats.current.vitality;
+  const p2_before = game.players.p2.stats.current.vitality;
+  open_card_play(game, 'p1', slash);
+  queue_d20(t, 6);
+
+  const bomb_damage = resolve_option(game, 'p2', 'COUNTER:0');
+
+  assert.equal(bomb_damage.success, true);
+  assert.ok(game.pending_interaction);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+  assert.ok(counter_option(game.pending_interaction, 'T001'));
+
+  const prevented_damage = resolve_option(game, 'p1', 'COUNTER:1');
+
+  assert.equal(prevented_damage.damage, 0);
+  assert.equal(game.players.p1.stats.current.vitality, p1_before);
+  assert.equal(game.players.p2.stats.current.vitality, p2_before);
+  assert.equal(game.players.p1.field_card_slots[0], null);
+  assert.equal(game.players.p1.field_card_slots[1], null);
+  assert.equal(game.players.p2.field_card_slots[0], null);
+  assert.equal(game.pending_interaction, null);
+});
+
+test('Bomb Trap damage can pass through consecutive Nazaars', t => {
+  const game = create_battle();
+  const slash = place_card(game, 'p1', 0, 'T002', { is_face_down: false });
+  place_card(game, 'p2', 0, 'T010');
+  place_card(game, 'p1', 1, 'T012');
+  place_card(game, 'p2', 1, 'T012');
+  game.players.p1.stats.current.resolve = 1;
+  const p1_before = game.players.p1.stats.current.vitality;
+  const p2_before = game.players.p2.stats.current.vitality;
+  open_card_play(game, 'p1', slash);
+  queue_d20(t, 6);
+
+  const bomb_damage = resolve_option(game, 'p2', 'COUNTER:0');
+  assert.equal(bomb_damage.success, true);
+  assert.ok(game.pending_interaction);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+
+  const first_reflection = resolve_option(game, 'p1', 'COUNTER:1');
+  assert.equal(first_reflection.pending, true);
+  assert.equal(game.pending_interaction.player_id, 'p2');
+
+  const second_reflection = resolve_option(game, 'p2', 'COUNTER:1');
+
+  assert.equal(second_reflection.damage, 5);
+  assert.equal(game.players.p1.stats.current.vitality, p1_before - 5);
+  assert.equal(game.players.p2.stats.current.vitality, p2_before);
+  assert.equal(game.players.p1.field_card_slots[0], null);
+  assert.equal(game.players.p1.field_card_slots[1], null);
+  assert.equal(game.players.p2.field_card_slots[0], null);
+  assert.equal(game.players.p2.field_card_slots[1], null);
+  assert.equal(game.pending_interaction, null);
+});
+
+test('Nazaar reflected Bomb Trap damage can be prevented by Pure Field', t => {
+  const game = create_battle();
+  const slash = place_card(game, 'p1', 0, 'T002', { is_face_down: false });
+  place_card(game, 'p2', 0, 'T010');
+  place_card(game, 'p1', 1, 'T012');
+  place_card(game, 'p2', 1, 'T001');
+  game.players.p1.stats.current.resolve = 1;
+  const p1_before = game.players.p1.stats.current.vitality;
+  const p2_before = game.players.p2.stats.current.vitality;
+  open_card_play(game, 'p1', slash);
+  queue_d20(t, 6);
+
+  const bomb_damage = resolve_option(game, 'p2', 'COUNTER:0');
+  assert.equal(bomb_damage.success, true);
+  assert.ok(game.pending_interaction);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+
+  const reflected_damage = resolve_option(game, 'p1', 'COUNTER:1');
+  assert.equal(reflected_damage.pending, true);
+  assert.equal(game.pending_interaction.player_id, 'p2');
+  assert.ok(counter_option(game.pending_interaction, 'T001'));
+
+  const prevented_damage = resolve_option(game, 'p2', 'COUNTER:1');
+
+  assert.equal(prevented_damage.damage, 0);
+  assert.equal(game.players.p1.stats.current.vitality, p1_before);
+  assert.equal(game.players.p2.stats.current.vitality, p2_before);
+  assert.equal(game.players.p1.field_card_slots[0], null);
+  assert.equal(game.players.p1.field_card_slots[1], null);
+  assert.equal(game.players.p2.field_card_slots[0], null);
+  assert.equal(game.players.p2.field_card_slots[1], null);
+  assert.equal(game.pending_interaction, null);
+});
+
 test('Bomb Trap d20 outcome matches its independent formula across 10 rolls', t => {
   for (let raw = 1; raw <= 10; raw += 1) {
     const game = create_battle();
@@ -413,6 +629,112 @@ test('Bomb Trap d20 outcome matches its independent formula across 10 rolls', t 
     }
     t.mock.reset();
   }
+});
+
+test('Bomb Trap damage can be followed by Adrenaline and still cancel the Attack', t => {
+  const game = create_battle();
+  const slash = place_card(game, 'p1', 0, 'T002', { is_face_down: false });
+  place_card(game, 'p2', 0, 'T010');
+  place_card(game, 'p1', 1, 'T041');
+  game.players.p1.stats.current.resolve = 1;
+  open_card_play(game, 'p1', slash);
+  queue_d20(t, 6);
+
+  const bomb_result = resolve_option(game, 'p2', 'COUNTER:0');
+  assert.equal(bomb_result.success, true);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+
+  const adrenaline_result = resolve_option(game, 'p1', 'COUNTER:1');
+  assert.equal(adrenaline_result.pending, true);
+  assert.equal(
+    game.pending_interaction.continuation.final_context.counter_followups.at(-1).type,
+    'BOMB_TRAP_CANCEL'
+  );
+
+  const resolve_before = game.players.p1.stats.current.resolve;
+  const completed = resolve_option(game, 'p1', 'resolve');
+
+  assert.equal(completed.damage, 5);
+  assert.equal(game.players.p1.stats.current.resolve, resolve_before + 5);
+  assert.equal(game.players.p1.field_card_slots[0], null);
+  assert.equal(game.players.p1.reliquary_cards.at(-1).instance_id, slash.instance_id);
+  assert.equal(game.pending_interaction, null);
+});
+
+test('Counter Attack damage can be followed by Adrenaline and resume the original Attack', t => {
+  const game = create_battle();
+  const slash = place_card(game, 'p1', 0, 'T002', { is_face_down: false });
+  place_card(game, 'p2', 0, 'T053');
+  place_card(game, 'p1', 1, 'T041');
+  const counter_attack = structuredClone(get_card('T002'));
+  Object.assign(counter_attack, {
+    instance_id: 'adrenaline_counter_attack',
+    owner_id: 'p2'
+  });
+  game.players.p2.monster_heart_cards.push(counter_attack);
+  game.players.p2.stats.current.power = 10;
+  open_card_play(game, 'p1', slash);
+
+  const counter_result = resolve_option(game, 'p2', 'COUNTER:0');
+  assert.equal(counter_result.pending, true);
+  queue_d20(t, 20);
+  const attack_result = resolve_option(game, 'p2', 'HEART:0');
+  assert.equal(attack_result.success, true);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+
+  const adrenaline_result = resolve_option(game, 'p1', 'COUNTER:1');
+  assert.equal(adrenaline_result.pending, true);
+  const resolve_before = game.players.p1.stats.current.resolve;
+  const completed = resolve_option(game, 'p1', 'resolve');
+
+  assert.equal(completed.damage, 10);
+  assert.equal(game.players.p1.stats.current.resolve, resolve_before + 10);
+  assert.equal(completed.counter_continuation.type, 'RESUME_CARD_PLAY');
+  assert.equal(game.players.p1.field_card_slots[0].instance_id, slash.instance_id);
+  assert.equal(game.pending_interaction, null);
+});
+
+test('Nazaar damage can be followed by Adrenaline and finish the original Spell', () => {
+  const game = create_battle();
+  const mana_bolt = place_card(
+    game,
+    'p1',
+    0,
+    'T027',
+    { is_face_down: false }
+  );
+  place_card(game, 'p1', 1, 'T041');
+  place_card(game, 'p2', 0, 'T012');
+  const initial_damage = open_damage(game, 'p1', 'p2', 3, mana_bolt);
+  initial_damage.continuation.played_effect = {
+    player_id: 'p1',
+    zone_index: 0,
+    effect_result: {
+      type: 'DAMAGE',
+      target_id: 'p2',
+      dice_rolls: [],
+      damage_bonuses: [],
+      payment: null
+    }
+  };
+
+  const reflected = resolve_option(game, 'p2', 'COUNTER:0');
+  assert.equal(reflected.pending, true);
+  assert.equal(game.pending_interaction.player_id, 'p1');
+
+  const adrenaline_result = resolve_option(game, 'p1', 'COUNTER:1');
+  assert.equal(adrenaline_result.pending, true);
+  const mana_before = game.players.p1.stats.current.mana;
+  const completed = resolve_option(game, 'p1', 'mana');
+
+  assert.equal(completed.damage, 3);
+  assert.equal(game.players.p1.stats.current.mana, mana_before + 3);
+  assert.equal(game.players.p1.field_card_slots[0], null);
+  assert.equal(
+    game.players.p1.reliquary_cards.at(-1).instance_id,
+    mana_bolt.instance_id
+  );
+  assert.equal(game.pending_interaction, null);
 });
 
 test('Abjuration Field pays the matched Spell cost and negates the Spell', () => {
@@ -564,10 +886,7 @@ test('Mushroomin interaction resumes Adrenaline afterward', t => {
   const counter_result = resolve_option(game, 'p2', 'COUNTER:0');
   assert.equal(counter_result.success, true);
   assert.equal(game.pending_interaction.continuation.type, 'CARD_EFFECT');
-  assert.equal(
-    game.pending_interaction.continuation.counter_followup.type,
-    'ADRENALINE'
-  );
+  assert.equal(game.pending_interaction.continuation.counter_followups.at(-1).type, 'ADRENALINE');
 
   const mushroom_result = resolve_option(game, 'p2', 'SKIP');
   assert.equal(mushroom_result.success, true);

@@ -167,7 +167,7 @@ function create_damage_handlers(dependencies) {
         continuation
       );
     }
-    if (continuation.counter_followup) {
+    if (continuation.counter_followups?.length) {
       return resolve_counter_damage_followup(
         game,
         continuation,
@@ -234,7 +234,7 @@ function create_damage_handlers(dependencies) {
   }
 
   function finish_prevented_damage(game, continuation) {
-    if (continuation.end_turn_continuation || continuation.counter_followup) {
+    if (continuation.end_turn_continuation || continuation.counter_followups?.length) {
       return finish_resumed_damage(
         game,
         continuation,
@@ -243,16 +243,22 @@ function create_damage_handlers(dependencies) {
         continuation.details
       );
     }
-    if (continuation.kind === 'ATTACK') {
-      apply_attack_effects(
-        game,
-        continuation.source_id,
-        continuation.target_id,
-        continuation.details.after_damage,
-        0,
-        continuation.details.effect_changes,
-        'after_damage'
-      );
+    if (continuation.kind === 'ATTACK' && !continuation.attack_after_damage_resolved) {
+      const resume = {
+        type: 'DAMAGE',
+        kind: 'ATTACK',
+        source_id: continuation.source_id,
+        target_id: continuation.target_id,
+        details: continuation.details,
+        damage: 0,
+        next_effect: 0,
+        monster_effect_resolved: true
+      };
+      const damage = continue_resolved_damage(game, resume);
+      if (damage?.pending) {
+        game.pending_interaction.continuation.prevented_damage_continuation = continuation;
+        return damage;
+      }
     }
     if (continuation.played_attack) {
       const { player_id: attacker_id, zone_index, attack_result } = continuation.played_attack;
@@ -374,7 +380,7 @@ function create_damage_handlers(dependencies) {
     if (!resume.monster_effect_resolved) {
       resume.monster_effect_resolved = true;
       const target = game.players[resume.target_id];
-      if (apply_salamander_spell_damage_trigger(
+      if (kind !== 'VITALITY_LOSS' && apply_salamander_spell_damage_trigger(
         game,
         target,
         kind,
@@ -382,7 +388,8 @@ function create_damage_handlers(dependencies) {
         { type: 'DAMAGE_RESUME', resume },
         request_monster_stat_choices
       )) return { pending: true };
-      if (apply_mushroomin_damage_trigger(game, resume)) return { pending: true };
+      if (kind !== 'VITALITY_LOSS'
+          && apply_mushroomin_damage_trigger(game, resume)) return { pending: true };
     }
     if (kind === 'ATTACK') {
       while (resume.next_effect < details.after_damage.length) {
@@ -390,6 +397,33 @@ function create_damage_handlers(dependencies) {
         resume.next_effect += 1;
         const player_id = effect.target === 'attacker' ? source_id : details.defender_id;
         const vitality_before = game.players[player_id].stats.current.vitality;
+        if (effect.type === 'VITALITY_LOSS') {
+          const vitality_loss = resolve_damage(
+            game,
+            'VITALITY_LOSS',
+            player_id,
+            player_id,
+            {
+              amount: effect.amount,
+              defer_battle_end: true,
+              damage_bonuses: []
+            }
+          );
+          details.effect_changes.push({
+            type: effect.type,
+            player_id,
+            timing: 'after_damage',
+            stat: 'vitality',
+            before: vitality_before,
+            after: game.players[player_id].stats.current.vitality,
+            amount: game.players[player_id].stats.current.vitality - vitality_before
+          });
+          if (vitality_loss?.pending) {
+            game.pending_interaction.continuation.parent_attack_resume = resume;
+            return vitality_loss;
+          }
+          continue;
+        }
         apply_attack_effects(game, source_id, details.defender_id, [effect], damage, details.effect_changes, 'after_damage');
         if (vitality_before > 0 && request_ichor(game, player_id, resume)) return { pending: true };
       }

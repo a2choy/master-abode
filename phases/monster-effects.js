@@ -35,7 +35,7 @@ function resolve_wisp_battle_start_effect(game) {
   for (const player of Object.values(game.players)) {
     if (player.selected_monster?.id === 'M018') {
       const mana_before = player.stats.current.mana;
-      player.stats.current.mana = player.stats.current.vitality;
+      player.stats.current.mana = player.stats.battle_base.vitality;
       log_action(game, player, 'MONSTER_ABILITY', {}, {
         ability: 'MANA AS LIFE',
         message: `Player ${player.name}'s Wisp activated Mana as Life at Battle Start: Mana ${mana_before} -> ${player.stats.current.mana}.`

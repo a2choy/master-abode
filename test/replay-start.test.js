@@ -266,6 +266,41 @@ test('Series replay preserves every completed Battle', () => {
   assert.equal(series.battles[1].battle_number, 2);
 });
 
+test('Series replay download trims undo data and remains seekable', () => {
+  const game = prepare_battle_game();
+  battle_phase(game);
+  capture_battle_turn_snapshot(game);
+  record_battle_replay_event(game, 'p1', {
+    action: 'TEST_ACTION',
+    payload: { amount: 2 }
+  });
+  capture_battle_turn_snapshot(game);
+  game.battle_replay.battle_start_state.battle_replay_series = [
+    { duplicated: true }
+  ];
+
+  const original_size = JSON.stringify(game.battle_replay).length;
+  const series = create_series_replay(game);
+  const downloaded_size = JSON.stringify(series).length;
+  const [battle] = series.battles;
+
+  assert.equal('turn_snapshots' in battle, false);
+  assert.equal(battle.battle_start_state.battle_replay, null);
+  assert.deepEqual(battle.battle_start_state.battle_replay_series, []);
+  assert.ok(downloaded_size < original_size);
+
+  const session = create_battle_replay_session(series);
+  const dispatch_action = (current_game, player_id, request) => {
+    current_game.players[player_id].stats.current.speed += request.payload.amount;
+    return { success: true, state_changed: true };
+  };
+  seek_battle_replay(session, 1, dispatch_action);
+  assert.equal(
+    session.game.players.p1.stats.current.speed,
+    battle.battle_start_state.players.p1.stats.current.speed + 2
+  );
+});
+
 test('Series replay seeks across Battle boundaries', () => {
   const game = prepare_battle_game();
   battle_phase(game);

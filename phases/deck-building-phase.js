@@ -166,7 +166,7 @@ function handle_deck_building_action(game, player_id, action, payload = {}) {
           speed: Math.max(0, Number(monster_statistics.speed) + finalize_player.stats.raising.speed),
           mana: Math.max(0, Number(monster_statistics.mana) + finalize_player.stats.raising.mana),
           faith: Math.max(0, Number(monster_statistics.faith) + finalize_player.stats.raising.faith),
-          vitality: Math.max(0, Number(monster_statistics.vitality) + finalize_player.stats.raising.maximum_vitality),
+          vitality: finalize_player.stats.current.vitality,
           maximum_vitality: Math.max(0, finalize_player.selected_monster.stats.maximum_vitality
             + Number(finalize_player.stats.raising.maximum_vitality))
         };

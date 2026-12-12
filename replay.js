@@ -230,16 +230,28 @@ function get_battle_replay_event_count(replay) {
 }
 
 function create_series_replay(game) {
+  const battles = [
+    ...game.battle_replay_series,
+    ...(game.battle_replay ? [game.battle_replay] : [])
+  ].map(battle => {
+    const replay_battle = structuredClone(battle);
+    replay_battle.turn_snapshots = [];
+    replay_battle.battle_start_state.battle_replay = null;
+    replay_battle.battle_start_state.battle_replay_series = [];
+    return {
+      battle_number: replay_battle.battle_number,
+      player_names: replay_battle.player_names,
+      battle_start_state: replay_battle.battle_start_state,
+      events: replay_battle.events
+    };
+  });
   return {
     replay_version: 2,
     player_names: {
       p1: game.players.p1.name,
       p2: game.players.p2.name
     },
-    battles: structuredClone([
-      ...game.battle_replay_series,
-      ...(game.battle_replay ? [game.battle_replay] : [])
-    ])
+    battles
   };
 }
 

@@ -238,6 +238,28 @@ function complete_normal_raising(game) {
   assert.equal(completed_turns, maximum_raising_turns);
 }
 
+function apply_deterministic_work_fatigue(game, player_id, fatigue) {
+  game.players[player_id].pending_work_reward = {
+    work_rolls: [{ value: 1 }],
+    fatigue
+  };
+
+  return handle_raising_action(game, player_id, 'DISTRIBUTE_WORK', {
+    allocations: ['XP']
+  });
+}
+
+function finish_raising_with_skip(game) {
+  const result = handle_raising_action(
+    game,
+    game.active_player_id,
+    'SKIP_RAISING'
+  );
+  assert_action_succeeded(result);
+  assert.equal(game.current_phase, GAME_PHASES.DECK_BUILDING);
+  return snapshot_players(game);
+}
+
 function complete_secret_raising(game) {
   const maximum_raising_turns =
     GAME_RULES.RAISING_SEASONS_COUNT * GAME_RULES.RAISING_ROUNDS_PER_SEASON * 2;
@@ -295,6 +317,94 @@ test('normal Skip Raising preserves phase-boundary state into Battle', t => {
   const raising_snapshot = snapshot_players(game);
 
   enter_battle_from_deck_building(game, raising_snapshot);
+});
+
+test('Work injury is preserved from Raising into Battle', t => {
+  const game = create_raising_game(t);
+  const player_id = game.active_player_id;
+  const player = game.players[player_id];
+
+  assert_action_succeeded(apply_deterministic_work_fatigue(game, player_id, 4));
+  assert.equal(player.stats.current.vitality, 14);
+  const raising_snapshot = finish_raising_with_skip(game);
+
+  assert.equal(raising_snapshot[player_id].stats.current.vitality, 14);
+  enter_battle_from_deck_building(game, raising_snapshot);
+
+  assert.equal(player.stats.current.vitality, 14);
+  assert.equal(player.stats.current.maximum_vitality, 18);
+  assert.equal(player.stats.battle_base.vitality, 14);
+});
+
+test('Maximum Vitality level-up preserves a Work injury into Battle', t => {
+  const game = create_raising_game(t);
+  const player_id = game.active_player_id;
+  const player = game.players[player_id];
+
+  assert_action_succeeded(apply_deterministic_work_fatigue(game, player_id, 5));
+  assert.equal(player.stats.current.vitality, 13);
+  player.experience_points = GAME_RULES.XP_COST_LEVEL_UP;
+  assert_action_succeeded(
+    handle_raising_action(game, player_id, 'LEVEL_UP', {
+      allocations: { maximum_vitality: 1 }
+    })
+  );
+  assert.equal(player.stats.current.vitality, 14);
+  assert.equal(player.stats.current.maximum_vitality, 19);
+
+  const raising_snapshot = finish_raising_with_skip(game);
+  enter_battle_from_deck_building(game, raising_snapshot);
+
+  assert.equal(player.stats.current.vitality, 14);
+  assert.equal(player.stats.current.maximum_vitality, 19);
+  assert.equal(player.stats.battle_base.vitality, 14);
+  assert.equal(player.stats.battle_base.maximum_vitality, 19);
+});
+
+test('Zero Vitality from Work is preserved into Battle', t => {
+  const game = create_raising_game(t);
+  const player_id = game.active_player_id;
+  const player = game.players[player_id];
+  player.stats.current.vitality = 2;
+
+  assert_action_succeeded(apply_deterministic_work_fatigue(game, player_id, 4));
+  assert.equal(player.stats.current.vitality, 0);
+  const raising_snapshot = finish_raising_with_skip(game);
+
+  enter_battle_from_deck_building(game, raising_snapshot);
+
+  assert.equal(player.stats.current.vitality, 0);
+  assert.equal(player.stats.battle_base.vitality, 0);
+});
+
+test('Wisp starts Battle with Mana equal to its Work-injured Vitality', t => {
+  const game = create_raising_game(t);
+  const player_id = game.active_player_id;
+  const player = game.players[player_id];
+  player.selected_monster = structuredClone(
+    game.monster_card_database.find(monster => monster.id === 'M018')
+  );
+  player.stats.current = structuredClone(player.selected_monster.stats);
+
+  assert_action_succeeded(apply_deterministic_work_fatigue(game, player_id, 4));
+  assert.equal(player.stats.current.vitality, 6);
+  finish_raising_with_skip(game);
+
+  assert_action_succeeded(submit_heart(game, 'p1'));
+  assert_action_succeeded(submit_heart(game, 'p2'));
+  assert.equal(player.stats.current.vitality, 6);
+  assert.equal(player.stats.battle_base.vitality, 6);
+
+  const battle_start = handle_battle_order_action(
+    game,
+    game.battle_order_chooser_player_id,
+    'CHOOSE_BATTLE_ORDER',
+    { go_first: true }
+  );
+  assert_action_succeeded(battle_start);
+
+  assert.equal(player.stats.current.vitality, 6);
+  assert.equal(player.stats.current.mana, 6);
 });
 
 test('Ceesoft Raising preserves phase-boundary state into Battle', t => {

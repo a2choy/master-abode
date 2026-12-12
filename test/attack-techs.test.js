@@ -494,6 +494,43 @@ test('Raptor Dive applies Speed to Crit damage and direct Vitality loss afterwar
   assert.equal(game.players.p1.stats.current.vitality, 99);
 });
 
+test('Raptor Dive Vitality loss does not trigger damage counters or Mushroomin', t => {
+  const rolls = mock_rolls(t);
+  const card = attack_cards.find(candidate => candidate.name === 'Raptor Dive');
+  const { game, source_card } = create_attack_game(card, {
+    attacker_power: 10,
+    attacker_speed: 4,
+    defender_resolve: 5
+  });
+  game.players.p1.selected_monster = structuredClone(
+    card_database.monsters.find(monster => monster.id === 'M017')
+  );
+  game.players.p1.ability_counters.mushroomin_toxic_spores_uses = 1;
+  for (const [index, id] of ['T001', 'T012', 'T041'].entries()) {
+    const counter = structuredClone(
+      card_database.techs.find(candidate => candidate.id === id)
+    );
+    Object.assign(counter, {
+      instance_id: `${id}_raptor_test`,
+      owner_id: 'p1',
+      is_face_down: true
+    });
+    game.players.p1.field_card_slots[index + 1] = counter;
+  }
+  rolls.set([20], [18]);
+
+  const result = attack(game, 'p1', source_card);
+
+  rolls.assert_consumed();
+  assert.equal(result.damage, 9);
+  assert.equal(game.players.p1.stats.current.vitality, 99);
+  assert.equal(game.pending_interaction, null);
+  assert.equal(game.players.p1.ability_counters.mushroomin_toxic_spores_uses, 1);
+  for (let index = 1; index <= 3; index += 1) {
+    assert.notEqual(game.players.p1.field_card_slots[index], null);
+  }
+});
+
 test('Attack Tech catalog is fully covered by the suite', () => {
   assert.deepEqual(
     attack_cards.map(card => card.name),
